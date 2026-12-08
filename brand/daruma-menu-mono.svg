@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<mask id="cut">
+  <rect width="1024" height="1024" fill="#fff"/>
+  <circle cx="624" cy="448" r="80" fill="#000"/>
+  <rect x="368" y="624" width="288" height="18" rx="9" fill="#000"/>
+  <rect x="368" y="660" width="288" height="18" rx="9" fill="#000"/>
+  <rect x="368" y="696" width="288" height="18" rx="9" fill="#000"/>
+  <rect x="368" y="732" width="288" height="18" rx="9" fill="#000"/>
+</mask>
+<g mask="url(#cut)">
+  <path d="M512 156 C 704 156 804 336 804 528 C 804 752 676 888 512 888 C 348 888 220 752 220 528 C 220 336 320 156 512 156 Z" fill="#111"/>
+  <circle cx="624" cy="448" r="120" fill="#111"/>
+  <rect x="352" y="838" width="112" height="52" rx="26" fill="#111"/>
+  <rect x="560" y="838" width="112" height="52" rx="26" fill="#111"/>
+  <circle cx="512" cy="170" r="26" fill="#111"/>
+</g>
+</svg>

@@ -1,0 +1,381 @@
+// The path through Daruma, and the reference generated from it.
+//
+// The app's help sheet is a pile of facts. This is the other shape: the order a
+// new song is actually made in — hear the tuning, write notes, shape a chord,
+// walk the spiral, grow the arrangement, automate it, mix it and export it.
+// The guide renders these steps; scripts/manual.ts renders the same records as
+// Markdown, so the manual cannot drift away from the buttons it describes.
+
+export type GuideActionId =
+  | 'play'
+  | 'pattern'
+  | 'chord'
+  | 'spiral'
+  | 'new-pattern'
+  | 'duplicate-pattern'
+  | 'arranger'
+  | 'automation'
+  | 'auto-canvas'
+  | 'auto-record'
+  | 'export'
+  | 'help';
+
+export interface GuideAction {
+  id: GuideActionId;
+  label: string;
+}
+
+export interface WorkflowStep {
+  id: string;
+  title: string;
+  lead: string;
+  body: string[];
+  keys: string[];
+  actions: GuideAction[];
+}
+
+export interface KeymapRow {
+  keys: string;
+  action: string;
+}
+
+export interface KeymapGroup {
+  title: string;
+  rows: KeymapRow[];
+}
+
+export interface ManualSection {
+  title: string;
+  body: string[];
+}
+
+/**
+ * The seven steps are deliberately a loop, not a feature list: each one leaves
+ * the song in a state the next one can use. Chord and spiral sit together
+ * because they answer the same question — what pitches go on this row — one
+ * with shapes and one with a keyboard.
+ */
+export const WORKFLOW_STEPS: WorkflowStep[] = [
+  {
+    id: 'hear',
+    title: 'Hear the tuning',
+    lead: 'Start from sound, not from an empty grid.',
+    body: [
+      'Daruma opens on the 31-EDO demo. Press Space to start the transport and listen to the tuning before changing anything.',
+      'The Song panel’s Tutorial row loads three short songs to take apart: The Grid (patterns, order, tracks and a first chord), 31 Steps of Color (one-cell chords, micro-time, gates and echoes) and Motion & Space (automation, sends, VCAs and tempo). Each opens with a Guided sequence: what to listen for, the view to open, and one edit to try. The Open and Set up buttons put the view, pattern and cell in front of you. They are ordinary projects, so edit them freely and use Save As to keep a copy.',
+      'Use the Tuning panel to choose an EDO, a maqam, a Scala file or a keyboard map. The note columns and the spiral are views of the same degrees, so every change of tuning is heard and seen everywhere at once.',
+      'The row cursor in the pattern editor is the place notes will land. Move it with the arrow keys; when Follow is on, the editor follows the transport instead.',
+    ],
+    keys: ['Space', '↑ ↓ ← →', 'Home', 'End', 'PgUp', 'PgDn'],
+    actions: [
+      { id: 'play', label: 'Play / stop' },
+      { id: 'pattern', label: 'Show pattern' },
+    ],
+  },
+  {
+    id: 'write',
+    title: 'Write the first notes',
+    lead: 'Type a phrase, then decide how fast the rows pass.',
+    body: [
+      'The four pattern columns are Note, Instrument (hex), Volume (hex) and FX. Put the cursor in the note column and use the computer-keyboard note map, or play a MIDI controller.',
+      '0 writes a note cut and 1 writes a note off. Step in the transport sets how many rows the cursor advances after a written note; Step 0 keeps it in place.',
+      'The Roll view (⌘3) shows the same cells as bars: time runs down, the tuning across, and a bar lasts until the next event on its track. Click to write, drag a bar to move it, right-drag to erase; the grid and the roll are two readings of one pattern, not two songs.',
+      'Enter moves on without writing. Tab changes track. Shift plus the arrows extends a block, and ⌘C / ⌘V copies it.',
+      'The Ops menu under the pattern transforms the selected block: Reverse, Invert, Glissando and Humanize. They act on the rectangle, not just the cursor, and each is one undo step.',
+    ],
+    keys: ['Z–M / Q–P', '0', '1', 'Enter', 'Tab', 'Shift+arrows', '⌘C', '⌘V', 'Ops'],
+    actions: [
+      { id: 'pattern', label: 'Back to the grid' },
+      { id: 'help', label: 'Open key reference' },
+    ],
+  },
+  {
+    id: 'chord',
+    title: 'Shape a chord',
+    lead: 'The chord wheel turns intervals into a row.',
+    body: [
+      'Open the Chord wheel (⌘K). Every shape is drawn as its Lissajous signature in the tuning that is loaded, so an interval that changes between 12-EDO and 31-EDO changes its figure too.',
+      'Hovering a shape auditions it through the cursor’s instrument. Clicking writes the chord at the cursor; dragging a shape out of the ring lets you drop it on any row and track.',
+      'Arm the wheel’s rec switch and the shape you rest on is written at the playhead while the transport runs. The row’s notes light up in the spiral, including every voice of a chord.',
+    ],
+    keys: ['⌘K', '↑ ↓ ← →', 'Enter', 'Esc', 'rec'],
+    actions: [
+      { id: 'chord', label: 'Open chord wheel' },
+      { id: 'spiral', label: 'See it on the spiral' },
+    ],
+  },
+  {
+    id: 'spiral',
+    title: 'Walk the spiral',
+    lead: 'The whole tuning as a keyboard that does not run out of room.',
+    body: [
+      'Open the Spiral (⌘J). One turn is one octave; each degree is a piano-like key, with the dark keys placed at the tuning’s nearest piano cents. The window follows the cursor’s octave, so a chord written high does not fall off the end.',
+      'The sequence keeps the arrow and Page keys while the spiral is open. The spiral itself walks with [ and ], jumps an octave with { and }, and writes the hovered key with Shift+Enter. Clicking a key writes it at the cursor and leaves the spiral open.',
+      'Its rec switch records the hovered key at the playhead. The row’s notes — chord voices included — stay lit while you navigate the sequence, so the spiral is also a readout of the pattern.',
+    ],
+    keys: ['⌘J', '[', ']', '{', '}', 'Shift+Enter', 'Esc', 'rec'],
+    actions: [
+      { id: 'spiral', label: 'Open spiral' },
+      { id: 'chord', label: 'Open chord wheel' },
+    ],
+  },
+  {
+    id: 'grow',
+    title: 'Grow the arrangement',
+    lead: 'A pattern is a block; the order is the song.',
+    body: [
+      'Set the current pattern’s Rows in the Order panel. Growing adds empty rows and keeps the existing notes and automation; shortening removes the rows past the new end and trims their automation points.',
+      'New pat makes a fresh 64-row pattern. Dup copies the selected pattern with its notes, instruments, volumes, effects and automation, so a variation starts from the section you already like.',
+      'Use + and − in the Order panel to append or remove order slots. The Arranger shows the same order left to right, with automation curves and audio clips over the blocks; ⌘⌥V or View → Vertical Arranger turns time down so the lanes become columns.',
+    ],
+    keys: ['Rows', 'New pat', 'Dup', '+ / −', 'Arranger'],
+    actions: [
+      { id: 'new-pattern', label: 'New pattern' },
+      { id: 'duplicate-pattern', label: 'Duplicate pattern' },
+      { id: 'arranger', label: 'Open arranger' },
+    ],
+  },
+  {
+    id: 'automate',
+    title: 'Automate the whole song',
+    lead: 'Draw a curve, or record the control you are moving at the playhead.',
+    body: [
+      'Pick a lane in the Auto menu under the pattern: an instrument’s volume, filter axes or sample window, or a track’s fader and sends. Click the lane to add a point, drag it to move it, Alt-click or right-click to remove it.',
+      'Auto rec (Alt+R) turns the control surface into a recorder. While the transport runs, moving a supported control writes its value on the playing row: instrument Gain and Cutoff, the first Philtermangler’s pad and cutoff/resonance, track faders and sends, and the sample window and loop controls all record.',
+      'Each write lands in the pattern that is playing, merges into one undo step, and is visible in both the pattern lane and the whole-song Automation canvas. Stop the transport to stop writing; the curves remain editable by hand.',
+    ],
+    keys: ['Alt+R', 'Auto menu', 'Automation…', 'Alt-click'],
+    actions: [
+      { id: 'automation', label: 'Show Auto lane' },
+      { id: 'auto-canvas', label: 'Open automation canvas' },
+      { id: 'auto-record', label: 'Toggle Auto rec' },
+    ],
+  },
+  {
+    id: 'finish',
+    title: 'Mix, save and export',
+    lead: 'The last decision is what leaves the app.',
+    body: [
+      'The Mixer panel holds a fader for every track and VCA, the selected track’s strip and four return buses. Solos, mutes and solo-safe are part of the song; Clear solos is there for the one left on in a track you cannot see.',
+      'Save writes a .drmi project with the samples inside. Save As chooses a folder and name; the same base name is used by the export sheet.',
+      'Export writes the project, a Standard MIDI file and a WAV bounce. The native host is required for the bounce; the sheet says so before anything is written.',
+    ],
+    keys: ['⌘S', 'Export', 'Space'],
+    actions: [
+      { id: 'export', label: 'Open export' },
+      { id: 'help', label: 'Open key reference' },
+    ],
+  },
+];
+
+/**
+ * The manual's reference half. The workflow teaches the path; these sections
+ * are what a reader looks up after the first song.
+ */
+export const MANUAL_REFERENCE: ManualSection[] = [
+  {
+    title: 'Tuning and notation',
+    body: [
+      'A tuning is any EDO, a maqam, a Scala .scl scale, a keyboard map or a system tuning. The root and period are shown in the Tuning panel; the Scale explorer lists each degree with cents, nearest ratio, nearest 12-TET note and maqam name where one exists.',
+      'The first note column uses the selected notation. The chips add other spellings beside it: note names, hex degrees, braille, I Ching hexagrams, the runic, ogham, Old Hungarian, Coptic and Gothic script alphabets, Sargam, Jianpu and the other named pitch systems. The pattern grid and the spiral read the same degree numbers underneath.',
+      'A script column writes its glyphs in the script\u2019s order, one glyph per degree, then the period digit, and falls back to hex for a period longer than the table. Sargam and Jianpu name the twelve pitch positions like the other named tables, so they are fully readable in 12-EDO; in another tuning a step takes a name only within a third of a step and no more than 20 cents, otherwise it keeps its numeric label. Jianpu puts a slash before the period, so 1/1 is 1 one period up rather than eleven; the slash is the tracker separator, not Jianpu\u2019s duration dot. Old Hungarian runs right to left in text, but a pattern cell is a single glyph, so the column is not reversed.',
+    ],
+  },
+  {
+    title: 'Patterns, order and rows',
+    body: [
+      'A pattern has a name, a length in rows, one cell per track and row, and its own automation curves. Order slots point at patterns, so one pattern can appear several times in a song. The Arranger draws those occurrences as blocks on a timeline.',
+      'Rows can be grown or shortened from the Order panel. Growing preserves notes and automation; shortening trims both to the new last row. Dup makes a deep copy of the selected pattern; + / − change the order slots around it.',
+      'The pattern cursor is independent of the playhead. Follow keeps the editor on the pattern the transport is sounding; with it off you can edit one pattern while hearing another.',
+      'The piano roll (⌘3, Alt+P, or View → Piano Roll) is another reading of those cells, not another store: time runs down, the tuning runs across, and a note becomes a bar from its row to the next event on its track. Click writes, dragging moves, dragging either time edge resizes (the top moves the note head and can cross rows, the bottom sets the gate), right-dragging erases; the track chips pick the track, and the other tracks stay faint behind it for context.',
+      'The block Ops menu is for the larger edits: Reverse turns the selected note cells around (automation is separate), Invert mirrors pitches around the block’s low/high axis, Glissando fills the empty rows between a track’s first and last note, and Humanize varies note velocities. ⌘-clicking bars in the roll builds a selection that Del / ⌫ erases or ⌥↑/↓ transposes as one undo step.',
+    ],
+  },
+  {
+    title: 'Automation lanes',
+    body: [
+      'Automation is stored on the pattern as a set of (owner, target) curves. Instrument lanes use the selected instrument as the owner; track lanes use the track under the cursor. Each point is a row and a 0..1 value; values between points are interpolated and held outside them.',
+      'The pattern lane is the precise editor: click adds or moves a point, drag slides it, Alt-click or right-click removes it. The Automation canvas shows every lane over the whole order and is the place to compare a sweep with the arrangement.',
+      'Auto rec records a moved control while the transport runs. It writes into the playing pattern at the playing row, so the curve follows the music rather than the editor cursor.',
+    ],
+  },
+  {
+    title: 'PolyMetatron',
+    body: [
+      'PolyMetatron (⌘G, or the button beside Euclid) opens a seeded six-voice rhythm engine for minimal techno. Seed is the composition: the same seed, bars, density, evolution and toggles always produce the same hits. Bars sets the section length; Density sets how many Euclidean pulses each auxiliary voice gets; Evolution controls bar-boundary mutations, voice entry and exit, pauses and short rests.',
+      'Generative intro starts on one auxiliary voice and delays the kick by a Fibonacci-flavoured interval. Breakbeats exchanges the straight kick and snare figures for break variants and schedules fills. The preview draws each voice against 16-step bars. Write pattern creates a new pattern of bars × 16 rows, maps the six voices to tracks 0–5 and matched Kick / Snare / Hat / Pluck / Bell / Pad instruments, and can append it to the order; existing patterns are not overwritten.',
+    ],
+  },
+  {
+    title: 'Motion and modulation',
+    body: [
+      'Each instrument has a modulation matrix: five sources (two LFOs, an envelope, a random source and note velocity) and routes with source, destination, depth and an optional second source that scales the depth. The matrix opens in the instrument dock, not a sheet; ⌘⌥M brings it into view and leaves the pattern grid holding the keyboard.',
+      'Routes reach pitch, volume, pan, filter cutoff and resonance, sends, the sample start and end, harmonics, timbre, morph, LFO 2 rate, all six vector-shape parameters, and a hosted plugin parameter. Shape destinations follow the loaded figure’s own control names, and move each voice independently.',
+      'Plugin-parameter routes are applied by the host while the transport runs, from the same sources and depths, because a hosted plugin owns its parameters on the main thread. They return to the base value when the transport stops. Audio Units, VST3 controllers and CLAP’s clap.params extension publish their parameter lists; a CLAP value is delivered as a parameter event in the next process block.',
+      'The matrix is part of the song: routes, plugin targets, ranges and base values are saved with the instrument. A missing plugin keeps its route and shows it as absent instead of silently retargeting it.',
+    ],
+  },
+  {
+    title: 'Instruments, effects and mixer',
+    body: [
+      'Each instrument has a Sound source, a Voice, and an ordered device chain of effects. Devices can repeat; the chain processes in order. The Voice is a Plaits engine or a vector figure, which draws its shape in stereo. Philtermangler provides the filter shapes and pad; kijambiya provides Alligator’s three parallel filtered channels and pattern player; Sidechain provides the ducking; and Scopes and Lissajous provide the figures.',
+      'The Mixer has track faders, VCA groups, a selected-track strip with sends, and four return buses with their own filter, gain and pan. Track mute and solo decide audibility; the gate both engines use is the same one the mixer shows.',
+      'A hosted plugin renders its own audio, so its internal controls are not part of the built-in chain. ⌘P opens the plugin browser; the plugin’s own editor can open as a separate window.',
+    ],
+  },
+  {
+    title: 'Files and export',
+    body: [
+      'Projects save as .drmi (the primary document) or .drma (the legacy alias); sample banks use .drbi. A project carries its sample audio inside the document.',
+      'Export can write the project, a MIDI file with pitch bends for the tuning, and a WAV bounce. Stems write one WAV per track. A bounce needs the native host; the sheet reports that before it starts.',
+    ],
+  },
+];
+
+export const KEYMAP_GROUPS: KeymapGroup[] = [
+  {
+    title: 'Transport and files',
+    rows: [
+      { keys: 'Space', action: 'Play / stop' },
+      { keys: 'F1', action: 'Open the Guide (workflow, manual and keymap)' },
+      { keys: 'Esc', action: 'Stop; close the open sheet or picker' },
+      { keys: '⌘S', action: 'Save the project' },
+      { keys: '⇧⌘S', action: 'Save As' },
+      { keys: '⌘O', action: 'Open a project' },
+      { keys: '⇧⌘E', action: 'Export' },
+      { keys: '⌘P', action: 'Open the plugin browser' },
+      { keys: '⌘Z / ⇧⌘Z', action: 'Undo / redo' },
+      { keys: '?', action: 'Open the key reference' },
+      { keys: '⌘,', action: 'Preferences' },
+    ],
+  },
+  {
+    title: 'View and modulation',
+    rows: [
+      { keys: '⌘1 / ⌘2 / ⌘3', action: 'Pattern / arranger / vertical piano roll' },
+      { keys: 'Alt+P', action: 'Open the piano roll, or return to the pattern' },
+      { keys: '⌘⌥V', action: 'Toggle the vertical arranger' },
+      { keys: '0', action: 'Fit the whole song in the arranger' },
+      { keys: '+ / −', action: 'Zoom the arranger' },
+      { keys: '⌘⌥M', action: 'Bring the modulation matrix into view without leaving the grid' },
+      { keys: 'Route source / dest', action: 'Move a parameter from an LFO, envelope, random source or velocity' },
+    ],
+  },
+  {
+    title: 'Pattern editing',
+    rows: [
+      { keys: '↑ ↓ ← →', action: 'Move the pattern cursor' },
+      { keys: 'Shift + arrows', action: 'Extend the block selection' },
+      { keys: 'Tab / Shift+Tab', action: 'Next / previous track' },
+      { keys: 'PgUp / PgDn', action: 'Move 16 rows' },
+      { keys: 'Home / End', action: 'First / last row' },
+      { keys: 'Enter', action: 'Advance without writing' },
+      { keys: '0 / 1', action: 'Note cut / note off in the note column' },
+      { keys: 'Z–M, Q–P', action: 'Write the computer-keyboard note map' },
+      { keys: 'Delete / Backspace', action: 'Clear the cursor field' },
+      { keys: '⌘C / ⌘V', action: 'Copy / paste the block' },
+      { keys: 'Alt+↑ / Alt+↓', action: 'Transpose the block by one degree (Shift: period)' },
+      { keys: '⌘G', action: 'Open PolyMetatron' },
+      { keys: 'Alt+I', action: 'Interpolate volume and FX across the block' },
+      { keys: 'Alt+[ / Alt+]', action: 'Shrink / expand the block' },
+      { keys: 'Alt+Shift+R / I / G / H', action: 'Reverse / invert / glissando / humanize the selected note cells' },
+    ],
+  },
+  {
+    title: 'Chord wheel, spiral and piano roll',
+    rows: [
+      { keys: '⌘K', action: 'Open / close the chord wheel' },
+      { keys: '⌘3 / Alt+P', action: 'Open the vertical piano roll, or return to the pattern' },
+      { keys: 'Roll click', action: 'Write a note at that row and degree' },
+      { keys: 'Roll drag', action: 'Move a note to another row or pitch' },
+      { keys: 'Roll right-drag / ⇧click', action: 'Erase notes (or a note-off gate) under the pointer' },
+      { keys: 'Roll ⌘click', action: 'Add or remove a note in the selection' },
+      { keys: 'Roll Del / ⌥↑↓', action: 'Erase or transpose the selected notes (Shift: one period)' },
+      { keys: 'Roll ⇧wheel / ⌘wheel', action: 'Slide the pitch window an octave / zoom the rows' },
+      { keys: '⌘J', action: 'Open / close the spiral keyboard' },
+      { keys: 'Chord ↑ ↓ ← →', action: 'Walk the shapes' },
+      { keys: 'Chord Enter', action: 'Write the focused shape' },
+      { keys: 'Spiral [ / ]', action: 'Walk one key' },
+      { keys: 'Spiral { / }', action: 'Jump one octave' },
+      { keys: 'Spiral Shift+Enter', action: 'Write the hovered key' },
+      { keys: 'Spiral arrows / PgUp PgDn', action: 'Navigate the sequence while the spiral stays open' },
+      { keys: 'rec switch', action: 'Write the hovered note or chord at the playhead' },
+    ],
+  },
+  {
+    title: 'Automation and arrangement',
+    rows: [
+      { keys: 'Alt+R', action: 'Arm / disarm automation recording' },
+      { keys: 'Auto menu', action: 'Choose the pattern lane' },
+      { keys: 'Click lane', action: 'Add or move an automation point' },
+      { keys: 'Alt-click / right-click', action: 'Remove an automation point' },
+      { keys: 'Automation…', action: 'Open every lane over the whole order' },
+      { keys: 'Arranger', action: 'Switch between pattern and timeline' },
+      { keys: 'Rows', action: 'Set the current pattern length' },
+      { keys: 'Dup', action: 'Duplicate the selected pattern and its automation' },
+    ],
+  },
+];
+
+/** A Markdown manual built from the same records the in-app guide renders. */
+export function manualMarkdown(): string {
+  const lines: string[] = [
+    '# Daruma Manual',
+    '',
+    'Daruma is a microtonal tracker sequencer. This manual is generated from the same workflow and keymap records the in-app Guide uses.',
+    '',
+    '## The seven-step path',
+    '',
+  ];
+  for (const [i, step] of WORKFLOW_STEPS.entries()) {
+    lines.push(`### ${i + 1}. ${step.title}`, '', step.lead, '');
+    for (const paragraph of step.body) lines.push(paragraph, '');
+    if (step.keys.length > 0) lines.push(`**Keys:** ${step.keys.join(' · ')}`, '');
+  }
+  lines.push('## Reference', '');
+  for (const section of MANUAL_REFERENCE) {
+    lines.push(`### ${section.title}`, '');
+    for (const paragraph of section.body) lines.push(paragraph, '');
+  }
+  lines.push('## Keymap', '');
+  for (const group of KEYMAP_GROUPS) {
+    lines.push(`### ${group.title}`, '', '| Keys | Action |', '| --- | --- |');
+    for (const row of group.rows) lines.push(`| ${row.keys} | ${row.action} |`);
+    lines.push('');
+  }
+  lines.push(
+    '## Effect commands',
+    '',
+    '| Command | Action |',
+    '| --- | --- |',
+    '| `0xy` | Arpeggio +x/+y degrees |',
+    '| `1xx` | Pitch slide up (cents/tick) |',
+    '| `2xx` | Pitch slide down (cents/tick) |',
+    '| `3xx` | Portamento (xx ticks) |',
+    '| `4xy` | Vibrato speed x, depth y |',
+    '| `5xy` | Volume slide up x / down y |',
+    '| `6xx` | Panning (00–FF) |',
+    '| `Axx` | Set volume |',
+    '| `Exx` | Detune ±cents |',
+    '| `Bxx` | Jump order |',
+    '| `Cxx` | Break row |',
+    '| `Fxx` | Set speed / tempo |',
+    '',
+    '## The pattern grid',
+    '',
+    'Each row is a step in time. The first column is a note (a degree of the current tuning), then the instrument number, volume and effect command. The chord strip between the row numbers and the tracks draws the row’s Lissajous signature when its notes spell a shape.',
+    '',
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+/** The keymap as its own one-page Markdown file. */
+export function keymapMarkdown(): string {
+  const lines = ['# Daruma Keymap', ''];
+  for (const group of KEYMAP_GROUPS) {
+    lines.push(`## ${group.title}`, '', '| Keys | Action |', '| --- | --- |');
+    for (const row of group.rows) lines.push(`| ${row.keys} | ${row.action} |`);
+    lines.push('');
+  }
+  return `${lines.join('\n')}\n`;
+}

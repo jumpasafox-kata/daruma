@@ -1,0 +1,28 @@
+[package]
+name = "daruma"
+version = "0.1.0"
+description = "Daruma — microtonal tracker with native plugin hosting"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+
+# The Dock face, changed while the app runs. Tauri has no app-icon setter of its
+# own — it sets the Dock image in development through AppKit — so this is the same
+# call, with the same objects, on the same main thread.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage", "NSWindow", "NSButton", "NSControl", "NSView"] }
+objc2-foundation = { version = "0.3", features = ["NSData"] }
+# The save panel: the page asks for a destination and the shell shows the
+# native dialog, so a file is named and placed by the user, not by a download
+# folder. macOS needs no extra features for the async panel.
+rfd = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

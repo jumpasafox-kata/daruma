@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Daruma — microtonal tracker</title>
+  </head>
+  <body>
+    <!-- Launch splash: the closed doll beneath, the idle art wiped down over the
+         first eye. CSS owns the 3.33 s life; main.ts adds click-to-skip. -->
+    <div id="launch-splash" role="status" aria-label="Daruma is starting">
+      <div class="splash-inner" aria-hidden="true">
+        <div class="splash-face">
+          <img class="splash-state" src="/daruma-closed.svg" alt="" draggable="false" />
+          <img class="splash-state splash-eye" src="/daruma-idle.svg" alt="" draggable="false" />
+        </div>
+        <div class="splash-copy">
+          <div class="splash-wordmark">DARUMA<span>TRACKER</span></div>
+          <div class="splash-hint">click to begin</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="app">
+      <header id="transport" data-tauri-drag-region="deep">
+        <div class="brand"><img id="mascot" class="mascot" alt="Daruma Bot" />DARUMA<span>TRACKER</span></div>
+
+        <div class="tgroup">
+          <button id="btn-play" class="tbtn play" title="Play (Space)">▶</button>
+          <button id="btn-stop" class="tbtn" title="Stop (Esc)">■</button>
+        </div>
+
+        <div class="tgroup">
+          <label for="in-bpm">BPM</label>
+          <input id="in-bpm" type="number" min="20" max="999" value="125" />
+          <label for="in-speed">LPB</label>
+          <input id="in-speed" type="number" min="1" max="24" value="6" />
+        </div>
+
+        <div class="tgroup">
+          <label for="in-octave">OCT</label>
+          <input id="in-octave" type="number" min="0" max="9" value="4" />
+          <label for="in-step">STEP</label>
+          <input id="in-step" type="number" min="0" max="16" value="1" />
+        </div>
+
+        <div class="tgroup">
+          <button id="btn-follow" class="toggle on">Follow</button>
+          <button id="btn-loop-song" class="toggle on">Song loop</button>
+          <button id="btn-loop-pat" class="toggle">Pat loop</button>
+        </div>
+
+        <div class="tgroup grow">
+          <label for="in-master">Master</label>
+          <input id="in-master" type="range" min="0" max="140" value="90" />
+        </div>
+
+        <div class="tgroup">
+          <button id="btn-font" class="toggle" title="Readable interface font: OpenDyslexic">Aa</button>
+        </div>
+
+        <div class="tgroup">
+          <button id="btn-export" class="tbtn wide menu-only" title="Export — the project, a MIDI file and a WAV bounce">Export</button>
+          <button id="btn-midi-export" class="tbtn menu-only" title="Export Standard MIDI File, tuning as pitch bends">MIDI ↓</button>
+          <button id="btn-midi-import" class="tbtn menu-only" title="Import a MIDI file into a new pattern">MIDI ↑</button>
+          <button id="btn-save" class="tbtn menu-only">Save</button>
+          <button id="btn-load" class="tbtn menu-only">Load</button>
+          <button id="btn-studio" class="tbtn wide" title="Timing, clips, routing, controllers, tempo, duplicator and score">Studio</button>
+          <button id="btn-workflow" class="tbtn wide menu-only" title="Workflow, manual and keymap — the seven-step path through a song">Guide</button>
+          <button id="btn-help" class="tbtn menu-only">?</button>
+        </div>
+      </header>
+
+      <section id="tutorial-guide" class="tutorial-path" hidden aria-label="Tutorial guide" aria-live="polite"></section>
+
+      <main>
+        <aside id="left">
+          <section class="panel">
+            <h2>Tuning</h2>
+            <div id="tuning-ui"></div>
+          </section>
+
+        </aside>
+
+        <section id="center">
+          <div id="pattern-toolbar">
+            <label for="sel-pattern">Pattern</label>
+            <select id="sel-pattern"></select>
+            <button id="btn-chord" class="tb-btn pattern-only chord-btn menu-only" title="Chord wheel — every shape drawn as its Lissajous signature; clicking a shape writes it at the cursor (⌘K)">Chord —</button>
+            <button id="btn-spiral" class="tb-btn pattern-only menu-only" title="Spiral keyboard — one piano key per degree of the tuning, wound an octave to a turn; resting on a key auditions it, clicking writes it at the cursor (⌘J)">Spiral</button>
+          <button id="btn-euclid" class="tb-btn pattern-only menu-only" title="Euclidean rhythms and polyrhythms — pulses over steps, one line per track (⌘E)">Euclid</button>
+            <button id="btn-generate" class="tb-btn pattern-only menu-only" title="PolyMetatron — seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats">PolyMetatron</button>
+            <button id="btn-clear-pattern" class="tb-btn pattern-only menu-only" title="Clear a lane of this track (asks first; ⌘Z undoes it)">Clear…</button>
+            <label for="sel-auto" class="pattern-only">Auto</label>
+            <select id="sel-auto" class="pattern-only" title="Automation lane: a curve over the rows for the selected instrument, or for the track under the cursor (its fader and sends). Click to add a point, drag it, Alt-click to remove"></select>
+            <button id="btn-auto-rec" class="tb-btn pattern-only auto-rec" title="Automation record (Alt+R): while playing, moving Gain, the first filter, a track fader, a send or a sample-window handle writes its value at the playhead">Auto rec</button>
+            <button id="btn-auto-canvas" class="tb-btn pattern-only menu-only" title="Automation canvas — every curve in the project over the whole order, in one plot. Wheel zooms, Shift+wheel or drag pans, double-click adds a point to the curve in focus, Alt-click removes one">Automation…</button>
+            <button id="btn-view-pattern" class="tb-btn view-btn on" title="The pattern editor: one row at a time, every track visible">Pattern</button>
+            <button id="btn-view-roll" class="tb-btn view-btn" title="The vertical piano roll — time runs down, the tuning across. Click writes, drag a note to move it, drag either time edge to resize it, right-drag erases (⌘3 or Alt+P)">Roll</button>
+            <button id="btn-view-arranger" class="tb-btn view-btn" title="The song as a timeline: blocks, automation curves and audio clips. View → Vertical Arranger turns time down (⌘⌥V)">Arranger</button>
+            <button id="btn-arranger-vertical" class="tb-btn view-btn arranger-only" title="Turn time down: video, patterns, automation and clips become columns (⌘⌥V)">Vertical</button>
+            <button id="btn-undo" class="tb-btn" title="Undo (⌘Z)" disabled>↶</button>
+            <button id="btn-redo" class="tb-btn" title="Redo (⇧⌘Z)" disabled>↷</button>
+            <span class="spacer"></span>
+            <span id="status-line" class="hint"></span>
+          </div>
+          <div id="block-bar">
+            <span class="block-title">Block</span>
+            <span id="block-label" class="hint">click a cell to start</span>
+            <button id="btn-block-up" title="Transpose up one degree (Alt+↑)">▲</button>
+            <button id="btn-block-down" title="Transpose down one degree (Alt+↓)">▼</button>
+            <input id="in-block-deg" type="number" value="1" min="-512" max="512" step="1" title="Degrees to transpose by; negative goes down" />
+            <button id="btn-block-transpose" title="Transpose the block by N degrees of the current tuning">Degrees</button>
+            <button id="btn-block-period-up" title="Up one whole period (Alt+Shift+↑)">+period</button>
+            <button id="btn-block-period-down" title="Down one whole period (Alt+Shift+↓)">−period</button>
+            <button id="btn-block-interp" title="Interpolate volume or FX between the block's ends (Alt+I)">Interpolate</button>
+            <button id="btn-block-shrink" title="Halve the block, keeping every other row (Alt+[)">Shrink</button>
+            <button id="btn-block-expand" title="Double the block, copying every row (Alt+])">Expand</button>
+            <details id="block-ops" class="block-ops">
+              <summary title="More block operations: reverse, invert, glissando, humanize the selected note cells">Ops ▾</summary>
+              <div class="block-ops-menu">
+                <button data-block-op="reverse" title="Reverse the selected note cells — notes, instruments, volumes and FX; automation is separate (Alt+Shift+R)">Reverse</button>
+                <button data-block-op="invert" title="Mirror pitches around the block's low/high axis (Alt+Shift+I)">Invert</button>
+                <button data-block-op="glissando" title="Fill empty rows between a track's first and last note (Alt+Shift+G)">Glissando</button>
+                <button data-block-op="humanize" title="Vary note velocities by a small random amount (Alt+Shift+H)">Humanize</button>
+              </div>
+            </details>
+          </div>
+          <div id="pattern-wrap">
+            <div id="track-heads"></div>
+            <div id="canvas-holder">
+              <canvas id="pattern-canvas" tabindex="0"></canvas>
+              <canvas id="roll-canvas" tabindex="0" hidden aria-label="Vertical piano roll — time runs down, pitch across"></canvas>
+              <canvas id="arranger-canvas" tabindex="0" hidden></canvas>
+            </div>
+            <aside id="video-dock" hidden>
+              <div class="video-head">
+                <h2>Video</h2>
+                <span id="video-state" class="hint">no clip</span>
+              </div>
+              <div class="video-screen">
+                <video id="video-el" playsinline preload="metadata"></video>
+                <div id="video-empty" class="video-empty">No reference video. Load a clip to score against it.</div>
+              </div>
+              <div id="video-title" class="video-title">No video</div>
+              <div id="video-note" class="video-note"></div>
+              <div class="video-actions">
+                <button id="btn-video-load" class="tb-btn" title="Choose a reference video; the project stores its path">Load video…</button>
+                <button id="btn-video-relink" class="tb-btn" title="Point the track at the file after it has moved" hidden>Relink…</button>
+                <button id="btn-video-remove" class="tb-btn" title="Remove the reference video from this song" hidden>Remove</button>
+              </div>
+              <div class="video-params">
+                <label for="in-video-start">Start row
+                  <input id="in-video-start" type="number" min="0" step="1" />
+                </label>
+                <label for="in-video-offset">A/V offset (s)
+                  <input id="in-video-offset" type="number" step="0.01" title="Positive trims into the file; negative advances the picture" />
+                </label>
+                <label class="check" for="in-video-audio">
+                  <input id="in-video-audio" type="checkbox" />
+                  Play the video's audio
+                </label>
+              </div>
+              <div class="video-time">
+                <span id="video-time">00:00.000</span>
+                <span id="video-length"></span>
+              </div>
+              <p class="hint">The transport is the master clock. The video's audio is a reference and is not part of a stem bounce.</p>
+              <input id="video-file" type="file" accept="video/*" hidden />
+            </aside>
+          </div>
+        </section>
+
+        <aside id="right">
+          <section class="panel">
+            <h2>Order</h2>
+            <div id="order-list" class="order-list"></div>
+            <div class="row-btns">
+              <button id="btn-order-add" title="Append this pattern to the order">+</button>
+              <button id="btn-order-del" title="Remove selected order slot">−</button>
+            </div>
+            <div class="row-btns pattern-btns">
+              <button id="btn-pat-add">New pat</button>
+              <button id="btn-pat-dupe" title="Duplicate this pattern with its notes, effects and automation">Dup</button>
+            </div>
+            <label class="pat-rows" for="in-pat-lines" title="Pattern length in rows. Growing keeps existing notes and automation; shortening trims both to the new end.">
+              <span>Rows</span>
+              <input id="in-pat-lines" type="number" min="1" max="1024" step="1" />
+            </label>
+          </section>
+
+          <section class="panel">
+            <h2>Song</h2>
+            <div id="song-info" class="song-info"></div>
+          </section>
+
+          <section class="panel">
+            <h2>Mixer <button id="btn-clear-solos" class="panel-btn" title="Clear every solo at once">Clear solos</button></h2>
+            <div id="mixer-list" class="mixer-list"></div>
+            <div class="mix-bank-label">VCA groups</div>
+            <div id="vca-list" class="mixer-list"></div>
+            <details class="mix-fold">
+              <summary id="strip-summary">Strip · Track 00</summary>
+              <div id="strip-body"></div>
+            </details>
+            <details class="mix-fold">
+              <summary>Returns A–D</summary>
+              <div id="returns-list"></div>
+            </details>
+          </section>
+
+          <section class="panel grow">
+            <h2>Clock</h2>
+            <div id="clock" class="clock">
+              <div class="clock-row"><span>ORDER</span><b id="clk-order">00</b></div>
+              <div class="clock-row"><span>ROW</span><b id="clk-row">00</b></div>
+              <div class="clock-row"><span>TEMPO</span><b id="clk-tempo">125</b></div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <section id="inst-dock" aria-label="Instruments">
+        <div id="dock-grip" role="separator" aria-orientation="horizontal" tabindex="0"
+             aria-label="Resize the instrument panel"
+             title="Drag to resize the instrument panel · double-click for the default height"></div>
+        <div id="inst-dock-head">
+          <h2>Instrument <span id="inst-title" class="dim"></span></h2>
+          <button id="btn-inst-plugin" class="dock-btn primary" title="Browse AU, CLAP and VST3 plugins for this instrument (⌘P)">
+            Plugins…
+          </button>
+          <button id="btn-inst-test" class="dock-btn" title="Play a C4 with this instrument, to hear what the panel is set to">Test</button>
+          <button id="btn-inst-window" class="dock-btn" title="Open this plugin’s own editor window">Plugin window</button>
+          <span class="grow"></span>
+          <button id="btn-chain-more" class="dock-btn" hidden
+                  title="Devices continue past the right edge of the chain">More devices ›</button>
+          <button id="btn-inst-collapse" class="dock-btn icon" title="Collapse the instrument panel">▾</button>
+        </div>
+        <div id="inst-dock-body">
+          <div id="inst-list" class="inst-list"></div>
+          <div id="device-chain" class="device-chain"></div>
+        </div>
+      </section>
+
+      <footer id="statusbar">
+        <span id="status-msg">Ready · press Space to play</span>
+        <span class="grow"></span>
+        <span class="meter-label">OUT</span>
+        <div id="master-meter"><i></i></div>
+      </footer>
+    </div>
+
+      <!-- The scopes' canvases; the dock's Scopes device moves this into its card.
+           Detached while no chain on screen has that device. -->
+      <div id="scopes-host" class="scopes device-scopes hidden">
+        <div class="scope scope-wave">
+          <canvas id="scope-osc"></canvas>
+          <span>WAVE</span>
+        </div>
+        <div class="scope scope-xy">
+          <canvas id="scope-liss"></canvas>
+          <span>L / R</span>
+        </div>
+        <div class="scope-pad" id="scope-pad" title="drag: time base across, level up and down">
+          <canvas id="scope-pad-canvas"></canvas>
+          <span>TIME · LEVEL</span>
+        </div>
+        <div class="scope-foot">
+          <span id="scope-span">512 smp</span>
+          <span id="scope-gain">1.0×</span>
+        </div>
+      </div>
+
+    <div id="plugin-modal" class="modal hidden">
+      <div class="modal-box plugin-box">
+        <button id="btn-plugin-close" class="modal-close">×</button>
+        <h2>Plugin loader <span id="plugin-target" class="dim"></span></h2>
+        <div class="plugin-controls">
+          <input id="plugin-search" type="search" placeholder="Search name or vendor…" />
+          <select id="plugin-format">
+            <option value="">All formats</option>
+            <option value="AU">AU</option>
+            <option value="CLAP">CLAP</option>
+            <option value="VST3">VST3</option>
+          </select>
+          <button id="btn-plugin-rescan">Rescan</button>
+        </div>
+        <div id="plugin-list" class="plugin-list"></div>
+        <div class="plugin-foot">
+          <span id="plugin-count" class="dim"></span>
+          <span class="grow"></span>
+          <button id="btn-plugin-internal">Use internal synth</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="param-modal" class="modal hidden">
+      <div class="modal-box param-box">
+        <button id="btn-param-close" class="modal-close">×</button>
+        <h2>Plugin parameters <span id="param-title" class="dim"></span></h2>
+        <p class="hint">
+          Some editors can only be drawn by an Intel build (Intel-only AUs on Apple silicon are).
+          In the desktop app, Daruma restarts its audio host under Rosetta for those, and the
+          editor opens in its own window. This sheet is the fallback when that is not available —
+          in a browser, on a Mac without Rosetta, for a plugin with no Intel slice, or for an editor
+          whose window still cannot be drawn: everything the plugin publishes as a parameter can be
+          edited and played from here. A plugin that publishes none has no host-side controls at
+          all.
+        </p>
+        <input id="param-search" type="search" placeholder="Search parameters…" />
+        <div id="param-list" class="param-list"></div>
+        <p class="hint" id="param-note"></p>
+      </div>
+    </div>
+
+    <div id="euclid-modal" class="modal hidden">
+      <div class="modal-box euclid-box">
+        <button id="btn-euclid-close" class="modal-close">×</button>
+        <h2>Euclidean lines <span class="dim">pulses over steps, one line per track</span></h2>
+        <p>
+          Bjorklund's algorithm spreads <b>pulses</b> onsets as evenly as it can over <b>steps</b> rows, and
+          the figure repeats from the top of the pattern. Different steps on different tracks make a
+          polyrhythm; the same steps with different pulses make it polymetric. Filling replaces the notes
+          on each line's track, so a generator can be re-run without leaving the old one behind.
+        </p>
+        <div id="euclid-rows"></div>
+        <div class="preset-row">
+          <button id="btn-euclid-add" class="preset">Add line</button>
+          <button id="btn-euclid-clear" class="preset">Clear lines</button>
+        </div>
+        <div class="plugin-foot">
+          <span id="euclid-count" class="dim"></span>
+          <span class="grow"></span>
+          <button id="btn-euclid-cancel" class="preset">Cancel</button>
+          <button id="btn-euclid-fill" class="preset active">Fill pattern</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="gen-modal" class="modal hidden">
+      <div class="modal-box gen-box">
+        <button id="btn-gen-close" class="modal-close">×</button>
+        <h2>PolyMetatron <span class="dim">seeded minimal techno, six voices</span></h2>
+        <p>
+          PolyMetatron is a deterministic rhythm engine adapted from a realtime six-voice minimal-techno sequencer:
+          Euclidean polymeter, independent clock divisions, a generative intro, Fibonacci-scheduled
+          evolution, controlled mutations and breakbeat bars. The same seed always writes the same
+          section. Write it as a new pattern; nothing already in the song is overwritten.
+        </p>
+        <div class="gen-controls">
+          <label class="gen-field gen-seed-field">
+            <span>Seed</span>
+            <span class="gen-seed-row">
+              <input id="gen-seed" type="number" min="1" max="2147483646" step="1" />
+              <button id="btn-gen-dice" class="preset" title="Pick a new seed">⟳</button>
+            </span>
+          </label>
+          <label class="gen-field">
+            <span>Bars</span>
+            <input id="gen-bars" type="number" min="1" max="16" step="1" />
+          </label>
+          <label class="gen-field">
+            <span>Density <b id="gen-density-out"></b></span>
+            <input id="gen-density" type="range" min="20" max="78" step="1" />
+          </label>
+          <label class="gen-field">
+            <span>Evolution <b id="gen-evolution-out"></b></span>
+            <input id="gen-evolution" type="range" min="0" max="100" step="1" />
+          </label>
+          <label class="gen-check"><input id="gen-intro" type="checkbox" checked /> Generative intro</label>
+          <label class="gen-check"><input id="gen-break" type="checkbox" checked /> Breakbeats</label>
+          <label class="gen-check"><input id="gen-order" type="checkbox" checked /> Add to order</label>
+        </div>
+        <div id="gen-preview" class="gen-preview" aria-live="polite"></div>
+        <div class="plugin-foot">
+          <span id="gen-count" class="dim"></span>
+          <span class="grow"></span>
+          <button id="btn-gen-cancel" class="preset">Cancel</button>
+          <button id="btn-gen-write" class="preset active">Write pattern</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="help-modal" class="modal hidden">
+      <div class="modal-box">
+        <button id="btn-help-close" class="modal-close">×</button>
+        <h2>Daruma — keys</h2>
+        <div id="keymap" class="keymap" role="group" aria-label="Computer keyboard note map"></div>
+        <div class="chips">
+          <span class="chip"><kbd>↑ ↓ ← →</kbd> move</span>
+          <span class="chip"><kbd>Tab</kbd> next track</span>
+          <span class="chip"><kbd>PgUp</kbd><kbd>PgDn</kbd> ±16 rows</span>
+          <span class="chip"><kbd>Shift</kbd>+arrows select</span>
+          <span class="chip"><kbd>⌘C</kbd><kbd>⌘V</kbd> copy · paste</span>
+          <span class="chip"><kbd>Alt</kbd>+<kbd>↑↓</kbd> transpose</span>
+          <span class="chip"><kbd>Alt</kbd>+<kbd>I</kbd> interpolate</span>
+          <span class="chip"><kbd>⌘Z</kbd> undo</span>
+          <span class="chip"><kbd>⌘K</kbd> chord wheel</span>
+          <span class="chip"><kbd>⌘J</kbd> spiral keys</span>
+          <span class="chip"><kbd>⌘1</kbd><kbd>⌘2</kbd><kbd>⌘3</kbd> pattern · arranger · roll</span>
+          <span class="chip"><kbd>Alt</kbd>+<kbd>P</kbd> piano roll</span>
+          <span class="chip"><kbd>⌘⌥V</kbd> vertical arranger</span>
+          <span class="chip"><kbd>⌘⌥M</kbd> modulation</span>
+        </div>
+        <div class="help-grid">
+          <div class="help-col">
+            <h3>Notes</h3>
+            <p><kbd>0</kbd> note cut · <kbd>1</kbd> note off — in the note column only</p>
+            <p>Each key is one <em>degree</em> of the current tuning, so a 31-EDO octave spans 31 keys.</p>
+            <p>
+              A MIDI controller auditions the instrument and writes the note at the cursor, so
+              recording with the transport running follows the playhead.
+            </p>
+            <p>
+              <em>Pattern → Chord Wheel</em> — or <kbd>⌘K</kbd>, which opens and closes it — opens a wheel:
+              every shape sits on the ring drawn as its
+              Lissajous signature — the figure its intervals make in the tuning that is loaded, so a
+              major and a minor triad differ by their third and a 31-EDO third draws differently
+              from a 12-EDO one. The panel beside the ring names the shape under the pointer, its
+              intervals in the loaded tuning, and its mood.
+            </p>
+            <p>
+              Picking a shape writes it into the pattern at the cursor: the root goes on the cursor's
+              track (the note already there stays the root, so a chord harmonises the row) and the other
+              voices onto the tracks beside it, replacing the notes they land on. That is one undo step.
+              After a shape is chosen, notes typed or played also spread its other voices into the
+              following tracks on that row, replacing what was there. Shapes are fractions of the
+              period, so a major third is a major third in any EDO.
+            </p>
+            <p>
+              A shape can also be <b>dragged out of the ring</b> and let go on any row of the pattern:
+              the cell under the pointer is outlined while you carry it, the row you drop on is the
+              chord's row and the track you drop on is its bass. Arrow keys walk the ring, <kbd>Enter</kbd>
+              writes the shape under the cursor of the panel and <kbd>Esc</kbd> closes it. Hovering a
+              shape rests a moment and then auditions it, through the instrument the cursor's track is
+              set to, so the tuning's intervals are heard before anything is written.
+            </p>
+            <p>
+              Both panels carry a <b>rec</b> switch beside their readout. Armed, the hover stops
+              being a preview: whatever the pointer rests on long enough to be auditioned is also
+              written on the row the transport is sounding, so sweeping the ring or the spiral
+              while the song plays builds the pattern in time. Each write is its own undo step, and
+              with the transport stopped there is no playhead to land on, so nothing is written.
+            </p>
+            <p>
+              <kbd>⌘J</kbd> or <em>Pattern → Spiral Keyboard</em> opens the spiral keyboard: the same
+              degrees laid out as piano keys, wound an octave to a turn. A row of keys runs out of
+              room — a 31-EDO octave has 31 of them — so the spiral keeps each octave as one lap and
+              lets the tuning climb outward, with the short dark keys where a piano would put its
+              black ones. It answers to the same gesture as the wheel: rest on a key and it is heard
+              through the cursor's instrument, click it and the note is written at the cursor. The
+              arrow keys and <kbd>PgUp</kbd>/<kbd>PgDn</kbd> keep moving the sequence while the
+              spiral stays open, and every note on the row stays lit in the second accent, including
+              each voice of a chord. <kbd>[</kbd>/<kbd>]</kbd> walk the spiral,
+              <kbd>{</kbd>/<kbd>}</kbd> jump an octave, <kbd>Shift</kbd>+<kbd>Enter</kbd> writes the
+              key under the pointer and <kbd>Esc</kbd> closes it. Its <b>rec</b> switch records the
+              hovered key at the playhead, the same as the wheel's.
+            </p>
+            <p>
+              <kbd>⌘3</kbd>, <em>View → Piano Roll</em>, or <kbd>Alt</kbd>+<kbd>P</kbd> shows the
+              same pattern as a vertical piano roll, the way Radium draws one: time runs down the
+              page, the tuning runs across it, and every cell with a note becomes a bar whose length
+              is what the tracker makes it — from its row to the next note, note off or cut on that
+              track. The keyboard across the top is the loaded tuning, one column per degree, with
+              the short dark keys nearest a piano's five black cents, the same rule the spiral uses.
+              Those columns continue down the grid, so a pitch can be found without reading a name.
+              Click an empty cell to write a note at that row and degree; click a bar to hear it and
+              drag it to another row or pitch; right-drag the rubber across notes and gates, or
+              <kbd>Shift</kbd>-click one, to erase.               <kbd>⌘</kbd>-click bars to add them to a selection:
+              <kbd>Del</kbd> / <kbd>⌫</kbd> erases the selected notes and <kbd>⌥</kbd>+<kbd>↑↓</kbd> transposes them,
+              each in one undo step. The track chips above the keyboard choose the
+              track the roll edits, and the other tracks stay drawn faintly behind it as context.
+              The wheel scrolls rows, <kbd>Shift</kbd>+wheel slides the pitch window an octave and
+              <kbd>⌘</kbd>-wheel zooms the rows. A tracker note has no length of its own, so a bar's
+              length is the gap to the next event on its track; moving that event changes it. Each
+              move is one undo step, and the grid, the chord wheel and the spiral read the change
+              as soon as it lands.
+            </p>
+            <p>
+              The strip between the row numbers and the first track is the chord column: a row whose
+              tracks hold more than one note draws that row's Lissajous signature there, the same
+              figure the wheel draws for the shape it spells, and names it — <b>maj</b>, or <b>≈sus2</b>
+              with a dashed rule under it when the row is that shape only to within 60 cents.
+            </p>
+            <p>
+              <b>Scale explorer…</b> in the Tuning panel lists every degree of the tuning that is
+              loaded: its name, cents, the nearest simple ratio and the gap to it, the nearest 12-TET
+              note and how far off it is, and the maqam degree where one names that pitch. The line
+              under the title says which of the twelve 12-TET notes the tuning has no degree for, so a
+              sparse scale's missing major third is visible before any chord is written — and a Scala
+              <code>.scl</code> scale, which has no notation of its own, gets its degrees read out in
+              names it can be compared against. Clicking a row sounds that degree.
+            </p>
+            <h3>Editing</h3>
+            <p><kbd>↑ ↓ ← →</kbd> move · <kbd>Tab</kbd> next track</p>
+            <p><kbd>PgUp PgDn</kbd> ±16 rows · <kbd>Home End</kbd></p>
+            <p><kbd>Shift</kbd>+arrows extend selection</p>
+            <p><kbd>⌘C</kbd> / <kbd>⌘V</kbd> copy &amp; paste block</p>
+            <p><kbd>Alt</kbd>+<kbd>↑↓</kbd> transpose the block a degree · with <kbd>Shift</kbd> a whole period</p>
+            <p><kbd>Alt</kbd>+<kbd>I</kbd> interpolate volume/FX · <kbd>Alt</kbd>+<kbd>[</kbd> shrink · <kbd>Alt</kbd>+<kbd>]</kbd> expand</p>
+            <p><b>Ops ▾</b> reverse · invert · glissando · humanize (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R/I/G/H</kbd>)</p>
+            <p><kbd>Delete</kbd> clear field · <kbd>Space</kbd> play/stop</p>
+            <p>
+              <b>Edit → Clear Lane…</b> (<kbd>⌘⌫</kbd>) wipes a lane or the pattern (one undo step);
+              <b>Preferences…</b> is in the menu bar under <b>Edit</b> (<kbd>⌘,</kbd>).
+            </p>
+            <p>
+              <b>View → Arranger</b> (<kbd>⌘2</kbd>) is the timeline; <b>View → Vertical Arranger</b>
+              (<kbd>⌘⌥V</kbd>) turns time down, with the video, patterns, automation and clips as
+              columns. <b>Instrument → Modulation Matrix</b> (<kbd>⌘⌥M</kbd>) brings the matrix into
+              view without a sheet. <b>Pattern</b> and <b>Song</b> hold the generators and order
+              commands whose buttons left the writing surface; their accelerators still work with
+              the grid focused.
+            </p>
+            <p>
+              <b>Motion.</b> <b>Instrument → Modulation Matrix</b> routes an LFO, envelope,
+              random source or note velocity to pitch, volume, pan, filter, sample start, any of
+              the six vector-shape parameters, or a hosted plugin parameter. Shape routes run per
+              voice in the synth; plugin routes are applied from the host while the transport runs
+              and return to their base value when it stops.
+            </p>
+            <p><kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo — every pattern, instrument and song edit</p>
+          </div>
+          <div class="help-col">
+            <h3>Effects (FX column)</h3>
+            <p><code>0xy</code> arpeggio +x/+y degrees</p>
+            <p><code>1xx</code> pitch slide up (¢/tick)</p>
+            <p><code>2xx</code> pitch slide down (¢/tick)</p>
+            <p><code>3xx</code> portamento (xx ticks)</p>
+            <p><code>4xy</code> vibrato speed x, depth y</p>
+            <p><code>5xy</code> volume slide up x / down y</p>
+            <p><code>6xx</code> panning (00–FF)</p>
+            <p><code>Axx</code> set volume · <code>Exx</code> detune ±cents</p>
+            <p><code>Bxx</code> jump order · <code>Cxx</code> break row</p>
+            <p><code>Fxx</code> set speed / tempo</p>
+            <h3>Columns</h3>
+            <p>Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
+            <h3>Instruments</h3>
+            <p>
+              The panel along the bottom lists every instrument, and beside it the selected
+              instrument's <b>device chain</b>: the <em>Sound</em> device first — the internal synth or a
+              hosted plugin — then the effects. <em>+ effect</em> adds one, the arrows in a device's head
+              reorder it, and <em>×</em> takes it out. The chain is a real chain: any device can be
+              added more than once and each one processes the one before it. The devices are:
+              <b>Philtermangler</b> (lowpass, bandpass, highpass, notch, peak, positive and negative
+              feedback combs, or a four-pole ladder lowpass and highpass, with its own corner and
+              resonance, an XY pad, <em>Drive</em> into its soft clip and <em>Mix</em> to run it as a
+              parallel filter, <em>Key</em> to make the corner follow the note, a locked or free
+              <em>LFO</em> with a shape for every sweep, and a per-note <em>filter envelope</em> —
+              both of those folded away until opened),
+              <b>kijambiya</b> (Reason Alligator's triple filtered gate: three <em>parallel</em>
+              high, band and low channels, each with its own filter shape, corner, resonance, keytrack,
+              sixteen-step gate, amp envelope (<em>Attack</em>, <em>Decay</em> at hold, <em>Release</em>),
+              filter envelope (<em>Attack</em>, <em>Decay</em>, <em>Release</em> and <em>Amount</em>), drive,
+              phaser, delay send, pan and level. They share a 64-pattern player with <em>Pattern On</em>,
+              <em>Resolution</em>, <em>Shift</em>, <em>Shuffle</em> and three manual gate buttons, plus a
+              nine-wave LFO, a global phaser and stereo delay, dry pan/level with dry ducking, and a
+              master level. Each channel keeps its own clock <em>Div</em> and pattern <em>Length</em> as well) and <b>Scopes</b>
+              (waveform, sonogram, L/R figure). <b>Sidechain</b> ducks this instrument from another channel, a return or the master, and <b>Lissajous</b> is a colour-grid XY figure with its own presets and drawing modes. A device chain is saved with the song.
+            </p>
+            <p>
+              An internal instrument's voice is the <b>Voice</b> device beside the Sound device. Its
+              <em>Model</em> row picks one of Mutable Instruments' Plaits engines — twenty-four of them,
+              from the classic waveforms through the six-operator FM banks to the drum models — or a
+              <b>Vector figure</b> — Kepler–Bouwkamp's nested polygons, the sincos demo's circle
+              and triangle legs, line horizon's staircase and sunrise, Nyquist–Shannon's sampled
+              alias, or butterfly's three cosine lobes — a stereo oscillator whose two channels
+              draw a shape, with its own figure screen, geometry sliders and live figure; the Voice device stays in the chain
+              either way. For a Plaits engine,
+              <em>Harm</em>, <em>Timbre</em> and <em>Morph</em> are the module's three macros, in its own
+              words; <em>Aux</em> blends its second output and <em>Decay</em> and <em>Colour</em> shape
+              its low-pass gate. A song written before the Model existed keeps the voice its waveform name implied:
+              the Voice card says so, and the first control you touch stores the voice with the song.
+            </p>
+            <p>
+              When an instrument plays a plugin, the Sound device shows the plugin and its level and
+              position only: the oscillator, envelope and filter settings are not in that signal path,
+              so they are not shown. <kbd>⌘P</kbd> opens the plugin browser for the selected instrument,
+              the same as <em>Plugins…</em>. The filter devices run in the host, stage by stage after
+              the voice, and a move on any of their controls reaches notes that are already sounding
+              — you hear it on the note that is playing, not on the next one. A plugin renders its
+              own audio, so a device says so when it has no path.<br />
+              <strong>Samples</strong> are the other internal source: <em>Source → Samples (zones)</em>
+              loads an audio file and lists key ranges, one sample per range, with the root degree each
+              sample plays at its recorded pitch. <em>Edit</em> opens the sample editor — drag a range,
+              then trim, fade, normalise, reverse, go mono or gain, and set the loop points. The audio
+              is stored inside the project file, so a saved song carries its samples with it.<br />
+              <strong>MIDI</strong>: <em>MIDI ↓</em> writes a Standard MIDI File with each track on its own channel,
+              every note as the nearest semitone plus a pitch bend for the rest of its tuning (±2 semitones),
+              so a DAW or synth plays the music you actually wrote. <em>MIDI ↑</em> reads a file back onto the
+              degrees of the tuning that is loaded now. The File menu has the same two commands.<br />
+              <strong>Autosave</strong>: the session is written a moment after every edit. If it was never saved,
+              the Welcome window offers it back on the next launch under “Pick up where you left off”.
+            </p>
+            <h3>Euclidean lines</h3>
+            <p>
+              <kbd>⌘E</kbd> or <em>Pattern → Euclidean Generator…</em> opens the generator: each line is a
+              number of <b>pulses</b> spread over <b>steps</b> rows by Bjorklund's algorithm, with a
+              rotation that shifts the figure, a note that is typed into every onset, and the
+              <b>velocity</b> those onsets are written at (1–64, so one line can sit back while
+              another carries the pattern). The figure
+              repeats from the top of the pattern, so two lines with different steps on different
+              tracks are a polyrhythm. <em>Fill pattern</em> replaces the notes on each line's track
+              and leaves the other tracks alone; <kbd>⌘Z</kbd> takes it back.
+            </p>
+          </div>
+        </div>
+
+        <h3>Notation — braille, scripts and names</h3>
+        <p class="dim">
+          One cell is one degree of the tuning that is loaded now: dots fill as the step rises, and
+          the digit after it is the period, so <b>⠁0</b> is step 1 of the first period and
+          <b>⠁1</b> the same step one period up. With <code>Notes: Glyphs</code> the pattern column
+          writes pitches this way instead of naming them.
+        </p>
+        <p class="dim">
+          With <code>Notes: I Ching</code> a step is written as a hexagram of two trigrams: the left
+          (upper) trigram is the step divided by eight, the right (lower) one the step modulo eight, and
+          the digit after them is the period. So in 31-EDO there are 31 distinct figures, one per step.
+          The eight trigrams are listed below in binary order; past 64 steps in a period the column
+          falls back to hex, because a hexagram has no 65th figure.
+        </p>
+        <p class="dim">
+          With <code>Notes: Maqam</code> the column writes the seven degrees of the Arabic maqam —
+          rast, dukah, sikah, jaharkah, nawa, husayni, awj — with the period digit after them, so a
+          seven-note maqam scale reads <b>RST0 DUK0 SIK0 JAH0 NAW0 HUS0 AWJ0</b>. The names sit at their
+          Rast positions (sikah and awj are the neutral third and seventh, 350¢ and 1050¢); a step that
+          falls between two of them keeps its numeric label, because Arabic practice names those notes
+          with staff accidentals rather than with a maqam degree. The Tuning panel has the common
+          maqamat as presets, written in 24-EDO.
+        </p>
+        <p class="dim">
+          <b>Runic</b>, <b>Ogham</b>, <b>Old Hungarian</b>, <b>Coptic</b> and <b>Gothic</b> write one
+          glyph of the script per degree of the period, in the script's order, with the period digit
+          after it as in braille: <b>ᚠ0</b> is the first step, <b>ᚢ0</b> the second, and so on.
+          A rune is not being called C here — the letters number the degrees — so the notation stays
+          honest in every tuning. The script tables have 24 runes, 20 ogham, 51 Old Hungarian forms
+          in Unicode block order (that block carries historical variants, not just the 41-letter
+          modern alphabet), 32 Coptic and 25 Gothic; a period longer than the table keeps hex for the
+          steps past the last form, as the I Ching column does past 64. Old Hungarian is written right to left in
+          running text, but each cell is a single glyph, so the column is not reversed. The five Noto
+          faces are bundled with the app, so the columns render offline.
+        </p>
+        <p class="dim">
+          <b>Sargam</b> and <b>Jianpu</b> are the twelve-pitch tables of Hindustani and East Asian
+          practice: <b>Sa re Re ga Ga Ma Ma' Pa dha Dha ni Ni</b> and
+          <b>1 ♯1 2 ♯2 3 4 ♯4 5 ♯5 6 ♯6 7</b>, at the same twelve positions as the other named
+          tables. Both are fixed at degree 0 — the app has no key signature, so 1 is not a movable
+          do — and they name the 12-EDO grid, where every step has a name. In another tuning a step
+          takes a name only when it lies within a third of a step and no more than 20 cents of that
+          pitch; otherwise it keeps its numeric label. Jianpu writes a slash before the period, so
+          <b>1/1</b> is 1 one period up and can never be read as eleven. The slash is the tracker's
+          separator, not Jianpu's duration dot.
+        </p>
+        <p class="dim">
+          More than one spelling can be shown at once: <em>Tuning → First column</em> picks the first
+          note column, and every chip beside it adds another spelling, so a row can read
+          <b>A-4  9C-2  ⠁4</b> — the name, the hex degree and the braille glyph of one pitch. The choice
+          is made in the Tuning panel only; the pattern toolbar does not repeat it. The track head
+          above each track labels its columns in that order.
+        </p>
+        <p class="dim">
+          The twelve-pitch tables name the notes in the languages that name them.
+          <b>Arabic</b> is دو ري مي فا صول لا سي and <b>Farsi</b> the Persian spelling of the same names;
+          <b>Maqam</b> above is the other thing — the degrees of a mode, not the notes.
+          <b>Russian</b> is the Cyrillic solfège, ДО РЕ МИ ФА СОЛЬ ЛЯ СИ. <b>French</b> is Do Ré Mi Fa Sol
+          La Si and <b>Spanish</b> Do Re Mi Fa Sol La Si, both with a sharp on the raised steps.
+          <b>Chinese</b> is the twelve lü (十二律), with 黄鐘 on A. <b>Japanese</b> is the gagaku twelve ritsu
+          (十二律), with 壱越 on D and 黄鐘 on A. <b>Korean</b> is the twelve yul (십이율), the same names as
+          the Chinese lü in hangul, with 황종 on E flat. <b>Inuktitut</b> writes the sung syllables in
+          syllabics — ᑐ ᕆ ᒥ ᕙ ᓴᓪ ᓚ ᓯ — and, having only those seven diatonic names, leaves the raised
+          steps to their numeric label. All but Inuktitut name twelve pitches, so in 12-EDO every step
+          gets a name; in a tuning off that grid a step only takes a name when it sits within a third of
+          a step and no more than 20 cents of one, and otherwise keeps its numeric label.
+        </p>
+        <div id="glyph-legend" class="legend"></div>
+      </div>
+    </div>
+
+    <div id="studio-modal" class="modal hidden">
+      <div class="modal-box studio-box">
+        <button id="btn-studio-close" class="modal-close">×</button>
+        <h2>Studio <span class="dim">timing · clips · routing · control</span></h2>
+        <p class="studio-lead" id="studio-lead">
+          The page is still the song. These panels are the parts of it that do not fit on a row:
+          micro-timed gates, audio takes, the patch behind the mixer, and the map between your hands
+          and the song.
+        </p>
+        <div class="studio-tabs" role="tablist" id="studio-tabs"></div>
+        <div id="studio-body" class="studio-body"></div>
+      </div>
+    </div>
+
+    <div id="prefs-modal" class="modal hidden">
+      <div class="modal-box prefs-box">
+        <button id="btn-prefs-close" class="modal-close">×</button>
+        <h2>Preferences</h2>
+
+        <h3>Audio engine</h3>
+        <div id="engine-ui"></div>
+
+        <h3>Appearance</h3>
+        <div class="param">
+          <label for="in-theme">Theme</label>
+          <select id="in-theme" title="Renoise colour theme"></select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rows whose chord changed interval with the tuning: shown with the change,
+         with the offer to put them back on the new tuning's nearest degrees. -->
+    <div id="drift-modal" class="modal hidden">
+      <div class="modal-box drift-box">
+        <button id="btn-drift-close" class="modal-close">×</button>
+        <h2>Tuning change</h2>
+        <p id="drift-lead"></p>
+        <ul id="drift-list" class="drift-list"></ul>
+        <div class="drift-actions">
+          <button id="btn-drift-revoice" class="tb-btn">Re-voice</button>
+          <button id="btn-drift-keep" class="tb-btn">Keep as written</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The scale explorer: every degree of the loaded tuning with the names it
+         can be given, so a sparse scale says what it has and what it lacks. -->
+    <div id="scale-modal" class="modal hidden">
+      <div class="modal-box scale-box">
+        <button id="btn-scale-close" class="modal-close">×</button>
+        <h2>Scale <span id="scale-title" class="dim"></span></h2>
+        <div id="scale-lead" class="scale-lead"></div>
+        <div id="scale-grid" class="scale-x"></div>
+        <div class="plugin-foot">
+          <span id="scale-count" class="dim"></span>
+          <span class="grow"></span>
+          <button id="btn-scale-close2" class="preset active">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The export sheet: what will be written, and a daruma mark that keeps one
+         eye until the last file is actually on disk. -->
+    <div id="export-modal" class="modal hidden">
+      <div class="modal-box export-box">
+        <button id="btn-export-close" class="modal-close">×</button>
+        <div class="export-head">
+          <span id="export-mark" class="export-mark" aria-hidden="true">
+            <img src="/daruma-idle.png" alt="" />
+            <img class="export-eye" src="/daruma-achieved.png" alt="" />
+          </span>
+          <div class="export-titles">
+            <h2 id="export-title">Export</h2>
+            <div id="export-meta" class="export-meta">—</div>
+          </div>
+        </div>
+        <div class="export-name-field">
+          <label for="export-base">File name</label>
+          <input id="export-base" type="text" spellcheck="false" autocomplete="off"
+                 title="The name all the files share; each extension is added for you" />
+        </div>
+        <div id="export-files" class="export-files"></div>
+        <label class="export-opt">
+          <input id="export-stems" type="checkbox" />
+          Stems — one WAV per track, into one folder
+        </label>
+        <div class="export-prog" role="progressbar" aria-label="Export progress">
+          <i id="export-prog"></i>
+        </div>
+        <div id="export-note" class="export-note"></div>
+        <div class="export-btns">
+          <button id="btn-export-cancel" class="tbtn">Cancel</button>
+          <button id="btn-export-go" class="tbtn primary">Export</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The Save As sheet. Same bones as the export sheet — the mark, the
+         progress line, the footer — with a name and a destination on it. The
+         second eye waits for the write, as it does there. -->
+    <div id="saveas-modal" class="modal hidden" role="dialog" aria-modal="true"
+         aria-labelledby="saveas-title" aria-describedby="saveas-meta">
+      <div class="modal-box export-box saveas-box">
+        <button id="btn-saveas-close" class="modal-close" title="Close" aria-label="Close">×</button>
+        <div class="export-head">
+          <span id="saveas-mark" class="export-mark" aria-hidden="true">
+            <img src="/daruma-idle.png" alt="" />
+            <img class="export-eye" src="/daruma-achieved.png" alt="" />
+          </span>
+          <div class="export-titles">
+            <h2 id="saveas-title">Save As</h2>
+            <div id="saveas-meta" class="export-meta">—</div>
+          </div>
+        </div>
+        <div class="saveas-fields">
+          <label for="saveas-name">File name</label>
+          <input id="saveas-name" type="text" spellcheck="false" autocomplete="off" />
+          <span id="saveas-folder-label" class="saveas-label">Folder</span>
+          <div class="saveas-dest" role="group" aria-labelledby="saveas-folder-label">
+            <span id="saveas-folder" class="saveas-path" title="">Ask for a folder when you save</span>
+            <button id="btn-saveas-folder" class="tbtn" title="Choose the folder this project is written into">Choose…</button>
+          </div>
+        </div>
+        <div class="export-prog" role="progressbar" aria-label="Save progress" aria-valuemin="0"
+             aria-valuemax="100" aria-valuenow="0">
+          <i id="saveas-prog"></i>
+        </div>
+        <div id="saveas-note" class="export-note">Nothing is written until you press Save.</div>
+        <div class="export-btns">
+          <button id="btn-saveas-cancel" class="tbtn">Cancel</button>
+          <button id="btn-saveas-go" class="tbtn primary">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <input id="file-input" type="file" accept=".drmi,.drma,.json,application/x-daruma-project,application/json" hidden />
+    <input id="midi-input" type="file" accept=".mid,.midi,audio/midi" hidden />
+    <input id="scl-input" type="file" accept=".scl,.txt" hidden />
+    <input id="kbm-input" type="file" accept=".kbm,.txt" hidden />
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

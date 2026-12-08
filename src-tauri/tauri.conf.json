@@ -1,0 +1,112 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Daruma",
+  "version": "0.1.0",
+  "identifier": "com.roseaudio.daruma",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://127.0.0.1:5177/?host=127.0.0.1:8767",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Daruma",
+        "url": "index.html?host=127.0.0.1:8767",
+        "width": 1480,
+        "height": 920,
+        "minWidth": 1100,
+        "minHeight": 720,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": -120,
+          "y": 16
+        }
+      }
+    ],
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      },
+      "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob: asset: asset.localhost http://asset.localhost; connect-src 'self' ws://127.0.0.1:8766 ws://127.0.0.1:8767"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "externalBin": [
+      "binaries/edo-host"
+    ],
+    "resources": {
+      "../brand/dist/DarumaProject.icns": "DarumaProject.icns",
+      "../brand/dist/DarumaBank.icns": "DarumaBank.icns"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "drmi",
+          "drma"
+        ],
+        "name": "Daruma Project",
+        "description": "Daruma Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-daruma-project",
+        "exportedType": {
+          "identifier": "com.daruma.project",
+          "conformsTo": [
+            "public.data",
+            "public.content"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "drbi"
+        ],
+        "name": "Daruma Bank",
+        "description": "Daruma Sample Bank",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-daruma-bank",
+        "exportedType": {
+          "identifier": "com.daruma.bank",
+          "conformsTo": [
+            "public.data",
+            "public.content"
+          ]
+        }
+      }
+    ],
+    "macOS": {
+      "entitlements": "Daruma.entitlements",
+      "dmg": {
+        "background": "../brand/dist/png/dmg-background.tiff",
+        "windowSize": {
+          "width": 660,
+          "height": 420
+        },
+        "appPosition": {
+          "x": 165,
+          "y": 190
+        },
+        "applicationFolderPosition": {
+          "x": 495,
+          "y": 190
+        }
+      }
+    }
+  }
+}

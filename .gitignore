@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Vite build output
+/dist/
+
+# Rust / Tauri build output; the brand tree has its own dist/ of shipping assets
+/native/target/
+/src-tauri/target/
+/src-tauri/binaries/
+/src-tauri/gen/
+
+# Agent, editor and OS clutter
+.freebuff/
+.cloud-attachments/
+.DS_Store
+.vscode/
+.idea/
+*.log
+*.swp
+
+# Local secrets; keep committed examples only
+.env
+.env.*
+!.env.example
+
+# Reference material: third-party art and Max patches, not redistributed
+/inspiration/
+/research/
+brand/.inspect/
+
+# Release images are rebuilt, not versioned
+*.dmg
+/brand/dist/demo/
+
+# Profiling output
+*.profraw

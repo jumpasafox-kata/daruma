@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>          <string>com.daruma.app</string>
+    <key>CFBundleName</key>                <string>Daruma</string>
+    <key>CFBundleDisplayName</key>         <string>Daruma</string>
+    <key>CFBundleExecutable</key>          <string>Daruma</string>
+    <key>CFBundleIconFile</key>            <string>Daruma</string>
+    <key>CFBundlePackageType</key>         <string>APPL</string>
+    <key>CFBundleShortVersionString</key>  <string>0.1.0</string>
+    <key>CFBundleVersion</key>             <string>1</string>
+    <key>LSMinimumSystemVersion</key>      <string>12.0</string>
+    <key>LSApplicationCategoryType</key>   <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>     <true/>
+
+    <!-- What Daruma opens. Renaming a UTI after release breaks every saved file. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>            <string>Daruma Project</string>
+            <key>CFBundleTypeRole</key>            <string>Editor</string>
+            <key>LSHandlerRank</key>               <string>Owner</string>
+            <key>LSItemContentTypes</key>          <array><string>com.daruma.project</string></array>
+            <key>CFBundleTypeExtensions</key>      <array><string>drmi</string><string>drma</string></array>
+            <key>CFBundleTypeMIMETypes</key>       <array><string>application/x-daruma-project</string></array>
+            <key>CFBundleTypeIconFile</key>        <string>DarumaProject</string>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>            <string>Daruma Bank</string>
+            <key>CFBundleTypeRole</key>            <string>Editor</string>
+            <key>LSHandlerRank</key>               <string>Owner</string>
+            <key>LSItemContentTypes</key>          <array><string>com.daruma.bank</string></array>
+            <key>CFBundleTypeExtensions</key>      <array><string>drbi</string></array>
+            <key>CFBundleTypeIconFile</key>        <string>DarumaBank</string>
+        </dict>
+    </array>
+
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>  <string>com.daruma.project</string>
+            <key>UTTypeDescription</key> <string>Daruma Project</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.data</string><string>public.content</string></array>
+            <key>UTTypeIconFile</key>    <string>DarumaProject</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key> <array><string>drmi</string><string>drma</string></array>
+                <key>public.mime-type</key>          <string>application/x-daruma-project</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>  <string>com.daruma.bank</string>
+            <key>UTTypeDescription</key> <string>Daruma Bank</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.data</string><string>public.content</string></array>
+            <key>UTTypeIconFile</key>    <string>DarumaBank</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key> <array><string>drbi</string></array>
+                <key>public.mime-type</key>          <string>application/x-daruma-bank</string>
+            </dict>
+        </dict>
+    </array>
+</dict>
+</plist>

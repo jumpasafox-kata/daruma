@@ -1,0 +1,32 @@
+{
+  "name": "daruma",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Microtonal tracker sequencer with any-EDO tuning",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5177",
+    "manual": "bun scripts/manual.ts",
+    "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:demos && bun run check:vector && bun run check:generative && bun run check:kijambiya && tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "host": "cd native && cargo run --release -- --serve",
+    "host:build": "cd native && cargo build --release",
+    "host:scan": "cd native && cargo run --release -- --scan",
+    "app:dev": "tauri dev",
+    "app:icons": "sh brand/tools/sync-icons.sh",
+    "app:build": "bun run app:icons && bun run app:sync-sidecar && tauri build",
+    "app:sync-sidecar": "sh scripts/sidecar.sh",
+    "check:notation": "bun scripts/check-notation.ts",
+    "check:blockops": "bun scripts/check-blockops.ts",
+    "check:pianoroll": "bun scripts/check-pianoroll.ts",
+    "check:demos": "bun scripts/check-demos.ts",
+    "check:vector": "bun scripts/check-vector.ts",
+    "check:generative": "bun scripts/check-generative.ts",
+    "check:kijambiya": "bun scripts/check-kijambiya.ts"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.7"
+  }
+}

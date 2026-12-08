@@ -1,0 +1,1230 @@
+//! Desktop shell for Daruma.
+//!
+//! The UI is the same static build the browser uses; this process only gives it
+//! a window and owns the lifecycle of the native audio host (`edo-host`), which
+//! is bundled as a sidecar and speaks WebSocket on 127.0.0.1:8767. The
+//! standalone development host (`bun run host`) keeps the browser on 8766, so
+//! the app's host is its own to restart under Rosetta for an Intel-only editor.
+//!
+//! A third-party plugin can kill the host (it runs in-process). The supervisor
+//! below notices that, restarts the host and records why, so the UI can rebuild
+//! its session instead of going silent.
+
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::Manager;
+
+const HOST_PORT: u16 = 8767;
+const SIGTERM: i32 = 15;
+/// How long the host gets to run its plugin teardown before being forced.
+const STOP_GRACE: Duration = Duration::from_millis(1500);
+/// A host that dies more often than this within the window is not restarted:
+/// a plugin that crashes on load would otherwise loop forever.
+const MAX_RESTARTS: u32 = 3;
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+struct HostState {
+    child: Mutex<Option<Child>>,
+    spawned_at: Mutex<Instant>,
+    restarts: AtomicU32,
+    shutting_down: AtomicBool,
+    /// Run the host through Rosetta. An Intel-only plugin's editor can only be
+    /// drawn by an Intel host, so this is what the app switches when a window
+    /// would otherwise come up blank.
+    intel: AtomicBool,
+    /// Set while `host_arch` is replacing the host, so a second request cannot
+    /// stop the replacement and start it again.
+    relaunching: AtomicBool,
+}
+
+/// Clears the switch flag however `host_arch` returns, errors included.
+struct RelaunchFlag<'a>(&'a AtomicBool);
+
+impl Drop for RelaunchFlag<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Ask the host to stop (it tears its plugins down on SIGTERM), and only force
+/// it if it overstays the grace period.
+fn stop_host(child: &mut Child) {
+    unsafe { kill(child.id() as i32, SIGTERM) };
+    let deadline = Instant::now() + STOP_GRACE;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Another instance (or `bun run host` during development) may already own the
+/// port; the UI can use that host, so leave it alone.
+fn host_is_listening() -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], HOST_PORT));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+fn sidecar_path() -> Option<PathBuf> {
+    // Bundled: Tauri copies external binaries next to the main executable.
+    let exe = std::env::current_exe().ok()?;
+    let bundled = exe.parent()?.join("edo-host");
+    if bundled.is_file() {
+        return Some(bundled);
+    }
+    // `tauri dev`: use the workspace build product.
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../native/target/release/edo-host");
+    dev.is_file().then_some(dev)
+}
+
+fn log_dir() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/Daruma");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// A GUI app has no terminal, so plugin and scan output goes to a log the user
+/// can read afterwards. Restarts append, so a crash keeps the run-up to it.
+fn log_file(append: bool) -> Option<std::fs::File> {
+    let path = log_dir()?.join("host.log");
+    let mut opts = std::fs::OpenOptions::new();
+    // Append even on a fresh launch: the shell writes restart notes to the same
+    // file, and a plain (non-append) child would overwrite them as it flushes.
+    // Rust refuses append and truncate together, so a fresh launch opens with
+    // write+truncate instead of failing to /dev/null.
+    if append {
+        opts.append(true);
+    } else {
+        opts.write(true).truncate(true);
+    }
+    opts.create(true).open(path).ok()
+}
+
+/// Record something the shell did, on stderr and in the same log as the host.
+fn note(line: &str) {
+    eprintln!("[daruma] {line}");
+    let Some(dir) = log_dir() else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(dir.join("host.log"))
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "[daruma] {line}");
+    }
+}
+
+/// Start the bundled host. `intel` launches it through Rosetta, where an
+/// Intel-only plugin loads in-process and draws its own editor instead of
+/// being served to this arm64 process as a blank remote view.
+fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
+    if host_is_listening() {
+        return None;
+    }
+    let path = sidecar_path()?;
+    let log = log_file(append_log);
+    let stderr = log.as_ref().and_then(|f| f.try_clone().ok());
+    // `arch` execs the host in place, so the parent it watches is still Daruma.
+    let mut cmd = if intel {
+        let mut cmd = Command::new("/usr/bin/arch");
+        cmd.arg("-x86_64").arg(&path);
+        cmd
+    } else {
+        Command::new(&path)
+    };
+    cmd.args(["--serve", "--port"])
+        .arg(HOST_PORT.to_string())
+        // The host exits by itself if this app is force-killed.
+        .arg("--watch-parent")
+        .stdin(Stdio::null())
+        .stdout(log.map(Stdio::from).unwrap_or_else(Stdio::null))
+        .stderr(stderr.map(Stdio::from).unwrap_or_else(Stdio::null));
+    match cmd.spawn() {
+        Ok(child) => Some(child),
+        Err(e) => {
+            note(&format!("could not start {}: {e}", path.display()));
+            None
+        }
+    }
+}
+
+/// Whether this installation can run its host under Rosetta: the sidecar must
+/// carry an Intel slice, and Rosetta itself must be installed. Checked before
+/// an old host is stopped, so a refusal leaves the working one alone.
+fn intel_ready(path: &Path) -> Result<(), String> {
+    let out = Command::new("/usr/bin/lipo")
+        .arg("-archs")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("could not read the audio host's architectures: {e}"))?;
+    let archs = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() || !archs.split_whitespace().any(|a| a == "x86_64") {
+        return Err(format!(
+            "this build of Daruma has no Intel audio host ({}), so Rosetta cannot run one",
+            archs.trim()
+        ));
+    }
+    let rosetta = Command::new("/usr/bin/arch")
+        .args(["-x86_64", "/usr/bin/true"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !rosetta {
+        return Err("Rosetta is not installed, so Intel plugins cannot run".into());
+    }
+    Ok(())
+}
+
+/// Switch the audio host between this Mac's own architecture and Rosetta.
+///
+/// macOS serves an Intel-only Audio Unit's editor from another process to an
+/// arm64 host, and that remote surface does not draw in a plain window. Loaded
+/// by an Intel host, the same plugin draws its own view in-process, so the
+/// window the user asked for exists there. The host is replaced rather than
+/// duplicated: the page puts the session back on it through the same path a
+/// crash uses, and its patches were captured before the switch.
+///
+/// The choice lasts for this session only. An Intel host cannot load a plugin
+/// with no Intel slice, so one Reason window must not put every later launch on
+/// Rosetta; a fresh launch starts native, and a plugin that needs the other
+/// host asks for it again.
+#[tauri::command]
+async fn host_arch(
+    state: tauri::State<'_, HostState>,
+    arch: String,
+) -> Result<String, String> {
+    // Async so the stop-and-start, which waits for the old host to let go of
+    // its plugins, does not freeze the window while it happens.
+    let intel = match arch.as_str() {
+        "intel" => true,
+        "native" => false,
+        other => return Err(format!("unknown audio host architecture: {other}")),
+    };
+    if state.shutting_down.load(Ordering::Relaxed) {
+        return Err("Daruma is quitting".into());
+    }
+    if intel {
+        let path = sidecar_path().ok_or("the audio host is missing from this app")?;
+        intel_ready(&path)?;
+    }
+    if state.relaunching.swap(true, Ordering::SeqCst) {
+        return Err("the audio host is already being restarted".into());
+    }
+    let _relaunching = RelaunchFlag(&state.relaunching);
+
+    // The supervisor takes this same lock before it decides to respawn, so it
+    // cannot start a second host halfway through this switch.
+    let mut guard = state.child.lock().unwrap();
+    if guard.is_none() && host_is_listening() {
+        return Err(
+            format!(
+                "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma, so its architecture is not the app's to change"
+            )
+                .into(),
+        );
+    }
+    state.intel.store(intel, Ordering::Relaxed);
+    if let Some(mut old) = guard.take() {
+        stop_host(&mut old);
+    }
+    match spawn_host(true, intel) {
+        Some(child) => {
+            note(&format!(
+                "audio host restarted {} (pid {})",
+                if intel { "under Rosetta" } else { "natively" },
+                child.id()
+            ));
+            *guard = Some(child);
+            *state.spawned_at.lock().unwrap() = Instant::now();
+            state.restarts.store(0, Ordering::Relaxed);
+            Ok(if intel { "intel" } else { "native" }.to_string())
+        }
+        None => Err("the audio host could not be started".into()),
+    }
+}
+
+fn describe(status: &ExitStatus) -> String {
+    match status.code() {
+        Some(code) => format!("exit {code}"),
+        None => "killed by signal".to_string(),
+    }
+}
+
+/// Watch the host and bring it back if it dies. The UI notices the socket drop
+/// by itself and reconnects; this side only has to make sure a host is there.
+///
+/// The port may already be someone else's — a second Daruma, or `bun run host`
+/// during development. That host serves this app's window just as well, so the
+/// supervisor says so once and leaves it alone rather than spawning a sidecar
+/// that would die on the app's bind, count as a crash and run out of restarts.
+fn supervise(handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        // True while the host on the port is not ours (we did not spawn it).
+        let mut borrowed = false;
+        // Set when the restart budget runs out: a plugin that kills the host on
+        // load must not loop, but the app should not stay mute for good either.
+        let mut hold_until: Option<Instant> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let Some(state) = handle.try_state::<HostState>() else {
+                continue;
+            };
+            if state.shutting_down.load(Ordering::Relaxed) {
+                return;
+            }
+
+            // Our own child comes first: while it is running there is nothing
+            // to do, and the port being in use is then simply us. The lock is
+            // held across the whole decision, a respawn included, so the
+            // `host_arch` command cannot replace the host underneath it.
+            let mut guard = state.child.lock().unwrap();
+            let died = match guard.as_mut() {
+                None => None,
+                Some(child) => match child.try_wait() {
+                    Ok(None) => continue,
+                    Ok(Some(status)) => {
+                        *guard = None;
+                        Some(status)
+                    }
+                    Err(_) => continue,
+                },
+            };
+            if let Some(status) = died {
+                // A host that ran happily for a while starts the budget afresh.
+                if state.spawned_at.lock().unwrap().elapsed() > RESTART_WINDOW {
+                    state.restarts.store(0, Ordering::Relaxed);
+                }
+                note(&format!("audio host died ({})", describe(&status)));
+            }
+
+            // Somebody else owns the port: use their host, do not fight it.
+            if host_is_listening() {
+                if !borrowed {
+                    borrowed = true;
+                    note(&format!(
+                        "another audio host is already serving 127.0.0.1:{HOST_PORT} — using it, and leaving its lifecycle to its owner"
+                    ));
+                }
+                continue;
+            }
+            if borrowed {
+                borrowed = false;
+                note(&format!(
+                    "that other audio host has gone; starting one on 127.0.0.1:{HOST_PORT}"
+                ));
+            }
+
+            if let Some(until) = hold_until {
+                if Instant::now() < until {
+                    continue;
+                }
+                hold_until = None;
+                state.restarts.store(0, Ordering::Relaxed);
+            }
+
+            let attempt = state.restarts.fetch_add(1, Ordering::Relaxed) + 1;
+            if attempt > MAX_RESTARTS {
+                let wait = RESTART_WINDOW.as_secs();
+                note(&format!(
+                    "audio host keeps dying; waiting {wait}s before trying again"
+                ));
+                hold_until = Some(Instant::now() + RESTART_WINDOW);
+                state.restarts.store(0, Ordering::Relaxed);
+                continue;
+            }
+            if attempt > 1 {
+                note(&format!("restart {attempt}/{MAX_RESTARTS}"));
+            }
+
+            let intel = state.intel.load(Ordering::Relaxed);
+            let mut respawned = None;
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(150));
+                if let Some(child) = spawn_host(true, intel) {
+                    respawned = Some(child);
+                    break;
+                }
+            }
+            match respawned {
+                Some(child) => {
+                    note(&format!(
+                        "audio host back up (pid {}{})",
+                        child.id(),
+                        if intel { ", Rosetta" } else { "" }
+                    ));
+                    *guard = Some(child);
+                    *state.spawned_at.lock().unwrap() = Instant::now();
+                }
+                None => note("could not restart the audio host"),
+            }
+        }
+    });
+}
+
+/// The menu bar. Preferences and Clear Pattern belong here rather than on the
+/// surface, so the window keeps its one row of transport controls. Each item
+/// calls a hook the page defines (`window.darumaMenu`), which keeps the menu
+/// free of any JS API dependency.
+fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let about = PredefinedMenuItem::about(handle, Some("About Daruma"), None)?;
+    let hide = PredefinedMenuItem::hide(handle, None)?;
+    let hide_others = PredefinedMenuItem::hide_others(handle, None)?;
+    let show_all = PredefinedMenuItem::show_all(handle, None)?;
+    let quit = PredefinedMenuItem::quit(handle, Some("Quit Daruma"))?;
+    let app_menu = Submenu::with_items(
+        handle,
+        "Daruma",
+        true,
+        &[
+            &about,
+            &PredefinedMenuItem::separator(handle)?,
+            &hide,
+            &hide_others,
+            &show_all,
+            &PredefinedMenuItem::separator(handle)?,
+            &quit,
+        ],
+    )?;
+
+    let clear = MenuItem::with_id(
+        handle,
+        "clear-pattern",
+        "Clear Lane…",
+        true,
+        Some("CmdOrCtrl+Backspace"),
+    )?;
+    let undo = MenuItem::with_id(handle, "undo", "Undo", true, Some("CmdOrCtrl+Z"))?;
+    let redo = MenuItem::with_id(handle, "redo", "Redo", true, Some("CmdOrCtrl+Shift+Z"))?;
+    let prefs = MenuItem::with_id(
+        handle,
+        "preferences",
+        "Preferences…",
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let edit = Submenu::with_items(
+        handle,
+        "Edit",
+        true,
+        &[
+            &undo,
+            &redo,
+            &PredefinedMenuItem::separator(handle)?,
+            &clear,
+            &PredefinedMenuItem::separator(handle)?,
+            &prefs,
+        ],
+    )?;
+
+    // MIDI in and out: the tuning travels as pitch bends, which is what lets a
+    // song leave this app and still be the music it was written as.
+    let open = MenuItem::with_id(handle, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
+    let save = MenuItem::with_id(handle, "save", "Save", true, Some("CmdOrCtrl+S"))?;
+    // Save As is its own item because it does its own thing: it names a file in
+    // a folder of its own choosing, while Save writes the project it already
+    // opened. A name that is already taken there is confirmed, never truncated
+    // silently.
+    let save_as = MenuItem::with_id(
+        handle,
+        "save-as",
+        "Save As…",
+        true,
+        Some("CmdOrCtrl+Shift+S"),
+    )?;
+    let midi_out = MenuItem::with_id(handle, "export-midi", "Export MIDI…", true, None::<&str>)?;
+    let midi_in = MenuItem::with_id(handle, "import-midi", "Import MIDI…", true, None::<&str>)?;
+    let export = MenuItem::with_id(
+        handle,
+        "export",
+        "Export…",
+        true,
+        Some("CmdOrCtrl+Shift+E"),
+    )?;
+    let file = Submenu::with_items(
+        handle,
+        "File",
+        true,
+        &[
+            &open,
+            &PredefinedMenuItem::separator(handle)?,
+            &save,
+            &save_as,
+            &PredefinedMenuItem::separator(handle)?,
+            &export,
+            &PredefinedMenuItem::separator(handle)?,
+            &midi_out,
+            &midi_in,
+        ],
+    )?;
+
+    // View and editing commands: every one of them is reachable while the
+    // pattern grid has focus, which is the point of the menu bar. The pattern
+    // tools used to crowd the grid's toolbar; here they keep their accelerators
+    // and stop taking a row from the writing surface.
+    let view_pattern = MenuItem::with_id(
+        handle,
+        "view-pattern",
+        "Pattern",
+        true,
+        Some("CmdOrCtrl+1"),
+    )?;
+    let view_roll = MenuItem::with_id(
+        handle,
+        "view-roll",
+        "Piano Roll",
+        true,
+        Some("CmdOrCtrl+3"),
+    )?;
+    let view_arranger = MenuItem::with_id(
+        handle,
+        "view-arranger",
+        "Arranger",
+        true,
+        Some("CmdOrCtrl+2"),
+    )?;
+    let arranger_vertical = MenuItem::with_id(
+        handle,
+        "arranger-vertical",
+        "Vertical Arranger",
+        true,
+        Some("CmdOrCtrl+Alt+V"),
+    )?;
+    let view = Submenu::with_items(
+        handle,
+        "View",
+        true,
+        &[
+            &view_pattern,
+            &view_roll,
+            &view_arranger,
+            &arranger_vertical,
+        ],
+    )?;
+
+    let chord = MenuItem::with_id(
+        handle,
+        "pattern-chord",
+        "Chord Wheel",
+        true,
+        Some("CmdOrCtrl+K"),
+    )?;
+    let spiral = MenuItem::with_id(
+        handle,
+        "pattern-spiral",
+        "Spiral Keyboard",
+        true,
+        Some("CmdOrCtrl+J"),
+    )?;
+    let euclid = MenuItem::with_id(
+        handle,
+        "pattern-euclid",
+        "Euclidean Generator…",
+        true,
+        Some("CmdOrCtrl+E"),
+    )?;
+    let generative = MenuItem::with_id(
+        handle,
+        "pattern-generate",
+        "PolyMetatron…",
+        true,
+        Some("CmdOrCtrl+G"),
+    )?;
+    let automation = MenuItem::with_id(
+        handle,
+        "pattern-automation",
+        "Automation Canvas…",
+        true,
+        None::<&str>,
+    )?;
+    let auto_record = MenuItem::with_id(
+        handle,
+        "pattern-auto-record",
+        "Automation Record",
+        true,
+        Some("Alt+R"),
+    )?;
+    let pattern_new = MenuItem::with_id(
+        handle,
+        "pattern-new",
+        "New Pattern",
+        true,
+        None::<&str>,
+    )?;
+    let pattern_dupe = MenuItem::with_id(
+        handle,
+        "pattern-dupe",
+        "Duplicate Pattern",
+        true,
+        None::<&str>,
+    )?;
+    let order_add = MenuItem::with_id(
+        handle,
+        "order-add",
+        "Add to Order",
+        true,
+        None::<&str>,
+    )?;
+    let order_del = MenuItem::with_id(
+        handle,
+        "order-del",
+        "Remove from Order",
+        true,
+        None::<&str>,
+    )?;
+    let pattern = Submenu::with_items(
+        handle,
+        "Pattern",
+        true,
+        &[
+            &chord,
+            &spiral,
+            &euclid,
+            &generative,
+            &PredefinedMenuItem::separator(handle)?,
+            &automation,
+            &auto_record,
+            &PredefinedMenuItem::separator(handle)?,
+            &pattern_new,
+            &pattern_dupe,
+            &order_add,
+            &order_del,
+        ],
+    )?;
+
+    let follow = MenuItem::with_id(handle, "follow", "Follow Playhead", true, None::<&str>)?;
+    let song_loop = MenuItem::with_id(handle, "song-loop", "Loop Song", true, None::<&str>)?;
+    let pattern_loop = MenuItem::with_id(
+        handle,
+        "pattern-loop",
+        "Loop Pattern",
+        true,
+        None::<&str>,
+    )?;
+    let video_load = MenuItem::with_id(
+        handle,
+        "video-load",
+        "Load Reference Video…",
+        true,
+        None::<&str>,
+    )?;
+    let video_remove = MenuItem::with_id(
+        handle,
+        "video-remove",
+        "Remove Reference Video",
+        true,
+        None::<&str>,
+    )?;
+    let song = Submenu::with_items(
+        handle,
+        "Song",
+        true,
+        &[
+            &follow,
+            &song_loop,
+            &pattern_loop,
+            &PredefinedMenuItem::separator(handle)?,
+            &video_load,
+            &video_remove,
+        ],
+    )?;
+
+    let matrix = MenuItem::with_id(
+        handle,
+        "instrument-matrix",
+        "Modulation Matrix",
+        true,
+        Some("CmdOrCtrl+Alt+M"),
+    )?;
+    let params = MenuItem::with_id(
+        handle,
+        "instrument-params",
+        "Plugin Parameters…",
+        true,
+        Some("CmdOrCtrl+Alt+P"),
+    )?;
+    let test = MenuItem::with_id(handle, "instrument-test", "Test Note", true, None::<&str>)?;
+    let browser = MenuItem::with_id(
+        handle,
+        "plugin-browser",
+        "Plugin Browser…",
+        true,
+        Some("CmdOrCtrl+P"),
+    )?;
+    let instrument = Submenu::with_items(
+        handle,
+        "Instrument",
+        true,
+        &[
+            &matrix,
+            &params,
+            &test,
+            &PredefinedMenuItem::separator(handle)?,
+            &browser,
+        ],
+    )?;
+
+    let guide = MenuItem::with_id(handle, "guide", "Workflow Guide", true, Some("F1"))?;
+    let keymap = MenuItem::with_id(
+        handle,
+        "keymap",
+        "Keyboard & Manual",
+        true,
+        Some("CmdOrCtrl+/"),
+    )?;
+    let help = Submenu::with_items(handle, "Help", true, &[&guide, &keymap])?;
+
+    Menu::with_items(
+        handle,
+        &[
+            &app_menu,
+            &file,
+            &edit,
+            &view,
+            &pattern,
+            &song,
+            &instrument,
+            &help,
+        ],
+    )
+}
+
+/* ------------------------------------------------------------------- saving */
+
+///
+/// The page has no way to ask the system for a destination, and a browser
+/// download puts a file where the user did not choose. The commands below are
+/// the shell's side of saving: one native panel for the name and folder, then
+/// the bytes in chunks, because a bounce is tens of megabytes and one IPC
+/// message for all of it would sit in memory twice as a JSON array.
+///
+/// Base64 is decoded here rather than by a crate: it is twelve lines and saves
+/// a dependency whose only job would be this loop.
+fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
+    fn value(c: u8) -> Option<u8> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        })
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut acc: u32 = 0;
+    let mut bits: u32 = 0;
+    for &c in text.as_bytes() {
+        // Padding carries no bits, and the page may wrap lines.
+        if c == b'=' || c == b'\n' || c == b'\r' {
+            continue;
+        }
+        let v = value(c).ok_or_else(|| format!("bad base64 byte {c}"))?;
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// Show the native save panel and return the chosen path, or `None` when the
+/// user cancels. A typed name with no extension takes the first one offered, so
+/// "My song" is written as "My song.json" and the app can open it again.
+#[tauri::command]
+async fn save_begin(
+    default_name: String,
+    filter_name: String,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
+    let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&default_name);
+    if !exts.is_empty() {
+        dialog = dialog.add_filter(&filter_name, &exts);
+    }
+    let Some(handle) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let mut path = handle.path().to_path_buf();
+    if path.extension().is_none() {
+        if let Some(ext) = exts.first() {
+            path.set_extension(ext);
+        }
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// The staging name a write uses: `<path>.part` beside the target. Chunks land
+/// there, so a failed or interrupted write never truncates the file it is meant
+/// to replace.
+fn part_path(path: &str) -> std::path::PathBuf {
+    let mut part = std::path::PathBuf::from(path);
+    let name = part
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    part.set_file_name(format!("{name}.part"));
+    part
+}
+
+/// Write one chunk into the staging file: the first truncates that, the rest
+/// append. The destination is untouched until `save_end` commits.
+#[tauri::command]
+fn save_chunk(path: String, base64: String, append: bool) -> Result<(), String> {
+    use std::io::Write;
+    let bytes = decode_base64(&base64)?;
+    let part = part_path(&path);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true);
+    if append {
+        opts.append(true);
+    } else {
+        opts.truncate(true);
+    }
+    let mut file = opts
+        .open(&part)
+        .map_err(|e| format!("{}: {e}", part.display()))?;
+    file.write_all(&bytes)
+        .map_err(|e| format!("{}: {e}", part.display()))
+}
+
+/// The folder a set of stems is written into: one panel for the whole set rather
+/// than a save dialogue per track.
+#[tauri::command]
+async fn pick_folder() -> Result<Option<String>, String> {
+    let Some(handle) = rfd::AsyncFileDialog::new().pick_folder().await else {
+        return Ok(None);
+    };
+    Ok(Some(handle.path().to_string_lossy().into_owned()))
+}
+
+/// Pick a reference video. The project stores its path; the picture is decoded
+/// by the webview from that file, never copied into the song.
+#[tauri::command]
+async fn pick_video(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let Some(handle) = rfd::AsyncFileDialog::new()
+        .add_filter("Video", &["mp4", "mov", "m4v", "webm"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = handle.path().to_path_buf();
+    // The picker is the grant: only a file the user chose may be served into
+    // the webview. The page asks for the same grant when a project is reopened.
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Allow the video path saved in a project. The static asset scope stays empty:
+/// a project can name a file anywhere, and this hands the protocol only that
+/// one file rather than every file on the disk.
+#[tauri::command]
+fn allow_video(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let file = Path::new(&path);
+    if !file.is_file() {
+        return Err(format!("{path}: not a file"));
+    }
+    app.asset_protocol_scope()
+        .allow_file(file)
+        .map_err(|e| format!("{path}: {e}"))
+}
+
+/// Ask where a project is. The panel only names it; the page reads the bytes,
+/// so an open never starts a second copy of the file alongside it.
+#[tauri::command]
+async fn open_begin() -> Result<Option<String>, String> {
+    let Some(handle) = rfd::AsyncFileDialog::new()
+        .add_filter("Daruma Project", &["drmi", "drma", "json"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    Ok(Some(handle.path().to_string_lossy().into_owned()))
+}
+
+/// Read a project the user opened: one UTF-8 document with its samples inside.
+/// The size ceiling is a guard against handing an arbitrary huge file to the
+/// parser, not a property of the format.
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?;
+    if meta.len() > 512 * 1024 * 1024 {
+        return Err(format!("{path}: larger than 512 MB"));
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Whether a file is already there. Save As asks before replacing one; the write
+/// itself stages first, so the question has to be asked before the first chunk.
+#[tauri::command]
+fn path_exists(path: String) -> bool {
+    std::path::Path::new(&path).exists()
+}
+
+/// Commit the staged write by moving it onto the target, then report the size on
+/// disk so the page can say it wrote what it meant to. On POSIX the rename
+/// replaces the old file atomically; Windows cannot rename over one, so it is
+/// cleared first (the user has already confirmed the replacement there).
+#[tauri::command]
+fn save_end(path: String) -> Result<u64, String> {
+    let part = part_path(&path);
+    #[cfg(windows)]
+    if std::path::Path::new(&path).exists() {
+        std::fs::remove_file(&path).map_err(|e| format!("{path}: {e}"))?;
+    }
+    std::fs::rename(&part, &path).map_err(|e| format!("{path}: {e}"))?;
+    std::fs::metadata(&path)
+        .map(|m| m.len())
+        .map_err(|e| format!("{path}: {e}"))
+}
+
+/// The Dock's two faces, baked in: the same 1024 px art the bundle icon is made
+/// from, so the Dock cannot end up showing a different doll from Finder, and a
+/// runtime face change never depends on a file having been installed beside the
+/// binary.
+const DOCK_IDLE: &[u8] = include_bytes!("../../brand/png/daruma-icon-idle-1024.png");
+const DOCK_ACHIEVED: &[u8] = include_bytes!("../../brand/png/daruma-icon-achieved-1024.png");
+
+/// Paint a face into the Dock. macOS keeps the Dock tile's image on NSApp, and
+/// this is the call that writes it — the one Tauri itself uses for the
+/// development icon. `set_icon` on a window is not this: a macOS window has no
+/// icon, so the window call would leave the Dock unchanged.
+#[cfg(target_os = "macos")]
+fn set_dock_face(bytes: &[u8]) -> Result<(), String> {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let Some(thread) = MainThreadMarker::new() else {
+        return Err("dock icon: not on the main thread".into());
+    };
+    let data = NSData::with_bytes(bytes);
+    let image = NSImage::initWithData(NSImage::alloc(), &data)
+        .ok_or("dock icon: the art is not a readable png")?;
+    let app = NSApplication::sharedApplication(thread);
+    unsafe { app.setApplicationIconImage(Some(&image)) };
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_face(_bytes: &[u8]) -> Result<(), String> {
+    // A Dock is macOS' own; elsewhere the bundle icon stays what the system drew.
+    Ok(())
+}
+
+/// Wear the doll's state in the Dock: one eye while a goal is open, both once a
+/// write has landed and the sheet is still showing it. Anything but "achieved"
+/// is the resting face, so a stale state can never leave two eyes up.
+///
+/// The paint happens on the main thread, where AppKit requires it; the command
+/// itself is free to be called from the page.
+#[tauri::command]
+fn dock_face(app: tauri::AppHandle, state: String) -> Result<(), String> {
+    let art = if state == "achieved" {
+        DOCK_ACHIEVED
+    } else {
+        DOCK_IDLE
+    };
+    app.run_on_main_thread(move || {
+        if let Err(e) = set_dock_face(art) {
+            eprintln!("[daruma] {e}");
+        }
+    })
+    .map_err(|e| format!("dock icon: {e}"))
+}
+
+/// The baked-in faces are checked, not assumed: the Dock is painted from these
+/// bytes, so a renamed or undersized file has to fail here rather than show up as
+/// a missing Dock icon.
+#[cfg(test)]
+mod dock_tests {
+    #[test]
+    fn both_faces_are_the_1024_icon_art() {
+        for (name, art) in [
+            ("idle", super::DOCK_IDLE),
+            ("achieved", super::DOCK_ACHIEVED),
+        ] {
+            assert!(
+                art.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
+                "{name} is not a png"
+            );
+            let width = u32::from_be_bytes([art[16], art[17], art[18], art[19]]);
+            let height = u32::from_be_bytes([art[20], art[21], art[22], art[23]]);
+            assert_eq!(
+                (width, height),
+                (1024, 1024),
+                "{name} is {width}x{height}; the Dock wants the 1024 px icon art"
+            );
+        }
+    }
+}
+
+/// Projects handed to the app by Finder. The open event can arrive before the
+/// page has loaded, so paths wait here until the page asks for them.
+struct OpenQueue {
+    pending: Mutex<Vec<String>>,
+}
+
+/// Take the paths Finder handed over while the page was not listening.
+#[tauri::command]
+fn take_open_files(state: tauri::State<'_, OpenQueue>) -> Vec<String> {
+    std::mem::take(&mut *state.pending.lock().unwrap())
+}
+
+/// Close, minimize or zoom the main window from the themed titlebar. The
+/// system buttons are hidden on macOS, so these are the window's controls.
+#[tauri::command]
+fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, String> {
+    match action.as_str() {
+        "state" => window.is_maximized().map_err(|e| e.to_string()),
+        "close" => {
+            window.close().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "minimize" => {
+            window.minimize().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "zoom" => {
+            let maximized = window.is_maximized().map_err(|e| e.to_string())?;
+            if maximized {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            } else {
+                window.maximize().map_err(|e| e.to_string())?;
+            }
+            Ok(!maximized)
+        }
+        _ => Err(format!("unknown window action: {action}")),
+    }
+}
+
+/// The page draws its own rounded-square lights over the titled overlay. Hide
+/// the AppKit buttons underneath so the two sets cannot appear together.
+#[cfg(target_os = "macos")]
+#[allow(non_upper_case_globals)]
+fn hide_native_traffic_lights(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSWindow, NSWindowButton};
+
+    let Ok(ptr) = window.ns_window() else { return };
+    if ptr.is_null() {
+        return;
+    }
+    let ns_window = unsafe { &*(ptr as *mut NSWindow) };
+    let mut hidden = 0;
+    for button in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(button) = ns_window.standardWindowButton(button) {
+            button.setHidden(true);
+            hidden += 1;
+        }
+    }
+    note(&format!("native traffic lights hidden: {hidden}/3"));
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            save_begin,
+            save_chunk,
+            save_end,
+            pick_folder,
+            pick_video,
+            allow_video,
+            path_exists,
+            open_begin,
+            read_text_file,
+            take_open_files,
+            dock_face,
+            window_control,
+            host_arch
+        ])
+        .menu(build_menu)
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref().to_string();
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval(&format!("window.darumaMenu && window.darumaMenu('{id}')"));
+            }
+        })
+        .setup(|app| {
+            // Always native at launch: a switch is the session's, not the
+            // installation's (see `host_arch`).
+            let child = spawn_host(false, false);
+            app.manage(HostState {
+                child: Mutex::new(child),
+                spawned_at: Mutex::new(Instant::now()),
+                restarts: AtomicU32::new(0),
+                shutting_down: AtomicBool::new(false),
+                intel: AtomicBool::new(false),
+                relaunching: AtomicBool::new(false),
+            });
+            supervise(app.handle().clone());
+            app.manage(OpenQueue {
+                pending: Mutex::new(Vec::new()),
+            });
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                hide_native_traffic_lights(&window);
+            }
+            // The bundle wears the closed face — a daruma as it is bought. An
+            // open app is a goal in progress, so the Dock lights the first eye
+            // until a write paints the second one.
+            let handle = app.handle().clone();
+            let _ = handle.run_on_main_thread(|| {
+                if let Err(e) = set_dock_face(DOCK_IDLE) {
+                    eprintln!("[daruma] dock icon: {e}");
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to build Daruma")
+        .run(|handle, event| {
+            // Finder opening a .drmi: queue the path before waking the page, so
+            // a launch-time open is not lost to the page still loading.
+            #[cfg(target_os = "macos")]
+            {
+                if let tauri::RunEvent::Opened { urls } = &event {
+                    if let Some(queue) = handle.try_state::<OpenQueue>() {
+                        let mut pending = queue.pending.lock().unwrap();
+                        for url in urls {
+                            if let Ok(path) = url.to_file_path() {
+                                pending.push(path.to_string_lossy().into_owned());
+                            }
+                        }
+                    }
+                    if let Some(win) = handle.get_webview_window("main") {
+                        let _ = win.eval("window.darumaOpenFiles && window.darumaOpenFiles()");
+                    }
+                }
+            }
+            if let (tauri::RunEvent::Exit, Some(state)) = (event, handle.try_state::<HostState>()) {
+                state.shutting_down.store(true, Ordering::Relaxed);
+                if let Some(mut child) = state.child.lock().unwrap().take() {
+                    stop_host(&mut child);
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_base64;
+
+    /// The Intel host is only started when the sidecar really has the slice:
+    /// `arch` would otherwise fail on launch, and the app would sit mute.
+    #[test]
+    fn the_intel_check_reads_the_binary() {
+        use super::intel_ready;
+        // A system binary ships with both slices, so the check accepts it.
+        assert!(intel_ready(std::path::Path::new("/bin/cat")).is_ok());
+        assert!(intel_ready(std::path::Path::new("/no/such/host")).is_err());
+        // The test binary itself is this Mac's own architecture only; a host
+        // like it must be refused rather than tried. (A universal runner
+        // cannot show the refusal, so it is skipped there.)
+        let exe = std::env::current_exe().unwrap();
+        let out = std::process::Command::new("/usr/bin/lipo")
+            .arg("-archs")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        if !String::from_utf8_lossy(&out.stdout).contains("x86_64") {
+            assert!(intel_ready(&exe).is_err());
+        }
+    }
+
+    #[test]
+    fn base64_decodes_a_known_string() {
+        assert_eq!(decode_base64("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(decode_base64("").unwrap(), Vec::<u8>::new());
+    }
+
+    /// The chunks the page sends land in one file, and the size it is told is
+    /// the size on disk: the second chunk appends rather than replacing.
+    #[test]
+    fn chunks_append_to_one_file() {
+        use super::{part_path, save_chunk, save_end};
+        let path = std::env::temp_dir().join(format!("daruma-save-test-{}.bin", std::process::id()));
+        let text = path.to_string_lossy().into_owned();
+        save_chunk(text.clone(), "aGVs".into(), false).unwrap();
+        save_chunk(text.clone(), "bG8=".into(), true).unwrap();
+        // Nothing is at the destination until the write is committed.
+        assert!(!path.exists());
+        assert!(part_path(&text).exists());
+        assert_eq!(save_end(text.clone()).unwrap(), 5);
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        assert!(!part_path(&text).exists(), "the staging file is gone");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A write that never commits leaves the file it would have replaced
+    /// exactly as it was: the whole point of staging the chunks.
+    #[test]
+    fn an_uncommitted_write_keeps_the_old_file() {
+        use super::{part_path, save_chunk};
+        let path = std::env::temp_dir().join(format!(
+            "daruma-atomic-test-{}.json",
+            std::process::id()
+        ));
+        let text = path.to_string_lossy().into_owned();
+        std::fs::write(&path, b"old project").unwrap();
+        save_chunk(text.clone(), "bmV3IHByb2plY3Q=".into(), false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"old project");
+        assert!(part_path(&text).exists());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(part_path(&text));
+    }
+
+    /// The project document type is the one the app saves and Finder opens: the
+    /// source plist and the Tauri config have to name the same extension and MIME.
+    #[test]
+    fn project_document_type_is_drmi() {
+        let plist = include_str!("../Info.plist");
+        assert!(plist.contains("<string>drmi</string>"));
+        assert!(plist.contains("application/x-daruma-project"));
+        let conf = include_str!("../tauri.conf.json");
+        assert!(conf.contains("\"drmi\""));
+        assert!(conf.contains("application/x-daruma-project"));
+    }
+
+    /// Every byte value survives the page's encoding, including the padding of
+    /// one- and two-byte tails, which is where a hand-written decoder breaks.
+    #[test]
+    fn base64_decodes_every_byte() {
+        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let all: Vec<u8> = (0u8..=255).collect();
+        let mut text = String::new();
+        for chunk in all.chunks(3) {
+            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..4 {
+                if i < chunk.len() + 1 {
+                    text.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+                } else {
+                    text.push('=');
+                }
+            }
+        }
+        assert_eq!(decode_base64(&text).unwrap(), all);
+    }
+}

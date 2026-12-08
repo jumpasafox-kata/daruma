@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Daruma project document">
+<defs>
+<linearGradient id="paperG" x1="0" y1="0" x2="0.35" y2="1">
+  <stop offset="0" stop-color="#ffffff"/>
+  <stop offset=".55" stop-color="#fbf8f2"/>
+  <stop offset="1" stop-color="#eee9df"/>
+</linearGradient>
+<linearGradient id="foldG" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#e6e0d4"/>
+  <stop offset="1" stop-color="#cfc8ba"/>
+</linearGradient>
+<linearGradient id="docDark" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#3b3833"/>
+  <stop offset=".5" stop-color="#1e1c19"/>
+  <stop offset="1" stop-color="#100f0e"/>
+</linearGradient>
+<radialGradient id="docRed" cx=".36" cy=".3" r=".78">
+  <stop offset="0" stop-color="#e8564a"/>
+  <stop offset=".55" stop-color="#c62f26"/>
+  <stop offset="1" stop-color="#8f1a13"/>
+</radialGradient>
+<filter id="blur24"><feGaussianBlur stdDeviation="24"/></filter>
+<filter id="blur12"><feGaussianBlur stdDeviation="12"/></filter>
+<filter id="blur6"><feGaussianBlur stdDeviation="6"/></filter>
+<filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+<path d="M232 178 C232 150 250 133 278 133 L663 133 L792 262 L792 818 C792 846 774 864 746 864 L278 864 C250 864 232 846 232 818 Z" fill="#8d8577" opacity=".22" filter="url(#blur24)" transform="translate(0 26)"/>
+<path d="M232 178 C232 150 250 133 278 133 L663 133 L792 262 L792 818 C792 846 774 864 746 864 L278 864 C250 864 232 846 232 818 Z" fill="url(#paperG)" stroke="#c5beb0" stroke-width="3.5"/>
+<path d="M663 133 L792 262 L663 262 Z" fill="url(#foldG)"/>
+<path d="M663 133 L792 262 L663 262 Z" fill="none" stroke="#bdb6a8" stroke-width="2"/>
+<path d="M663 133 L663 262 L792 262" fill="none" stroke="#ffffff" stroke-width="3" opacity=".5"/>
+<path d="M246 806 Q 512 826 778 806" fill="none" stroke="#d9d3c7" stroke-width="2" opacity=".5"/>
+<mask id="cut">
+  <rect width="1024" height="1024" fill="#fff"/>
+  <circle cx="512" cy="432" r="52" fill="#000"/>
+  <rect x="449" y="522" width="126" height="8" rx="4" fill="#000"/><rect x="449" y="538" width="126" height="8" rx="4" fill="#000"/><rect x="449" y="554" width="126" height="8" rx="4" fill="#000"/><rect x="449" y="570" width="126" height="8" rx="4" fill="#000"/>
+</mask>
+<g mask="url(#cut)">
+  <path d="M512 156 C 704 156 804 336 804 528 C 804 752 676 888 512 888 C 348 888 220 752 220 528 C 220 336 320 156 512 156 Z" transform="translate(512 470) scale(0.44) translate(-512 -522)" fill="#1c1a17"/>
+</g>
+<circle cx="512" cy="432" r="58" fill="#1c1a17"/>
+<circle cx="512" cy="432" r="47" fill="#141211"/>
+<circle cx="512" cy="432" r="47" fill="none" stroke="#ffffff" stroke-width="2" opacity=".14"/>
+<circle cx="512" cy="432" r="37" fill="url(#docRed)"/>
+<ellipse cx="503" cy="423" rx="10" ry="7" fill="#fff" opacity=".5" filter="url(#blur3)"/>
+<ellipse cx="522" cy="441" rx="7" ry="4" fill="#ffb3a4" opacity=".4" filter="url(#blur3)"/>
+</svg>

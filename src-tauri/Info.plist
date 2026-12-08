@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the bundle's Info.plist by Tauri. The document types live here
+     rather than only in bundle.fileAssociations because CFBundleTypeIconFile has
+     no equivalent there: Finder picks the icon for a .drmi/.drma/.drbi from this
+     key, resolved to Contents/Resources/<name>.icns. Those .icns files are copied by
+     bundle.resources from brand/dist, so the artwork still comes from build.py.
+
+     Keep this in step with bundle.fileAssociations in tauri.conf.json: both name
+     the same UTIs, and whichever side Tauri lets through has to be complete. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Daruma records audio input for the scope and for capturing a take.</string>
+
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Daruma Project</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.daruma.project</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>drmi</string>
+        <string>drma</string>
+      </array>
+      <key>CFBundleTypeMIMETypes</key>
+      <array>
+        <string>application/x-daruma-project</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>DarumaProject</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Daruma Bank</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.daruma.bank</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>drbi</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>DarumaBank</string>
+    </dict>
+  </array>
+
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.daruma.project</string>
+      <key>UTTypeDescription</key>
+      <string>Daruma Project</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>DarumaProject</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>drmi</string>
+          <string>drma</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/x-daruma-project</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.daruma.bank</string>
+      <key>UTTypeDescription</key>
+      <string>Daruma Sample Bank</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>DarumaBank</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>drbi</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/x-daruma-bank</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

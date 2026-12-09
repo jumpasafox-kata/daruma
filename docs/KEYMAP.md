@@ -21,6 +21,7 @@
 | Keys | Action |
 | --- | --- |
 | ⌘1 / ⌘2 / ⌘3 | Pattern / arranger / vertical piano roll |
+| Alt+F | Tracker focus: hide or show the tuning and order rails |
 | Alt+P | Open the piano roll, or return to the pattern |
 | ⌘⌥V | Toggle the vertical arranger |
 | 0 | Fit the whole song in the arranger |
@@ -43,7 +44,7 @@
 | Delete / Backspace | Clear the cursor field |
 | ⌘C / ⌘V | Copy / paste the block |
 | Alt+↑ / Alt+↓ | Transpose the block by one degree (Shift: period) |
-| ⌘G | Open PolyMetatron |
+| ⌘E / ⌘G | Open, switch or close the Euclid / PolyMetatron tab |
 | Alt+I | Interpolate volume and FX across the block |
 | Alt+[ / Alt+] | Shrink / expand the block |
 | Alt+Shift+R / I / G / H | Reverse / invert / glissando / humanize the selected note cells |
@@ -54,8 +55,10 @@
 | --- | --- |
 | ⌘K | Open / close the chord wheel |
 | ⌘3 / Alt+P | Open the vertical piano roll, or return to the pattern |
-| Roll click | Write a note at that row and degree |
-| Roll drag | Move a note to another row or pitch |
+| Roll click | Write a note in an empty cell |
+| Roll drag after a click | Set the new note’s gate |
+| Roll drag on a bar | Move the note to another row or pitch |
+| Roll ⌥click | Add an attack on a bar’s pitch below its head |
 | Roll right-drag / ⇧click | Erase notes (or a note-off gate) under the pointer |
 | Roll ⌘click | Add or remove a note in the selection |
 | Roll Del / ⌥↑↓ | Erase or transpose the selected notes (Shift: one period) |

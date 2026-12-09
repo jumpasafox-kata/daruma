@@ -100,6 +100,15 @@ pub enum EvKind {
         trk: usize,
         v: f32,
     },
+    /// A step filter or drive for one track, on a row with no note: the voices
+    /// it is already holding are re-filtered in place. Only the internal synth
+    /// takes it; a hosted plugin renders its own audio through the instrument's
+    /// chain, which is not a track's.
+    TrackChain {
+        inst: usize,
+        trk: usize,
+        chain: Option<FilterChain>,
+    },
     // Mixer lanes are not a voice's: a fader or a send belongs to the mix the
     // synths sum, so these carry a track and the engine applies them before it
     // ever looks for an instrument slot. They are timed events, so a drawn curve
@@ -128,7 +137,10 @@ impl EvKind {
             | EvKind::Bend { inst, .. }
             | EvKind::Vib { inst, .. }
             | EvKind::Vol { inst, .. } => Some(*inst),
-            EvKind::TrackGain { .. } | EvKind::Send { .. } | EvKind::Tempo { .. } => None,
+            EvKind::TrackGain { .. }
+            | EvKind::Send { .. }
+            | EvKind::Tempo { .. }
+            | EvKind::TrackChain { .. } => None,
         }
     }
 }
@@ -675,15 +687,19 @@ impl InstSlot {
 
     /// Volume for one track.
     pub fn volume(&mut self, trk: usize, v: f32) {
-        let v = v.clamp(0.0, 1.0);
+        // 200% is a tracker level, not a MIDI one: the internal synth takes the
+        // whole range, and the plugin path keeps its own ceiling at 127.
+        let v = v.clamp(0.0, 2.0);
         if let Some(slot) = self.track_vol.get_mut(trk) {
             *slot = v;
         }
+        self.synth.set_track_volume(trk, v);
         let notes = &self.notes;
+        let pv = v.min(1.0);
         if let Some(p) = self.plugin.as_mut() {
             for n in notes.iter().filter(|n| n.trk == trk) {
-                if !p.note_level(n.chan, n.note, v) {
-                    p.channel_volume(n.chan, v);
+                if !p.note_level(n.chan, n.note, pv) {
+                    p.channel_volume(n.chan, pv);
                 }
             }
         }
@@ -1183,6 +1199,12 @@ impl Engine {
                 }
                 return;
             }
+            EvKind::TrackChain { inst, trk, chain } => {
+                if let Some(slot) = self.insts.get_mut(*inst) {
+                    slot.synth.set_track_chain(*trk, chain.clone());
+                }
+                return;
+            }
             _ => {}
         }
         let Some(inst) = ev.kind.inst() else { return };
@@ -1240,7 +1262,10 @@ impl Engine {
             } => slot.vib(*trk, *speed, *depth),
             EvKind::Vol { trk, v, .. } => slot.volume(*trk, *v),
             // Handled above, before there was a slot to hand them to.
-            EvKind::TrackGain { .. } | EvKind::Send { .. } | EvKind::Tempo { .. } => {}
+            EvKind::TrackGain { .. }
+            | EvKind::Send { .. }
+            | EvKind::Tempo { .. }
+            | EvKind::TrackChain { .. } => {}
         }
     }
 

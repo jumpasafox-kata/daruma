@@ -5,7 +5,7 @@
 // be sent to someone else. The bank lives at song.samples and zones point at it
 // by id, so two zones (or two instruments) can share one buffer.
 
-import type { Instrument, SampleData, Zone } from './song';
+import { defaultInstrument, type Instrument, type SampleData, type Zone } from './song';
 
 /** A sample as it appears in a project file: 16-bit PCM, channels interleaved. */
 export interface SampleJSON {
@@ -17,8 +17,10 @@ export interface SampleJSON {
 }
 
 /** Base64 in bounded chunks: spreading a multi-megabyte array into
- *  String.fromCharCode overflows the call stack. */
-const CHUNK = 0x8000;
+ *  String.fromCharCode overflows the call stack. The chunk is a multiple of
+ *  three, so only the final chunk can end in padding; padding between chunks
+ *  would make the joined string invalid to decode. */
+const CHUNK = 0x8000 - (0x8000 % 3);
 
 export function bytesToBase64(bytes: Uint8Array): string {
   let out = '';
@@ -29,10 +31,37 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
+  // Older saves joined independently padded chunks. Padding at the end of one
+  // chunk is legal there, but not in the middle of the joined string; split on
+  // each padding run and decode the chunks separately so those files still
+  // load. Current encoders use a chunk size with no interior padding.
+  const chunks: string[] = [];
+  let start = 0;
+  for (let i = 0; i < b64.length; i++) {
+    if (b64[i] !== '=') continue;
+    while (i + 1 < b64.length && b64[i + 1] === '=') i++;
+    chunks.push(b64.slice(start, i + 1));
+    start = i + 1;
+  }
+  if (start < b64.length) chunks.push(b64.slice(start));
+  if (chunks.length === 0) chunks.push(b64);
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    const bin = atob(chunk);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    parts.push(out);
+    total += out.length;
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
 }
 
 export function channelsOf(s: SampleData): number {
@@ -309,6 +338,195 @@ export function sliceSample(s: SampleData, start: number, end: number): SampleDa
   const b = Math.max(0, Math.min(frames, Math.round(Math.max(start, end))));
   if (b - a < 1) return { ...s, pcm: cloneChannels(s) };
   return { ...s, pcm: s.pcm.map((c) => c.slice(a, b)) };
+}
+
+/* --------------------------------------------------------------- slicing */
+
+/** How a sample editor divides a range: equal spans, or at detected hits. */
+export type SliceMode = 'equal' | 'transient';
+
+/** One playable span of a sample. The frames index the original buffer. */
+export interface SliceSpan {
+  start: number;
+  end: number;
+}
+
+function sampleMonoAt(sample: SampleData, frame: number): number {
+  let sum = 0;
+  for (const ch of sample.pcm) sum += ch[frame] ?? 0;
+  return sample.pcm.length ? sum / sample.pcm.length : 0;
+}
+
+/**
+ * Find attack points in a sample range. The detector follows the rise of a
+ * short-window RMS envelope in decibels, keeps local peaks above a threshold
+ * that adapts to the nearby rises, and moves each hit back to the quietest
+ * frame just before it. Working in decibels is what lets a quiet hat and a
+ * loud kick both count as hits; a linear detector mostly finds the loud one.
+ *
+ * The first point is always `start`. Sensitivity is 0..1, where a higher value
+ * finds more hits. The result is sorted and at least 50 ms apart.
+ */
+export function detectTransients(
+  sample: SampleData,
+  start: number,
+  end: number,
+  sensitivity: number,
+): number[] {
+  const frames = sampleFrames(sample);
+  const from = Math.max(0, Math.min(frames, Math.round(Math.min(start, end))));
+  const to = Math.max(from, Math.min(frames, Math.round(Math.max(start, end))));
+  if (to - from < 2) return [from];
+
+  const rate = Math.max(1, sample.rate);
+  const window = Math.max(16, Math.round(rate / 200)); // about 5 ms
+  if (to - from < window * 3) return [from];
+  const hop = Math.max(1, Math.floor(window / 2));
+  const count = Math.floor((to - from - window) / hop) + 1;
+
+  // One log-energy value per window, then the positive rise between values.
+  const energy = new Float32Array(count);
+  for (let w = 0; w < count; w++) {
+    const at = from + w * hop;
+    let sum = 0;
+    for (let i = at; i < at + window; i++) {
+      const v = sampleMonoAt(sample, i);
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / window);
+    energy[w] = 20 * Math.log10(Math.max(rms, 1e-6));
+  }
+  const rise = new Float32Array(count);
+  for (let i = 1; i < count; i++) rise[i] = Math.max(0, energy[i]! - energy[i - 1]!);
+
+  const sens = Math.max(0, Math.min(1, sensitivity));
+  const quiet = (1 - sens) * (1 - sens);
+  const localFactor = 1 + 3 * quiet;
+  const floorDb = 1 + 12 * quiet;
+  const localHalf = Math.max(2, Math.round(rate / 10 / hop));
+  const minGap = Math.max(1, Math.round(rate / 20));
+
+  const points = [from];
+  let last = from;
+  for (let i = 1; i < count - 1; i++) {
+    const value = rise[i]!;
+    if (value < floorDb) continue;
+    // Keep the crest of a rise, not every window along its slope.
+    if (value < rise[i - 1]! || value < rise[i + 1]!) continue;
+
+    let localSum = 0;
+    let localCount = 0;
+    const lo = Math.max(0, i - localHalf);
+    const hi = Math.min(count - 1, i + localHalf);
+    for (let j = lo; j <= hi; j++) {
+      localSum += rise[j]!;
+      localCount += 1;
+    }
+    if (value < (localSum / Math.max(1, localCount)) * localFactor) continue;
+
+    const hit = from + i * hop;
+    if (hit <= last + minGap || hit >= to) continue;
+
+    // Start in the dip before the attack, not halfway up it.
+    let onset = hit;
+    let quietest = Infinity;
+    const searchFrom = Math.max(last + 1, hit - window, from);
+    const step = Math.max(1, Math.floor(window / 32));
+    for (let f = searchFrom; f <= hit; f += step) {
+      const amp = Math.abs(sampleMonoAt(sample, f));
+      if (amp < quietest) {
+        quietest = amp;
+        onset = f;
+      }
+    }
+    if (onset <= last + Math.floor(minGap / 2)) continue;
+    points.push(onset);
+    last = onset;
+    if (points.length >= 128) break;
+  }
+  return points;
+}
+
+/**
+ * Divide a sample range into playable spans. Equal mode uses `count`; transient
+ * mode ignores it and follows the detected attacks. The spans cover the range
+ * exactly, with no gaps and no overlaps.
+ */
+export function planSlices(
+  sample: SampleData,
+  start: number,
+  end: number,
+  mode: SliceMode,
+  count = 8,
+  sensitivity = 0.5,
+): SliceSpan[] {
+  const frames = sampleFrames(sample);
+  const from = Math.max(0, Math.min(frames, Math.round(Math.min(start, end))));
+  const to = Math.max(from, Math.min(frames, Math.round(Math.max(start, end))));
+  if (to - from < 2) return [];
+
+  let bounds: number[];
+  if (mode === 'transient') {
+    bounds = detectTransients(sample, from, to, sensitivity);
+    bounds.push(to);
+  } else {
+    const n = Math.max(2, Math.min(64, Math.round(count) || 8));
+    bounds = [from];
+    for (let i = 1; i < n; i++) bounds.push(from + Math.round(((to - from) * i) / n));
+    bounds.push(to);
+  }
+
+  // Detection can return a point at the range edge. Keep the order and drop
+  // duplicates, so a zero-length slice never reaches the zone table.
+  const points: number[] = [];
+  for (const raw of bounds) {
+    const f = Math.max(from, Math.min(to, Math.round(raw)));
+    if (points.length === 0 || f > points[points.length - 1]!) points.push(f);
+  }
+  if (points[0] !== from) points.unshift(from);
+  if (points[points.length - 1] !== to) points.push(to);
+
+  const spans: SliceSpan[] = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (b > a) spans.push({ start: a, end: b });
+  }
+  return spans;
+}
+
+/**
+ * Make a playable instrument from a sample's slices. Every zone points at the
+ * same buffer, so the audio is stored once; only the window differs. Each slice
+ * gets its own degree, and its root is that degree, so every key plays its span
+ * at the sample's recorded pitch. `firstDegree` is the degree of the first
+ * slice; pass the octave base the keyboard is on to make the slices playable at
+ * once.
+ */
+export function sliceInstrument(
+  sampleId: string,
+  sampleName: string,
+  spans: readonly SliceSpan[],
+  firstDegree: number,
+): Instrument {
+  const first = Math.max(0, Math.round(Number.isFinite(firstDegree) ? firstDegree : 0));
+  return {
+    ...defaultInstrument(),
+    name: `${sampleName.trim() || 'Sample'} slices`,
+    source: 'sample',
+    plugin: undefined,
+    pluginState: undefined,
+    mono: false,
+    gain: 0.6,
+    zones: spans.map((span, i) => {
+      const degree = first + i;
+      const zone = makeZone(sampleId, degree, degree, degree);
+      zone.start = span.start;
+      zone.end = span.end;
+      zone.loop = { on: false, start: 0, end: 0 };
+      return zone;
+    }),
+  };
 }
 
 /** Fade a range to silence (`dir` 1) or up from it (-1), linear. */

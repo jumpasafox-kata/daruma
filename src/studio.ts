@@ -14,6 +14,7 @@ import {
   type LearnedControl,
 } from './learn';
 import { patchFromMixer, applyPatchToMixer, patchMatchesMixer } from './routing';
+import { frozenTrackForClip } from './freeze';
 
 export interface StudioHost {
   song(): Song;
@@ -404,6 +405,13 @@ export class Studio {
     card.append(head);
     const grid = h('div', 'studio-grid');
     const track = h('select', 'studio-num');
+    const frozenClip = frozenTrackForClip(song, clip) >= 0;
+    if (frozenClip) {
+      // The lane carries the source solo, fader and may be the only free lane.
+      // A moved clip would leave freeze bookkeeping on the old lane.
+      track.disabled = true;
+      track.title = 'Frozen clips stay on their lane; use Unfreeze in Load to change it.';
+    }
     for (const [value, label] of [
       [0, 'Audio 1'],
       [1, 'Audio 2'],
@@ -414,6 +422,13 @@ export class Studio {
       track.append(opt);
     }
     track.onchange = () => {
+      // The selector is disabled for a frozen clip. Keep the guard here too:
+      // lane and freeze ownership must move together, and this UI never moves
+      // a frozen clip. Unfreeze in Load is the supported way to move it.
+      if (frozenClip) {
+        track.value = String(clip.track ?? 0);
+        return;
+      }
       clip.track = Number(track.value) ? 1 : 0;
       this.changed('Clip lane');
     };

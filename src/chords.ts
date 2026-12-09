@@ -603,7 +603,7 @@ export function voicedCents(t: Tuning, root: number, shape: ChordShape, write: C
  * voices were written.
  */
 export function writeChordTracks(
-  row: Array<{ note: number | null; inst: number | null }>,
+  row: Array<{ note: number | null; inst: number | null; chord?: number[]; voiceSpan?: number }>,
   tracks: readonly number[],
   root: number,
   shape: ChordShape,
@@ -617,8 +617,17 @@ export function writeChordTracks(
     const cell = row[tracks[i]!];
     if (!cell) continue;
     cell.note = degrees[i]!;
+    // A chord writer replaces the whole voicing. Leaving an old cell.chord in
+    // place would sound the new root with the previous chord's extra voices.
+    cell.chord = undefined;
+    cell.voiceSpan = undefined;
     if (cell.inst === null) cell.inst = inst;
     written++;
+  }
+  const first = tracks[0] === undefined ? undefined : row[tracks[0]];
+  if (first && written > 0) {
+    const last = tracks[Math.min(written, tracks.length) - 1]!;
+    first.voiceSpan = last - tracks[0]! + 1;
   }
   return written;
 }
@@ -630,7 +639,7 @@ export function writeChordTracks(
  * the tracks after it stay free.
  */
 export function writeChordCell(
-  row: Array<{ note: number | null; chord?: number[]; inst: number | null }>,
+  row: Array<{ note: number | null; chord?: number[]; voiceSpan?: number; inst: number | null }>,
   track: number,
   root: number,
   shape: ChordShape,
@@ -645,6 +654,7 @@ export function writeChordCell(
   const keep = Math.max(1, Math.min(voices, degrees.length));
   cell.note = degrees[0]!;
   cell.chord = keep > 1 ? degrees.slice(1, keep) : undefined;
+  cell.voiceSpan = undefined;
   if (cell.inst === null) cell.inst = inst;
   return keep;
 }

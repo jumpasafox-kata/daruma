@@ -1,6 +1,8 @@
-// Generated from the .xrnc themes bundled with Renoise 3.5.4.
-// Each entry is Renoise's own colour values; the derived shades are mixes of
-// them, so light and dark themes both land on sane panels, lines and controls.
+// The Renoise themes are generated from the .xrnc files bundled with Renoise
+// 3.5.4; each entry is Renoise's own colour values. The original Daruma palettes
+// live in `daruma-themes.ts` and are combined with this list in `theme.ts`, so
+// regenerating this file cannot overwrite them. Both use the same complete set
+// of colour roles, so light and dark themes land on sane panels, lines and controls.
 
 export interface Theme {
   /** Theme file name without .xrnc — "Neon Black (hlv)", "Default", … */
@@ -8,6 +10,8 @@ export interface Theme {
   name: string;
   /** An older theme Renoise lists under its "More" tab. */
   legacy?: boolean;
+  /** An original Daruma palette, not a Renoise theme. */
+  custom?: boolean;
   /** CSS custom properties, without the leading `--`. */
   vars: Record<string, string>;
 }

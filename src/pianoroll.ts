@@ -16,14 +16,21 @@
 // The dark keys are the degrees nearest a piano's five black-key cents, the
 // same rule the spiral uses, so the two keyboards agree about the tuning.
 //
-// Gestures follow Radium's pianoroll where they can: click an empty cell to
-// write, drag a bar to move it in pitch and time, drag with the right button
-// (or shift-click) to erase. Both time edges are handles: the top moves the
-// note's start, crossing into earlier or later rows when there is room, and the
-// bottom gives it an explicit gate instead of the tracker's next-event length.
-// A resize always writes at least one tick; the Studio's Clear timing button
-// restores the next-event length. The bar always shows what the engine will
-// play.
+// Gestures follow FL Studio's piano roll, read down the page: click an empty
+// cell to write a note, and keep dragging after the click to set its gate; a
+// press on a bar picks it up, so a plain click only auditions it and a drag
+// moves it in pitch and time. Drag with the right button (or shift-click) to
+// erase. Both time edges are handles: the top moves the note's start, crossing
+// into earlier or later rows when there is room, and the bottom gives it an
+// explicit gate instead of the tracker's next-event length. The handles stay on
+// the bar, so the row beside a note still writes instead of grabbing a handle;
+// a short gate keeps a little reach below its tail. Option-click below a bar's
+// head writes an attack on its pitch. A resize always writes at least one
+// tick; the Studio's Clear timing button restores the next-event length. Adding
+// a note on another pitch holds the notes already sounding at that row at their
+// current length, so a new voice does not shorten the bars above it; a new
+// attack on the same pitch still retriggers it. The bar always shows what the
+// engine will play.
 
 import { rowChord, type RowChord } from './chords';
 import type { PatternView } from './pattern';
@@ -46,10 +53,13 @@ const ROW_H = 20;
 /** A key is dark when its cents are within this of a piano black key. */
 const BLACK_CENTS = [100, 300, 600, 800, 1000];
 const BLACK_REACH = 50;
-/** How far from a bar's time edge a pointer still grabs the handle. */
+/** How far inside a bar's time edge a pointer still grabs the handle. */
 const EDGE_REACH = 5;
-/** Pixels a move must travel before it counts as a drag, not a shaky click. */
-const MOVE_DEADZONE = 3;
+/** A short bar may be grabbed this far past its tail, never a full bar. */
+const TAIL_REACH = 2;
+/** Pixels a move must travel before it counts as a drag, not a shaky click.
+ *  Six leaves room for trackpad drift without making a deliberate drag wait. */
+const MOVE_DEADZONE = 6;
 /** Fraction of one tick a resize may ignore; one tick must always get through. */
 const RESIZE_TICK_DEADZONE = 0.6;
 
@@ -67,8 +77,10 @@ export interface PianoRollHost {
   view(): PatternView;
   /** The octave the tracker writes in, used to place an empty pattern. */
   octave(): number;
-  /** Write one note, joining the cell's chord where a voice is free. */
-  write(row: number, track: number, degree: number): boolean;
+  /** Write one note, joining the cell's chord where a voice is free. `len`
+   *  gives the new note an explicit gate in ticks, as a drag after the click
+   *  does; both land in one undo step. */
+  write(row: number, track: number, degree: number, len?: number): boolean;
   /** Erase a voice, or the cell's notes and gates when no degree is named. */
   erase(row: number, track: number, degree?: number): boolean;
   /** Erase several voices as one undo step. */
@@ -96,7 +108,7 @@ export interface PianoRollHost {
 }
 
 /** One sounding note, from its row up to — not including — its end row. */
-interface Bar {
+export interface Bar {
   track: number;
   degree: number;
   /** The cell row, always an integer. */
@@ -153,7 +165,22 @@ interface ResizeDrag {
   moved: boolean;
 }
 
-type Drag = MoveDrag | EraseDrag | ResizeDrag;
+interface DrawDrag {
+  kind: 'draw';
+  row: number;
+  track: number;
+  degree: number;
+  /** The note's exact start, in rows, with the row's swing included. */
+  start: number;
+  /** Preview end in rows: the next event until the pointer drags a gate. */
+  end: number;
+  /** The untouched default end, so a drag back to it writes no gate. */
+  baseEnd: number;
+  anchorY: number;
+  moved: boolean;
+}
+
+type Drag = MoveDrag | EraseDrag | ResizeDrag | DrawDrag;
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
@@ -166,6 +193,185 @@ export interface StartPlacement {
   at: number;
   /** The actual fractional start, including the row's swing. */
   start: number;
+}
+
+/** The row a click writes as a new attack, or null when it is the bar's head. */
+export function attackRowOnClick(barRow: number, row: number): number | null {
+  return row > barRow ? row : null;
+}
+
+/**
+ * The bar under a point on one pitch. An explicit gate can run past the next
+ * event, so two bars can overlap; the later bar owns the shared rows. That way
+ * a click on a newer note's head cannot grab the older note's body.
+ */
+export function barAtPoint(
+  bars: readonly Bar[],
+  track: number,
+  degree: number,
+  row: number,
+): Bar | null {
+  let hit: Bar | null = null;
+  for (const bar of bars) {
+    if (bar.track !== track || bar.degree !== degree || row < bar.start || row >= bar.end) continue;
+    if (!hit || bar.start > hit.start) hit = bar;
+  }
+  return hit;
+}
+
+/**
+ * Which time edge of a bar a fractional row is on. The reach stays inside the
+ * bar: a click on the row above a head, or below a full-height tail, is a click
+ * on that cell, not a handle. Only a short bar (one tick at a low zoom) may be
+ * grabbed just past its tail, where no usable body is left.
+ */
+export function timeEdgeAt(
+  bar: Pick<Bar, 'start' | 'end'>,
+  atRow: number,
+  rowHeight: number,
+): 'start' | 'end' | null {
+  const rh = Math.max(0.1, rowHeight);
+  const height = Math.max(0, (bar.end - bar.start) * rh);
+  // Keep a middle even on a one-tick bar: two half-height zones would meet in
+  // the centre and the bar could only ever be resized.
+  const inside = Math.min(EDGE_REACH, height * 0.3, Math.max(0.1, (height - 1) / 2));
+  const belowHead = (atRow - bar.start) * rh;
+  const aboveTail = (bar.end - atRow) * rh;
+  if (atRow >= bar.start && atRow <= bar.end) {
+    if (Math.min(belowHead, aboveTail) > inside) return null;
+    return belowHead <= aboveTail ? 'start' : 'end';
+  }
+  if (atRow > bar.end && (atRow - bar.end) * rh <= (height < 8 ? TAIL_REACH : 0)) return 'end';
+  return null;
+}
+
+/**
+ * The end a new note takes when the pointer is dragged after the empty-cell
+ * click, in fractional rows. It snaps to the speed's ticks, stops at the
+ * pattern end, and never comes closer than one tick to the head.
+ */
+export function drawnEnd(start: number, pointer: number, speed: number, lines: number): number {
+  const s = Math.max(1, speed);
+  const snapped = Math.round(pointer * s) / s;
+  return Math.max(start + 1 / s, Math.min(lines, snapped));
+}
+
+/**
+ * A gate drag arms only after a deliberate drag. A shaky empty-cell click
+ * keeps the tracker's next-event length instead of becoming a one-tick blip;
+ * tick-level lengths stay on the tail handle.
+ */
+const DRAW_DEADZONE = 14;
+export function drawArmed(anchorY: number, y: number): boolean {
+  return Math.abs(y - anchorY) >= DRAW_DEADZONE;
+}
+
+/** The exact place a row's event starts, including micro-time and swing. */
+function startOfRow(pat: Pattern, track: number, row: number, speed: number, song: Song): number {
+  const cell = pat.rows[row]?.[track];
+  return row + (cellStartTicks(cell, speed) + swingTicks(song, song.tracks[track], row)) / speed;
+}
+
+/**
+ * The end of one event's bar: its explicit gate, or the next event on its
+ * track, or the pattern end. The search starts at the row after the event, not
+ * after its fractional start; `start + 1` skipped the row right below a
+ * micro-timed note.
+ */
+export function barEndAt(pat: Pattern, track: number, row: number, song: Song): number {
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, row, speed, song);
+  const len = cellLengthTicks(pat.rows[row]?.[track]);
+  if (len !== null) return start + len / speed;
+  for (let r = row + 1; r < pat.lines; r++) {
+    const next = pat.rows[r]?.[track];
+    if (next && next.note !== null) return startOfRow(pat, track, r, speed, song);
+  }
+  return pat.lines;
+}
+
+/**
+ * The explicit gate that keeps the last note before `row` at its current end
+ * when a new note is written there. A tracker note otherwise ends at the new
+ * event, so adding a note on another pitch would shorten the bars above it.
+ * The target cell must still be free: an event on that row is a chord add or a
+ * same-pitch retrigger, which owns the end itself. Returns null when the note
+ * already has a gate, when the last event is a note-off, or when no note is
+ * sounding. A full track is not held: its engine steals the oldest voice when
+ * the new note starts, so showing the whole old bar would be a lie.
+ */
+export function gateBeforeAdd(
+  pat: Pattern | null,
+  track: number,
+  row: number,
+  song: Song,
+): { row: number; len: number } | null {
+  if (!pat || row <= 0) return null;
+  const target = pat.rows[row]?.[track];
+  if (target && target.note !== null) return null;
+  let source = -1;
+  for (let r = row - 1; r >= 0; r--) {
+    const cell = pat.rows[r]?.[track];
+    if (cell && cell.note !== null) {
+      source = r;
+      break;
+    }
+  }
+  if (source < 0) return null;
+  const cell = pat.rows[source]?.[track];
+  if (!cell || cellNotes(cell).length === 0) return null;
+  if (cellLengthTicks(cell) !== null) return null;
+  // A mono instrument sounds one note whatever the track's voice count says,
+  // so the new note cuts the old one and a held bar would be a lie.
+  const cellInst = typeof cell.inst === 'number' && Number.isInteger(cell.inst) ? cell.inst : undefined;
+  const instIndex = song.tracks[track]?.inst ?? cellInst;
+  if (instIndex !== undefined && song.instruments[instIndex]?.mono) return null;
+  // The engine holds only trackVoices notes. With a mono track, or a source
+  // chord already at the limit, the new note steals a voice instead of adding
+  // one, so the shorter next-event bar is the truth.
+  if (cellNotes(cell).length >= trackVoices(song.tracks[track])) return null;
+
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, source, speed, song);
+  const end = barEndAt(pat, track, source, song);
+  if (end <= row) return null;
+  return { row: source, len: Math.max(1, Math.round((end - start) * speed)) };
+}
+
+/**
+ * Trim the source bar's explicit gate to the new attack's start when an
+ * Option-click retriggers the same pitch. Without this, a bar held by
+ * `gateBeforeAdd` would keep sounding over the retrigger that replaced it.
+ */
+export function retriggerGate(
+  pat: Pattern | null,
+  track: number,
+  sourceRow: number,
+  row: number,
+  song: Song,
+): { row: number; len: number } | null {
+  if (!pat || row <= sourceRow) return null;
+  const source = pat.rows[sourceRow]?.[track];
+  const oldLen = cellLengthTicks(source);
+  if (!source || cellNotes(source).length === 0 || oldLen === null) return null;
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, sourceRow, speed, song);
+  const target = startOfRow(pat, track, row, speed, song);
+  const len = Math.max(1, Math.round((target - start) * speed));
+  return len < oldLen ? { row: sourceRow, len } : null;
+}
+
+/**
+ * Write a gate and return the undo for it. A refused note write calls the undo
+ * so a click that changed nothing leaves no timing behind.
+ */
+export function pinGate(cell: Cell, len: number): () => void {
+  const old = cell.len;
+  cell.len = len;
+  return () => {
+    if (old === undefined) delete cell.len;
+    else cell.len = old;
+  };
 }
 
 /**
@@ -227,6 +433,10 @@ export class PianoRoll {
   private focusNotes = '';
   /** Anchor an empty row to the editor's octave on the next paint. */
   private anchorNext = false;
+  /** Wheel travel not yet spent on a row, a zoom step or an octave. */
+  private wheelPx = 0;
+  private zoomPx = 0;
+  private pitchPx = 0;
   /** The last cursor row, so a wheel scroll is not undone by every paint. */
   private cursorRowKey = '';
   /** The first show may place an empty row on the editor's octave. */
@@ -698,6 +908,28 @@ export class PianoRoll {
     for (const bar of bars) if (bar.track !== view.cursor.track) paint(bar, false);
     for (const bar of bars) if (bar.track === view.cursor.track) paint(bar, true);
 
+    // The draw preview shows the new note before the release, so the length
+    // follows the pointer instead of appearing only after the write.
+    if (this.drag?.kind === 'draw') {
+      const d = this.drag;
+      const x = Math.max(GUTTER, this.degreeX(d.degree)) + 1;
+      const y0 = Math.max(this.gridTop, this.rowY(d.start));
+      const y1 = Math.min(h, this.rowY(d.end));
+      if (y1 - y0 >= 1) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(GUTTER, this.gridTop, w - GUTTER, h - this.gridTop);
+        ctx.clip();
+        ctx.strokeStyle = P.cursor;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        this.roundRect(x + 0.5, y0 + 0.5, Math.max(2, Math.min(kw - 2, w - x)), Math.max(2, y1 - y0 - 1), 3);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
     // The resize preview follows the pointer before the gate is written, so a
     // dragged edge reads as a length edit rather than a bar that snaps later.
     if (this.drag?.kind === 'resize' && this.drag.moved) {
@@ -1089,24 +1321,8 @@ export class PianoRoll {
     const last = Math.min(pat.lines, first + this.visibleRows + 1);
     const out: Bar[] = [];
     const rows = pat.rows;
-    const eventAt = (row: number, track: number): boolean => {
-      const cell = rows[row]?.[track];
-      return !!cell && cell.note !== null;
-    };
     const notesAt = (row: number, track: number): number[] => cellNotes(rows[row]?.[track]);
     const speed = Math.max(1, song.speed);
-    // The exact place an event begins: micro-time plus this track's swing. A
-    // tracker note runs to the next event's start, not merely to its row.
-    const startOf = (row: number, track: number): number => {
-      const cell = rows[row]?.[track];
-      return row + (cellStartTicks(cell, speed) + swingTicks(song, song.tracks[track], row)) / speed;
-    };
-    const endOf = (start: number, track: number): number => {
-      for (let r = start + 1; r < pat.lines; r++) {
-        if (eventAt(r, track)) return startOf(r, track);
-      }
-      return pat.lines;
-    };
 
     for (let track = 0; track < tracks; track++) {
       // A note that began before the window may still be sounding at its top.
@@ -1125,9 +1341,8 @@ export class PianoRoll {
         const cell = rows[r]?.[track];
         const notes = notesAt(r, track);
         if (!cell || notes.length === 0) continue;
-        const startAt = startOf(r, track);
-        const len = cellLengthTicks(cell);
-        const end = len === null ? endOf(r, track) : startAt + len / speed;
+        const startAt = startOfRow(pat, track, r, speed, song);
+        const end = barEndAt(pat, track, r, song);
         if (end <= first) continue;
         for (const degree of notes) {
           out.push({ track, degree, row: r, start: startAt, end });
@@ -1196,11 +1411,7 @@ export class PianoRoll {
     const degree = this.degreeAt(x);
     if (!pat || row === null || degree === null) return null;
     const track = this.host.view().cursor.track;
-    return (
-      (knownBars ?? this.bars(pat)).find(
-        (b) => b.track === track && b.degree === degree && row >= b.start && row < b.end,
-      ) ?? null
-    );
+    return barAtPoint(knownBars ?? this.bars(pat), track, degree, row);
   }
 
   /**
@@ -1219,13 +1430,20 @@ export class PianoRoll {
     // head could never be dragged.
     const bars = this.bars(pat);
     const under = this.barAt(x, y, bars);
+    if (under) {
+      // The bar whose body is under the pointer owns its own edges. A hidden
+      // end edge inside another bar must not become a resize target.
+      const edge = this.edgeAt(under, y);
+      return edge ? { bar: under, edge } : null;
+    }
     let fallback: { bar: Bar; edge: 'start' | 'end' } | null = null;
     for (const bar of bars) {
       if (bar.track !== track || bar.degree !== degree) continue;
       const edge = this.edgeAt(bar, y);
-      if (!edge) continue;
-      if (under && bar.row === under.row && bar.degree === under.degree) return { bar, edge };
-      fallback ??= { bar, edge };
+      if (edge) {
+        fallback ??= { bar, edge };
+        break;
+      }
     }
     return fallback;
   }
@@ -1236,16 +1454,9 @@ export class PianoRoll {
    * grab for moving it.
    */
   private edgeAt(bar: Bar, y: number): 'start' | 'end' | null {
-    const height = Math.abs(this.rowY(bar.end) - this.rowY(bar.start));
-    // Keep a little middle even on a one-tick bar at minimum zoom: without it
-    // both edge zones would cover the whole bar and it could only be resized.
-    // Five pixels is enough to catch the line without stealing a click from
-    // the row below it.
-    const reach = Math.min(EDGE_REACH, height * 0.3, Math.max(0.1, (height - 1) / 2));
-    const nearStart = Math.abs(y - this.rowY(bar.start));
-    const nearEnd = Math.abs(y - this.rowY(bar.end));
-    if (Math.min(nearStart, nearEnd) > reach) return null;
-    return nearStart <= nearEnd ? 'start' : 'end';
+    const row = this.rowAtExact(y);
+    if (row === null) return null;
+    return timeEdgeAt(bar, row, this.rowH);
   }
 
   private chipAt(x: number, y: number): Chip | null {
@@ -1271,6 +1482,95 @@ export class PianoRoll {
         ? `${n} note${n === 1 ? '' : 's'} selected — Del erases · ⌥↑/↓ transposes`
         : 'Selection cleared',
     );
+  }
+
+  /** Say what a write added, and when it had to raise the track's voice limit. */
+  private announceAdded(
+    row: number,
+    track: number,
+    degree: number,
+    notesBefore: number,
+    voicesBefore: number,
+    held = false,
+    gate?: number,
+  ): void {
+    const cell = this.host.pattern()?.rows[row]?.[track];
+    const notes = cellNotes(cell);
+    if (notes.length <= notesBefore) return;
+    const song = this.host.song();
+    const voicesAfter = trackVoices(song.tracks[track]);
+    const note = noteName(song.tuning, degree);
+    const inst = Number.isInteger(cell?.inst) ? song.instruments[cell!.inst!] : undefined;
+    const mono = notes.length > 1 && inst?.mono;
+    const voices =
+      voicesAfter > voicesBefore ? ` · track now plays ${voicesAfter} voices` : '';
+    const warning = mono ? ` · ${inst!.name} is mono, so only one note sounds` : '';
+    const heldText = held ? ' · held the notes above' : '';
+    const gateText = gate === undefined ? '' : ` · gate ${gate} tick${gate === 1 ? '' : 's'}`;
+    this.host.status(`Added ${note} at row ${row}${gateText}${voices}${warning}${heldText} — ⌘Z to undo`);
+  }
+
+  /**
+   * Write an attack on a sounding bar's pitch at a row below its head: the
+   * modifier click. A same-pitch attack retriggers the bar, so an explicit gate
+   * from an earlier hold is trimmed to the new attack's start first.
+   */
+  private addAttack(bar: Bar, row: number): void {
+    const pat = this.host.pattern();
+    const song = this.host.song();
+    const cell = pat?.rows[row]?.[bar.track];
+    if (!pat || !cell || row <= bar.row) return;
+    if (cellNotes(cell).includes(bar.degree)) {
+      this.host.status(`${noteName(song.tuning, bar.degree)} already sounds at row ${row}`);
+      return;
+    }
+    const notesBefore = cellNotes(cell).length;
+    const voicesBefore = trackVoices(song.tracks[bar.track]);
+    const trim = retriggerGate(pat, bar.track, bar.row, row, song);
+    const source = pat.rows[bar.row]?.[bar.track];
+    const restore = trim && source ? pinGate(source, trim.len) : null;
+    if (!this.host.write(row, bar.track, bar.degree)) {
+      restore?.();
+      this.host.status('That cell already holds the most notes it can');
+      return;
+    }
+    this.host.placeCursor(row, bar.track);
+    this.host.audition(bar.degree);
+    this.ensurePitchVisible([bar.degree]);
+    this.announceAdded(row, bar.track, bar.degree, notesBefore, voicesBefore);
+  }
+
+  /** Commit the note a draw gesture drafted, with the gate the drag drew. */
+  private finishDraw(drag: DrawDrag): void {
+    const pat = this.host.pattern();
+    if (!pat) return;
+    const song = this.host.song();
+    const speed = Math.max(1, song.speed);
+    const len =
+      drag.moved && Math.abs(drag.end - drag.baseEnd) > 0.001
+        ? Math.max(1, Math.round((drag.end - drag.start) * speed))
+        : undefined;
+    const cell = pat.rows[drag.row]?.[drag.track];
+    const notesBefore = cellNotes(cell).length;
+    const voicesBefore = trackVoices(song.tracks[drag.track]);
+    // A new note on another pitch is a new voice, not a shorter version of the
+    // note above it. Hold the sounding cell at its current end first; if the
+    // write refuses, put its old gate back so the click changes nothing.
+    const held = gateBeforeAdd(pat, drag.track, drag.row, song);
+    const heldCell = held ? pat.rows[held.row]?.[drag.track] : undefined;
+    const restore = held && heldCell ? pinGate(heldCell, held.len) : null;
+    this.host.placeCursor(drag.row, drag.track);
+    const wrote = this.host.write(drag.row, drag.track, drag.degree, len);
+    const added = cellNotes(pat.rows[drag.row]?.[drag.track]).length > notesBefore;
+    if (wrote && added) {
+      this.host.audition(drag.degree);
+      this.ensurePitchVisible([drag.degree]);
+      this.announceAdded(drag.row, drag.track, drag.degree, notesBefore, voicesBefore, held !== null, len);
+      return;
+    }
+    // The write added nothing, so the hold it was paired with must not stay.
+    restore?.();
+    if (!wrote) this.host.status('That cell already holds the most notes it can');
   }
 
   /** Delete and Alt+arrow belong to the selection, not the hidden grid. */
@@ -1350,8 +1650,9 @@ export class PianoRoll {
 
     // Do not look four pixels above the pointer for a bar: that made a click
     // on the row below a note grab the note's tail and move it. The edge zones
-    // above are the tolerance now, and `barAt` already reads the pointer's
-    // fractional row so a micro-timed head is still clickable.
+    // are the only tolerance and they stay inside the bar, so the row beside a
+    // note still writes. `barAt` reads the pointer's fractional row, so a
+    // micro-timed head is still clickable.
     const hit = this.barAt(x, y);
     const edgeHit = this.edgeBarAt(x, y);
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
@@ -1389,6 +1690,15 @@ export class PianoRoll {
       this.draw();
       return;
     }
+    // Option-click below a sounding bar's head writes an attack on its pitch.
+    // It is the way to add a note where a bar already covers every row, so a
+    // plain click on the bar itself can stay a pick-up and never writes.
+    const attack = hit ? attackRowOnClick(hit.row, row) : null;
+    if (e.altKey && hit && attack !== null) {
+      this.addAttack(hit, attack);
+      this.draw();
+      return;
+    }
     if (edgeHit) {
       // Both time edges are resize handles. Dragging the top moves the note
       // head (and its cell, when it crosses a row), the bottom changes its
@@ -1412,6 +1722,7 @@ export class PianoRoll {
         moved: false,
       };
       this.capture(e);
+      this.canvas.style.cursor = 'ns-resize';
       this.draw();
       return;
     }
@@ -1431,6 +1742,7 @@ export class PianoRoll {
         moved: false,
       };
       this.capture(e);
+      this.canvas.style.cursor = 'grabbing';
       this.draw();
       return;
     }
@@ -1438,8 +1750,9 @@ export class PianoRoll {
     // A cell can hold a voice this pitch window does not show. Writing here
     // would replace it without a bar ever being seen, so show the cell first
     // and let the next click choose a visible bar or an empty pitch.
+    const pat = this.host.pattern();
     const track = this.host.view().cursor.track;
-    const cell = this.host.pattern()?.rows[row]?.[track];
+    const cell = pat?.rows[row]?.[track];
     const hidden = cellNotes(cell).filter((n) => n < this.origin || n >= this.origin + this.span);
     if (hidden.length > 0) {
       this.ensurePitchVisible(hidden);
@@ -1451,33 +1764,79 @@ export class PianoRoll {
       return;
     }
 
-    this.host.placeCursor(row, track);
-    if (this.host.write(row, track, degree)) {
-      this.host.audition(degree);
-      this.ensurePitchVisible([degree]);
-      // The newly written note can be dragged on in the same gesture, which is
-      // how a misplaced click is corrected without erasing it first.
-      this.drag = {
-        kind: 'move',
-        fromRow: row,
-        track,
-        degree,
-        offset: 0,
-        toRow: row,
-        toDegree: degree,
-        anchorX: x,
-        anchorY: y,
-        moved: false,
-      };
-      this.capture(e);
+    if (!pat) return;
+    const existing = cellNotes(cell);
+    if (existing.includes(degree)) {
+      // The cell's note may start a fraction of a row below the press, so the
+      // pointer can sit above its drawn head. A second event here is a no-op;
+      // show the cell rather than preview a note that will never land.
+      this.host.placeCursor(row, track);
+      this.host.status(
+        `${noteName(this.host.song().tuning, degree)} already starts on row ${row}`,
+      );
       this.draw();
+      return;
     }
+    this.host.placeCursor(row, track);
+    // Draft the note on the press and show it at the tracker's length. A drag
+    // before the release sets its gate, the way FL Studio's draw tool draws a
+    // note's length. The write waits for the release, so a cancel or a lost
+    // pointer leaves nothing behind, and the held note above and the new gate
+    // are one undo step.
+    const song = this.host.song();
+    const speed = Math.max(1, song.speed);
+    // A gate cell carries an old micro-time that the write clears, so a fresh
+    // note starts on the row. A cell with notes keeps their timing.
+    const start =
+      existing.length > 0
+        ? startOfRow(pat, track, row, speed, song)
+        : row + swingTicks(song, song.tracks[track], row) / speed;
+    // A cell that already holds notes shares their timing, so a chord add
+    // previews the bar it will actually join. An empty cell (or a gate cell)
+    // starts fresh at the next event.
+    const next = this.nextEventRow(pat, row, track);
+    const end = Math.min(
+      pat.lines,
+      existing.length > 0
+        ? barEndAt(pat, track, row, song)
+        : next >= pat.lines
+          ? pat.lines
+          : startOfRow(pat, track, next, speed, song),
+    );
+    this.drag = {
+      kind: 'draw',
+      row,
+      track,
+      degree,
+      start,
+      end: Math.max(start + 1 / speed, end),
+      baseEnd: Math.max(start + 1 / speed, end),
+      anchorY: y,
+      moved: false,
+    };
+    this.capture(e);
+    this.canvas.style.cursor = 'crosshair';
+    this.draw();
   }
 
   private onPointerMove(e: PointerEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    if (this.drag?.kind === 'draw') {
+      const drag = this.drag;
+      if (!drag.moved && !drawArmed(drag.anchorY, y)) return;
+      const exact = this.rowAtExact(y);
+      if (exact === null) return;
+      const end = drawnEnd(drag.start, exact, this.host.song().speed, this.lines);
+      if (Math.abs(end - drag.end) > 0.001) {
+        drag.end = end;
+        drag.moved = true;
+        this.canvas.style.cursor = 'ns-resize';
+        this.draw();
+      }
+      return;
+    }
     if (this.drag?.kind === 'move') {
       if (!this.drag.moved && Math.hypot(x - this.drag.anchorX, y - this.drag.anchorY) < MOVE_DEADZONE) return;
       const row = this.rowAt(y);
@@ -1556,7 +1915,9 @@ export class PianoRoll {
     }
     {
       const nearEdge = this.edgeBarAt(x, y) !== null;
-      this.canvas.style.cursor = y < this.gridTop ? 'pointer' : nearEdge ? 'ns-resize' : 'crosshair';
+      const overBar = nearEdge ? false : this.barAt(x, y) !== null;
+      this.canvas.style.cursor =
+        y < this.gridTop ? 'pointer' : nearEdge ? 'ns-resize' : overBar ? 'grab' : 'crosshair';
     }
     if (y < this.gridTop) {
       if (this.hover) {
@@ -1583,6 +1944,13 @@ export class PianoRoll {
 
   private onPointerUp(e: PointerEvent): void {
     const drag = this.drag;
+    if (drag?.kind === 'draw') {
+      this.finishDraw(drag);
+      this.endDrag();
+      this.release(e);
+      this.draw();
+      return;
+    }
     if (drag?.kind === 'resize' && drag.moved) {
       const speed = Math.max(1, this.host.song().speed);
       const toRow = drag.toRow;
@@ -1616,6 +1984,16 @@ export class PianoRoll {
           this.host.status('Could not move the start to that row — it is occupied');
         }
       }
+      this.endDrag();
+      this.release(e);
+      this.draw();
+      return;
+    }
+    if (drag?.kind === 'move' && !drag.moved) {
+      // A click only auditions the bar and places the cursor; it does not write
+      // a second attack under the bar. Option-click is the attack gesture.
+      const note = noteName(this.host.song().tuning, drag.degree);
+      this.host.status(`${note} at row ${drag.fromRow} — drag moves · ⌥-click adds an attack`);
       this.endDrag();
       this.release(e);
       this.draw();
@@ -1708,6 +2086,7 @@ export class PianoRoll {
     this.edgeHinted = false;
     this.pointerId = null;
     this.captured = false;
+    this.canvas.style.cursor = 'crosshair';
   }
 
   private onWheel(e: WheelEvent): void {
@@ -1718,25 +2097,44 @@ export class PianoRoll {
     const t = this.host.song().tuning;
     const d = Math.max(1, t.divisions);
     if (e.metaKey || e.ctrlKey) {
+      // A trackpad sends many small deltas. Spend them a step at a time, or one
+      // pinch slams the row height to its limit.
+      if (this.zoomPx !== 0 && Math.sign(e.deltaY) !== Math.sign(this.zoomPx)) this.zoomPx = 0;
+      this.zoomPx += e.deltaY;
+      const steps = Math.trunc(this.zoomPx / 40);
+      if (steps === 0) return;
+      this.zoomPx -= steps * 40;
       // Vertical zoom, around the pointer's row.
       const rect = this.canvas.getBoundingClientRect();
       const y = Math.max(0, e.clientY - rect.top - this.gridTop);
       const at = this.scrollRow + y / this.rowH;
-      const next = clamp(this.rowH + (e.deltaY > 0 ? -2 : 2), MIN_ROW_H, MAX_ROW_H);
+      const next = clamp(this.rowH - steps * 2, MIN_ROW_H, MAX_ROW_H);
       if (next !== this.rowH) {
         this.rowH = next;
         this.scrollRow = Math.max(0, Math.round(at - y / next));
       }
     } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       // Across the tuning, a whole octave at a time, so the keyboard's roots
-      // stay where the keyboard draws them.
+      // stay where the keyboard draws them. A trackpad slide accumulates to an
+      // octave instead of flipping one for every tiny event.
       const dx = e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
-      this.origin = Math.max(0, this.origin + (dx > 0 ? d : -d));
+      if (dx === 0) return;
+      if (this.pitchPx !== 0 && Math.sign(dx) !== Math.sign(this.pitchPx)) this.pitchPx = 0;
+      this.pitchPx += dx;
+      const steps = Math.trunc(this.pitchPx / 80);
+      if (steps === 0) return;
+      this.pitchPx -= steps * 80;
+      this.origin = Math.max(0, this.origin + steps * d);
       this.alignOrigin(t);
     } else {
-      const dir = e.deltaY > 0 ? 1 : -1;
-      const amount = Math.max(1, Math.round(Math.abs(e.deltaY) / this.rowH)) * dir;
-      this.scrollRow = clamp(this.scrollRow + amount, 0, Math.max(0, this.lines - this.visibleRows));
+      if (e.deltaY === 0) return;
+      // Tiny trackpad deltas add up to a row; a wheel notch still moves several.
+      if (this.wheelPx !== 0 && Math.sign(e.deltaY) !== Math.sign(this.wheelPx)) this.wheelPx = 0;
+      this.wheelPx += e.deltaY;
+      const steps = Math.trunc(this.wheelPx / this.rowH);
+      if (steps === 0) return;
+      this.wheelPx -= steps * this.rowH;
+      this.scrollRow = clamp(this.scrollRow + steps, 0, Math.max(0, this.lines - this.visibleRows));
     }
     this.draw();
   }

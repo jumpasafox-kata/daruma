@@ -66,6 +66,9 @@ pub struct Shared {
     pub peaks: [AtomicU32; MAX_INST],
     /// Audio frames rendered so far: proves the callback is still running.
     pub rendered: AtomicU64,
+    /// Peak of the final stereo output since the last status message. This is
+    /// after the master fader, returns and limiter, so it is the real headroom.
+    pub out_peak: AtomicU32,
     /// Newest output for the scope views, interleaved stereo, oldest first.
     /// The callback only ever `try_lock`s it, so a slow reader costs frames of
     /// scope data and never a frame of audio.
@@ -96,6 +99,7 @@ impl Shared {
             playing: AtomicBool::new(false),
             peaks: std::array::from_fn(|_| AtomicU32::new(0)),
             rendered: AtomicU64::new(0),
+            out_peak: AtomicU32::new(0),
             scope: Mutex::new(Vec::with_capacity(SCOPE_KEEP * 2)),
             scope_clients: AtomicU32::new(0),
             plugins_loaded: AtomicU32::new(0),
@@ -319,6 +323,13 @@ extern "C" fn render_cb(
             &mut scratch[..frames]
         }
     };
+    // What the speakers actually get, after returns, the master fader and the
+    // limiter. The status message takes this peak and clears it.
+    let mut out_peak = 0.0f32;
+    for i in 0..n {
+        out_peak = out_peak.max(l[i].abs()).max(mixed[i].abs());
+    }
+    shared.out_peak.fetch_max(out_peak.to_bits(), Ordering::Relaxed);
     if let Some(rec) = unsafe { (*host).recorder.as_ref() } {
         rec.push(l, mixed);
     }
@@ -1160,6 +1171,17 @@ fn run_message(
                 v: jf(v, "v"),
             },
         })),
+        // A step filter or drive on an empty row, reaching the track's notes
+        // that are already sounding. The chain includes the instrument's own
+        // stages, so the step stage is one more filter at its head.
+        "tfilt" => emit(Cmd::Event(Ev {
+            at: ji(v, "at"),
+            kind: EvKind::TrackChain {
+                inst: ju(v, "inst"),
+                trk: ju(v, "trk"),
+                chain: v.get("filt").and_then(parse_filter),
+            },
+        })),
         _ => {}
     }
 }
@@ -1825,11 +1847,15 @@ fn client_loop(
             for (i, p) in peaks.iter_mut().enumerate() {
                 *p = f32::from_bits(shared.peaks[i].load(Ordering::Relaxed));
             }
+            // Take the interval's output peak and clear it, so the next message
+            // reports fresh audio rather than a held maximum.
+            let master_peak = f32::from_bits(shared.out_peak.swap(0, Ordering::Relaxed));
             let msg = serde_json::json!({
                 "t": "pos",
                 "frame": frame,
                 "playing": shared.playing.load(Ordering::Relaxed),
                 "peaks": peaks,
+                "masterPeak": master_peak,
                 "loaded": shared.plugins_loaded.load(Ordering::Relaxed),
                 // The command ring as the audio thread sees it: depth is a
                 // snapshot, drops mean the UI outran a full ring.
@@ -2913,6 +2939,38 @@ mod tests {
                 assert!((s.gain - 0.5).abs() < 1e-6, "gain {}", s.gain);
             }
             _ => panic!("expected a note-on event"),
+        }
+    }
+
+    #[test]
+    fn a_track_filter_message_becomes_a_timed_step_event() {
+        // An empty row's G/H/I/J command reaches the notes already sounding on
+        // its track, so the message must carry the track, the instrument and the
+        // whole chain, stamped with the row's frame.
+        let msg = serde_json::json!({
+            "t": "tfilt",
+            "inst": 3,
+            "trk": 2,
+            "at": 960,
+            "filt": {"stages": [{"t": 2, "fc": 300.0, "res": 0.2}]}
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                at,
+                kind: EvKind::TrackChain { inst, trk, chain },
+            })) => {
+                assert_eq!(*at, 960);
+                assert_eq!(*inst, 3);
+                assert_eq!(*trk, 2);
+                let chain = chain.as_ref().expect("a chain");
+                assert_eq!(chain.stages.len(), 1);
+                assert_eq!(chain.stages[0].kind, 2);
+                assert!((chain.stages[0].cutoff - 300.0).abs() < 1e-6);
+            }
+            _ => panic!("tfilt did not become a track chain event"),
         }
     }
 

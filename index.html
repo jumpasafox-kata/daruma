@@ -48,6 +48,7 @@
           <button id="btn-follow" class="toggle on">Follow</button>
           <button id="btn-loop-song" class="toggle on">Song loop</button>
           <button id="btn-loop-pat" class="toggle">Pat loop</button>
+          <button id="btn-focus" class="toggle" title="Tracker focus — hide the tuning and order rails so the pattern fills the window (Alt+F); press again to bring them back">Focus</button>
         </div>
 
         <div class="tgroup grow">
@@ -88,8 +89,8 @@
             <select id="sel-pattern"></select>
             <button id="btn-chord" class="tb-btn pattern-only chord-btn menu-only" title="Chord wheel — every shape drawn as its Lissajous signature; clicking a shape writes it at the cursor (⌘K)">Chord —</button>
             <button id="btn-spiral" class="tb-btn pattern-only menu-only" title="Spiral keyboard — one piano key per degree of the tuning, wound an octave to a turn; resting on a key auditions it, clicking writes it at the cursor (⌘J)">Spiral</button>
-          <button id="btn-euclid" class="tb-btn pattern-only menu-only" title="Euclidean rhythms and polyrhythms — pulses over steps, one line per track (⌘E)">Euclid</button>
-            <button id="btn-generate" class="tb-btn pattern-only menu-only" title="PolyMetatron — seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats">PolyMetatron</button>
+            <button id="btn-euclid" class="tb-btn pattern-only menu-only" title="Euclid tab of the rhythm window — pulses over steps, one line per track (⌘E)">Euclid</button>
+            <button id="btn-generate" class="tb-btn pattern-only menu-only" title="PolyMetatron tab of the rhythm window — seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats (⌘G)">PolyMetatron</button>
             <button id="btn-clear-pattern" class="tb-btn pattern-only menu-only" title="Clear a lane of this track (asks first; ⌘Z undoes it)">Clear…</button>
             <label for="sel-auto" class="pattern-only">Auto</label>
             <select id="sel-auto" class="pattern-only" title="Automation lane: a curve over the rows for the selected instrument, or for the track under the cursor (its fader and sends). Click to add a point, drag it, Alt-click to remove"></select>
@@ -183,6 +184,9 @@
               <button id="btn-pat-add">New pat</button>
               <button id="btn-pat-dupe" title="Duplicate this pattern with its notes, effects and automation">Dup</button>
             </div>
+            <div class="order-sub">Progressions</div>
+            <div id="order-progressions" class="order-progressions"></div>
+            <button id="btn-chord-library" class="preset wide" title="Save voicings and progressions; drag a saved progression from here into the order">Chord library…</button>
             <label class="pat-rows" for="in-pat-lines" title="Pattern length in rows. Growing keeps existing notes and automation; shortening trims both to the new end.">
               <span>Rows</span>
               <input id="in-pat-lines" type="number" min="1" max="1024" step="1" />
@@ -192,6 +196,11 @@
           <section class="panel">
             <h2>Song</h2>
             <div id="song-info" class="song-info"></div>
+          </section>
+
+          <section class="panel">
+            <h2>Load <span class="panel-hint">estimate</span></h2>
+            <div id="cpu-panel" class="cpu-panel"></div>
           </section>
 
           <section class="panel">
@@ -313,71 +322,74 @@
       </div>
     </div>
 
-    <div id="euclid-modal" class="modal hidden">
-      <div class="modal-box euclid-box">
-        <button id="btn-euclid-close" class="modal-close">×</button>
-        <h2>Euclidean lines <span class="dim">pulses over steps, one line per track</span></h2>
-        <p>
-          Bjorklund's algorithm spreads <b>pulses</b> onsets as evenly as it can over <b>steps</b> rows, and
-          the figure repeats from the top of the pattern. Different steps on different tracks make a
-          polyrhythm; the same steps with different pulses make it polymetric. Filling replaces the notes
-          on each line's track, so a generator can be re-run without leaving the old one behind.
-        </p>
-        <div id="euclid-rows"></div>
-        <div class="preset-row">
-          <button id="btn-euclid-add" class="preset">Add line</button>
-          <button id="btn-euclid-clear" class="preset">Clear lines</button>
-        </div>
-        <div class="plugin-foot">
-          <span id="euclid-count" class="dim"></span>
-          <span class="grow"></span>
-          <button id="btn-euclid-cancel" class="preset">Cancel</button>
-          <button id="btn-euclid-fill" class="preset active">Fill pattern</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="gen-modal" class="modal hidden">
+    <div id="gen-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rhythm-name">
       <div class="modal-box gen-box">
         <button id="btn-gen-close" class="modal-close">×</button>
-        <h2>PolyMetatron <span class="dim">seeded minimal techno, six voices</span></h2>
-        <p>
-          PolyMetatron is a deterministic rhythm engine adapted from a realtime six-voice minimal-techno sequencer:
-          Euclidean polymeter, independent clock divisions, a generative intro, Fibonacci-scheduled
-          evolution, controlled mutations and breakbeat bars. The same seed always writes the same
-          section. Write it as a new pattern; nothing already in the song is overwritten.
-        </p>
-        <div class="gen-controls">
-          <label class="gen-field gen-seed-field">
-            <span>Seed</span>
-            <span class="gen-seed-row">
-              <input id="gen-seed" type="number" min="1" max="2147483646" step="1" />
-              <button id="btn-gen-dice" class="preset" title="Pick a new seed">⟳</button>
-            </span>
-          </label>
-          <label class="gen-field">
-            <span>Bars</span>
-            <input id="gen-bars" type="number" min="1" max="16" step="1" />
-          </label>
-          <label class="gen-field">
-            <span>Density <b id="gen-density-out"></b></span>
-            <input id="gen-density" type="range" min="20" max="78" step="1" />
-          </label>
-          <label class="gen-field">
-            <span>Evolution <b id="gen-evolution-out"></b></span>
-            <input id="gen-evolution" type="range" min="0" max="100" step="1" />
-          </label>
-          <label class="gen-check"><input id="gen-intro" type="checkbox" checked /> Generative intro</label>
-          <label class="gen-check"><input id="gen-break" type="checkbox" checked /> Breakbeats</label>
-          <label class="gen-check"><input id="gen-order" type="checkbox" checked /> Add to order</label>
+        <h2><span id="rhythm-name">PolyMetatron</span> <span id="rhythm-sub" class="dim">seeded minimal techno, six voices</span></h2>
+        <div id="rhythm-tabs" class="rhythm-tabs" role="tablist" aria-label="Rhythm generator">
+          <button id="tab-euclid" class="rhythm-tab" type="button" role="tab" aria-selected="false" aria-controls="euclid-panel" tabindex="-1">Euclid</button>
+          <button id="tab-gen" class="rhythm-tab on" type="button" role="tab" aria-selected="true" aria-controls="gen-panel">PolyMetatron</button>
         </div>
-        <div id="gen-preview" class="gen-preview" aria-live="polite"></div>
-        <div class="plugin-foot">
-          <span id="gen-count" class="dim"></span>
-          <span class="grow"></span>
-          <button id="btn-gen-cancel" class="preset">Cancel</button>
-          <button id="btn-gen-write" class="preset active">Write pattern</button>
-        </div>
+
+        <section id="euclid-panel" class="rhythm-panel hidden" role="tabpanel" aria-labelledby="tab-euclid">
+          <p>
+            Bjorklund's algorithm spreads <b>pulses</b> onsets as evenly as it can over <b>steps</b> rows, and
+            the figure repeats from the top of the pattern. Different steps on different tracks make a
+            polyrhythm; the same steps with different pulses make it polymetric. Filling replaces the notes
+            on each line's track, so a generator can be re-run without leaving the old one behind.
+          </p>
+          <div id="euclid-rows"></div>
+          <div class="preset-row">
+            <button id="btn-euclid-add" class="preset">Add line</button>
+            <button id="btn-euclid-clear" class="preset">Clear lines</button>
+          </div>
+          <div class="plugin-foot">
+            <span id="euclid-count" class="dim"></span>
+            <span class="grow"></span>
+            <button id="btn-euclid-cancel" class="preset">Cancel</button>
+            <button id="btn-euclid-fill" class="preset active">Fill pattern</button>
+          </div>
+        </section>
+
+        <section id="gen-panel" class="rhythm-panel" role="tabpanel" aria-labelledby="tab-gen">
+          <p>
+            PolyMetatron is a deterministic rhythm engine adapted from a realtime six-voice minimal-techno sequencer:
+            Euclidean polymeter, independent clock divisions, a generative intro, Fibonacci-scheduled
+            evolution, controlled mutations and breakbeat bars. The same seed always writes the same
+            section. Write it as a new pattern; nothing already in the song is overwritten.
+          </p>
+          <div class="gen-controls">
+            <label class="gen-field gen-seed-field">
+              <span>Seed</span>
+              <span class="gen-seed-row">
+                <input id="gen-seed" type="number" min="1" max="2147483646" step="1" />
+                <button id="btn-gen-dice" class="preset" title="Pick a new seed">⟳</button>
+              </span>
+            </label>
+            <label class="gen-field">
+              <span>Bars</span>
+              <input id="gen-bars" type="number" min="1" max="16" step="1" />
+            </label>
+            <label class="gen-field">
+              <span>Density <b id="gen-density-out"></b></span>
+              <input id="gen-density" type="range" min="20" max="78" step="1" />
+            </label>
+            <label class="gen-field">
+              <span>Evolution <b id="gen-evolution-out"></b></span>
+              <input id="gen-evolution" type="range" min="0" max="100" step="1" />
+            </label>
+            <label class="gen-check"><input id="gen-intro" type="checkbox" checked /> Generative intro</label>
+            <label class="gen-check"><input id="gen-break" type="checkbox" checked /> Breakbeats</label>
+            <label class="gen-check"><input id="gen-order" type="checkbox" checked /> Add to order</label>
+          </div>
+          <div id="gen-preview" class="gen-preview" aria-live="polite"></div>
+          <div class="plugin-foot">
+            <span id="gen-count" class="dim"></span>
+            <span class="grow"></span>
+            <button id="btn-gen-cancel" class="preset">Cancel</button>
+            <button id="btn-gen-write" class="preset active">Write pattern</button>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -464,15 +476,19 @@
               track. The keyboard across the top is the loaded tuning, one column per degree, with
               the short dark keys nearest a piano's five black cents, the same rule the spiral uses.
               Those columns continue down the grid, so a pitch can be found without reading a name.
-              Click an empty cell to write a note at that row and degree; click a bar to hear it and
-              drag it to another row or pitch; right-drag the rubber across notes and gates, or
-              <kbd>Shift</kbd>-click one, to erase.               <kbd>⌘</kbd>-click bars to add them to a selection:
+              Click an empty cell to write a note at that row and degree, and keep dragging down
+              before you let go to set the note's gate. Click a bar to hear it, drag it to another
+              row or pitch, and drag either time edge to resize it; <kbd>⌥</kbd>-click below a bar's
+              head to add an attack on its pitch. Right-drag the rubber across notes and gates, or
+              <kbd>Shift</kbd>-click one, to erase. <kbd>⌘</kbd>-click bars to add them to a selection:
               <kbd>Del</kbd> / <kbd>⌫</kbd> erases the selected notes and <kbd>⌥</kbd>+<kbd>↑↓</kbd> transposes them,
               each in one undo step. The track chips above the keyboard choose the
               track the roll edits, and the other tracks stay drawn faintly behind it as context.
               The wheel scrolls rows, <kbd>Shift</kbd>+wheel slides the pitch window an octave and
               <kbd>⌘</kbd>-wheel zooms the rows. A tracker note has no length of its own, so a bar's
-              length is the gap to the next event on its track; moving that event changes it. Each
+              length is the gap to the next event or gate on its track; adding a note on another
+              pitch writes a gate at the current end of the bars already sounding there when the
+              track has a free polyphonic voice, and moving the next event changes them. Each
               move is one undo step, and the grid, the chord wheel and the spiral read the change
               as soon as it lands.
             </p>
@@ -490,6 +506,14 @@
               sparse scale's missing major third is visible before any chord is written — and a Scala
               <code>.scl</code> scale, which has no notation of its own, gets its degrees read out in
               names it can be compared against. Clicking a row sounds that degree.
+            </p>
+            <p>
+              <b>Edit tuning…</b> opens the tuning editor: name an equal division or a scale,
+              enter each step in cents or as a ratio, set the period and root, and attach a Scala
+              keyboard map. <b>Save to bank</b> keeps the result in <b>My tunings</b> for other songs;
+              <b>Export .scl</b> and <b>Export .kbm</b> write the same tuning for other software and
+              hardware. Scala files omit the implicit root and put the period last, so the editor
+              writes that form for you.
             </p>
             <h3>Editing</h3>
             <p><kbd>↑ ↓ ← →</kbd> move · <kbd>Tab</kbd> next track</p>
@@ -529,10 +553,13 @@
             <p><code>3xx</code> portamento (xx ticks)</p>
             <p><code>4xy</code> vibrato speed x, depth y</p>
             <p><code>5xy</code> volume slide up x / down y</p>
-            <p><code>6xx</code> panning (00–FF)</p>
-            <p><code>Axx</code> set volume · <code>Exx</code> detune ±cents</p>
+            <p><code>6xx</code> panning (00–FF) · <code>7xx</code> sample end · <code>8xx</code> loop start · <code>9xx</code> sample start · <code>Dxx</code> loop end</p>
+            <p><code>Axx</code> volume, 00–40 = 0–100% and 41–80 = 100–200% · <code>Exx</code> detune ±cents</p>
             <p><code>Bxx</code> jump order · <code>Cxx</code> break row</p>
             <p><code>Fxx</code> set speed / tempo</p>
+            <p><code>Gxx</code> low-pass · <code>Hxx</code> high-pass · <code>Ixx</code> band-pass at a cutoff (20 Hz–20 kHz)</p>
+            <p><code>Jxx</code> drive · <code>Lxx</code> fade out over xx ticks (0 = one row)</p>
+            <p>The value effects — the slides, vibrato, the volume slide, pan, volume, detune, G–J and L — hold until the next note on the track; the next note ends them. New songs hold them; the Song panel’s <b>Hold step effects</b> switch turns the rule on for an older song, and Undo turns it back.</p>
             <h3>Columns</h3>
             <p>Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
             <h3>Instruments</h3>
@@ -569,8 +596,14 @@
               either way. For a Plaits engine,
               <em>Harm</em>, <em>Timbre</em> and <em>Morph</em> are the module's three macros, in its own
               words; <em>Aux</em> blends its second output and <em>Decay</em> and <em>Colour</em> shape
-              its low-pass gate. A song written before the Model existed keeps the voice its waveform name implied:
-              the Voice card says so, and the first control you touch stores the voice with the song.
+              its low-pass gate. The Voice card draws the engine. On the wavetable, its real frames are a
+              perspective stack at the current <em>Harm</em> and <em>Timbre</em>: drag across it to scan
+              <em>Morph</em>, and up or down to set <em>Timbre</em>. <em>Harm</em> sweeps the four banks
+              forward and back, <em>Timbre</em> picks the row and <em>Morph</em> the column. The other
+              engines show their own figures — partials, bodies, formants or terrain — and each
+              figure follows the macros that shape it. A song written before the Model existed
+              keeps the voice its waveform name implied: the Voice card says so, and the first control
+              you touch stores the voice with the song.
             </p>
             <p>
               When an instrument plays a plugin, the Sound device shows the plugin and its level and
@@ -594,7 +627,8 @@
             </p>
             <h3>Euclidean lines</h3>
             <p>
-              <kbd>⌘E</kbd> or <em>Pattern → Euclidean Generator…</em> opens the generator: each line is a
+              <kbd>⌘E</kbd> or <em>Pattern → Euclidean Generator…</em> opens the Euclid tab of the
+              rhythm window; <kbd>⌘G</kbd> opens the PolyMetatron tab of the same window. Each line is a
               number of <b>pulses</b> spread over <b>steps</b> rows by Bjorklund's algorithm, with a
               rotation that shifts the figure, a note that is typed into every onset, and the
               <b>velocity</b> those onsets are written at (1–64, so one line can sit back while
@@ -718,6 +752,26 @@
         <div class="drift-actions">
           <button id="btn-drift-revoice" class="tb-btn">Re-voice</button>
           <button id="btn-drift-keep" class="tb-btn">Keep as written</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The tuning editor: author a scale or equal division, attach a Scala
+         keyboard map, save it to the local bank, and export the pair. -->
+    <div id="tuning-editor-modal" class="modal hidden" role="dialog" aria-modal="true"
+         aria-labelledby="tuning-editor-title">
+      <div class="modal-box tuning-editor-box">
+        <button id="btn-te-close-top" class="modal-close" title="Close" aria-label="Close">×</button>
+        <h2 id="tuning-editor-title">Tuning editor <span id="tuning-editor-current" class="dim"></span></h2>
+        <p class="te-lead">Degree 0 is the root. The period closes the repeating scale; Scala writes it as the last pitch, after the implicit root.</p>
+        <div id="tuning-editor-body" class="tuning-editor-body"></div>
+        <div class="tuning-editor-actions">
+          <button id="btn-te-apply" class="preset active">Apply to song</button>
+          <button id="btn-te-save" class="preset">Save to bank</button>
+          <button id="btn-te-scl" class="preset">Export .scl</button>
+          <button id="btn-te-kbm" class="preset">Export .kbm</button>
+          <span class="grow"></span>
+          <button id="btn-te-close" class="preset">Close</button>
         </div>
       </div>
     </div>

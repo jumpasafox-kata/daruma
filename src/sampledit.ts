@@ -11,10 +11,13 @@ import {
   gainSample,
   mixToMono,
   normalizeSample,
+  planSlices,
   reverseSample,
   sampleFrames,
   samplePeak,
   sliceSample,
+  type SliceMode,
+  type SliceSpan,
 } from './samples';
 import type { SampleData, Zone } from './song';
 
@@ -31,6 +34,8 @@ export interface SampleEditorOptions {
   onWindow?: (start: number, end: number) => void;
   /** Play a preview through the instrument that owns the zone. */
   onPreview?: () => void;
+  /** Make a playable instrument from these spans, one zone per slice. */
+  onSlice?: (spans: SliceSpan[], mode: SliceMode) => void;
 }
 
 interface Selection {
@@ -56,6 +61,12 @@ export class SampleEditor {
    *  them as fractions of the buffer and a lane or the scan can move them. */
   private winStart: number;
   private winEnd: number;
+  private sliceMode: SliceMode = 'equal';
+  private sliceCount = 8;
+  private sliceSens = 0.5;
+  private sliceInfo: HTMLElement | null = null;
+  private sliceSpans: SliceSpan[] = [];
+  private sliceCacheKey = '';
 
   constructor(opts: SampleEditorOptions) {
     this.opts = opts;
@@ -161,6 +172,88 @@ export class SampleEditor {
     loopInfo.className = 'dim sample-loop-info';
     loop.append(loopLabel, fromSel, loopInfo);
 
+    // Slicing turns one sample into an instrument whose keys play consecutive
+    // spans. Equal is a grid; transients follow the hits in the audio.
+    const slice = document.createElement('div');
+    slice.className = 'sample-slice';
+    const sliceTitle = document.createElement('span');
+    sliceTitle.className = 'sample-section-title';
+    sliceTitle.textContent = 'Slice';
+    const modeLabel = document.createElement('label');
+    modeLabel.className = 'sample-slice-field';
+    modeLabel.append(document.createTextNode('Mode'));
+    const modeSel = document.createElement('select');
+    for (const [value, text] of [
+      ['equal', 'Equal'],
+      ['transient', 'Transients'],
+    ] as const) {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      modeSel.appendChild(o);
+    }
+    modeSel.value = this.sliceMode;
+    modeLabel.appendChild(modeSel);
+
+    const countLabel = document.createElement('label');
+    countLabel.className = 'sample-slice-field';
+    countLabel.append(document.createTextNode('Count'));
+    const countInput = document.createElement('input');
+    countInput.type = 'number';
+    countInput.min = '2';
+    countInput.max = '64';
+    countInput.step = '1';
+    countInput.value = String(this.sliceCount);
+    countLabel.appendChild(countInput);
+
+    const sensLabel = document.createElement('label');
+    sensLabel.className = 'sample-slice-field';
+    sensLabel.append(document.createTextNode('Sensitivity'));
+    const sensInput = document.createElement('input');
+    sensInput.type = 'range';
+    sensInput.min = '0';
+    sensInput.max = '100';
+    sensInput.step = '1';
+    sensInput.value = String(Math.round(this.sliceSens * 100));
+    sensLabel.appendChild(sensInput);
+
+    const sliceButton = this.tool('Slice to instrument', () => {
+      const spans = this.currentSlices();
+      if (spans.length < 2) {
+        this.setSliceInfo('No attack found — lower the sensitivity or use Equal slices');
+        return;
+      }
+      this.opts.onSlice?.(spans, this.sliceMode);
+      this.close();
+    });
+    sliceButton.title = 'Create a new sample instrument with one zone per slice, mapped to consecutive degrees';
+    const sliceReadout = document.createElement('span');
+    sliceReadout.className = 'dim sample-slice-info';
+    this.sliceInfo = sliceReadout;
+
+    const syncSliceFields = (): void => {
+      countLabel.hidden = this.sliceMode !== 'equal';
+      sensLabel.hidden = this.sliceMode !== 'transient';
+      this.sliceCacheKey = '';
+      this.render();
+    };
+    modeSel.onchange = () => {
+      this.sliceMode = modeSel.value === 'transient' ? 'transient' : 'equal';
+      syncSliceFields();
+    };
+    countInput.onchange = () => {
+      this.sliceCount = Math.max(2, Math.min(64, Math.round(Number(countInput.value) || 8)));
+      countInput.value = String(this.sliceCount);
+      syncSliceFields();
+    };
+    sensInput.oninput = () => {
+      this.sliceSens = Math.max(0, Math.min(1, Number(sensInput.value) / 100));
+      this.sliceCacheKey = '';
+      this.render();
+    };
+    syncSliceFields();
+    slice.append(sliceTitle, modeLabel, countLabel, sensLabel, sliceButton, sliceReadout);
+
     // The window: which part of the file a note plays at all. Two edges, and
     // both are modulation destinations, so they are set here rather than by
     // trimming the audio.
@@ -192,7 +285,7 @@ export class SampleEditor {
     );
     this.winText = winInfo;
 
-    box.append(close, title, canvas, info, tools, win, loop);
+    box.append(close, title, canvas, info, tools, slice, win, loop);
     modal.appendChild(box);
     modal.onpointerdown = (e) => {
       if (e.target === modal) this.close();
@@ -217,6 +310,9 @@ export class SampleEditor {
     this.info = null;
     this.infoText = null;
     this.winText = null;
+    this.sliceInfo = null;
+    this.sliceSpans = [];
+    this.sliceCacheKey = '';
   }
 
   /** Replace the sample with the result of one edit, and keep the old one. */
@@ -228,6 +324,7 @@ export class SampleEditor {
     if (this.undo.length > MAX_UNDO) this.undo.shift();
     const next = fn(this.sample);
     this.sample = next;
+    this.sliceCacheKey = '';
     // Keep the selection across the edit (clamped to the new length), so an
     // edit can be followed by another one on the same range — normalize then
     // trim, for instance.
@@ -245,6 +342,7 @@ export class SampleEditor {
     const prev = this.undo.pop();
     if (!prev) return;
     this.sample = prev;
+    this.sliceCacheKey = '';
     const frames = sampleFrames(prev);
     this.sel = { a: Math.min(this.sel.a, frames), b: Math.min(this.sel.b, frames) };
     this.clampLoop();
@@ -274,6 +372,26 @@ export class SampleEditor {
   private get hi(): number {
     const frames = sampleFrames(this.sample);
     return Math.min(frames, Math.max(Math.round(this.sel.a), Math.round(this.sel.b)));
+  }
+
+  /** The current selection's slices, cached until the range or settings move. */
+  private currentSlices(): SliceSpan[] {
+    const key = `${this.sliceMode}:${this.sliceCount}:${this.sliceSens.toFixed(3)}:${this.lo}:${this.hi}`;
+    if (key === this.sliceCacheKey) return this.sliceSpans;
+    this.sliceCacheKey = key;
+    this.sliceSpans = planSlices(
+      this.sample,
+      this.lo,
+      this.hi,
+      this.sliceMode,
+      this.sliceCount,
+      this.sliceSens,
+    );
+    return this.sliceSpans;
+  }
+
+  private setSliceInfo(text: string): void {
+    if (this.sliceInfo) this.sliceInfo.textContent = text;
   }
 
   private frameAt(e: PointerEvent): number {
@@ -354,6 +472,38 @@ export class SampleEditor {
       g.moveTo(x, 0);
       g.lineTo(x, h);
       g.stroke();
+    }
+
+    // Slice boundaries, and a light wash on every other span so the division
+    // is readable even when the waveform is dense. While a selection drag is in
+    // progress the old spans stay visible; detection runs on release.
+    if (this.dragFrom === null) {
+      const spans = this.currentSlices();
+      g.fillStyle = 'rgba(237,113,68,0.07)';
+      spans.forEach((span, i) => {
+        if (i % 2 === 0) return;
+        const a = (span.start / Math.max(1, frames)) * w;
+        const b = (span.end / Math.max(1, frames)) * w;
+        g.fillRect(a, 0, b - a, h);
+      });
+      g.save();
+      g.setLineDash([3, 3]);
+      g.strokeStyle = 'rgba(237,113,68,0.8)';
+      for (const span of spans.slice(1)) {
+        const x = (span.start / Math.max(1, frames)) * w;
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, h);
+        g.stroke();
+      }
+      g.restore();
+      this.setSliceInfo(
+        `${spans.length} ${this.sliceMode === 'transient' ? 'transient' : 'equal'} slice${
+          spans.length === 1 ? '' : 's'
+        }`,
+      );
+    } else {
+      this.setSliceInfo('release to find slices');
     }
 
     // Loop points.

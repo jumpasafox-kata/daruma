@@ -1,11 +1,11 @@
 // Songs to open the instrument with.
 //
-// The tuning demos are short loops built from the intervals that make each
-// tuning worth having: 31-EDO's near-just thirds, and 53-EDO's even better
-// approximations of the same ratios plus a comma-sized run at the end. The
-// tutorial songs are complete little arrangements, each one foregrounding a
-// different part of the app: pattern/order basics, chord and micro-time color,
-// then automation, sends, VCAs and tempo.
+// The tuning demos are 64-row loops built from the intervals that make each
+// tuning worth having: 31-EDO's near-just thirds, and 53-EDO's finer grid with
+// near-just 5/4 and 3/2 plus comma-sized runs. The tutorial songs
+// are complete little arrangements, each one foregrounding a different part of
+// the app: pattern/order basics, chord and micro-time color, then automation,
+// sends, VCAs and tempo.
 
 import type { AutoTarget } from './automation';
 import { makeDevice } from './fx';
@@ -34,9 +34,10 @@ function place(
   p.rows[row]![track] = cell(note, inst, vol, extra);
 }
 
-/** An empty 32-row song with eight tracks and one pattern to fill in. */
-function blank(): Song {
-  return blankSong(32);
+/** An empty song with eight tracks and one pattern: 32 rows for a tutorial
+ *  exercise, 64 for the tuning demos. */
+function blank(lines = 32): Song {
+  return blankSong(lines);
 }
 
 /** One cell holding a chord, the way the chord strip and voice count read it. */
@@ -86,11 +87,11 @@ function drumsAndBass(p: Pattern, roots: readonly number[]): void {
 
 /**
  * 31-EDO: 38.7 cent steps, so 5/4 lands on degree 10 (387.1¢) and 3/2 on 18
- * (696.8¢). A minor loop in C with a pentatonic lead over it, and a pad voiced
- * on those near-just thirds.
+ * (696.8¢). An eight-bar minor loop in C with a pentatonic lead over it, and a
+ * pad voiced on those near-just thirds.
  */
 export function demo31(): Song {
-  const s = blank();
+  const s = blank(64);
   s.title = 'Thirty-One Steps';
   s.bpm = 96;
   s.speed = 6;
@@ -128,27 +129,61 @@ export function demo31(): Song {
     place(p, r + 7, 1, lead + 13, 1, 24);
   }
 
-  // Percussion, tuned by pitch alone so it works in any division.
-  for (let r = 0; r < 32; r += 8) place(p, r, 5, 36, 5, 42);
-  for (let r = 4; r < 32; r += 8) place(p, r, 6, 48, 6, 30);
-  for (let r = 0; r < 32; r += 2) place(p, r, 7, 60, 7, 18);
+  // Second half: the same loop developed. The lead answers a period up, the
+  // bass climbs to the near-just third, and the pad opens an octave higher.
+  for (let bar = 4; bar < 8; bar++) {
+    const r = bar * 8;
+    const root = roots[bar % 4]!;
+
+    place(p, r + 0, 0, root, 0, 34);
+    place(p, r + 2, 0, root + 18, 0, 26);
+    place(p, r + 4, 0, root + 31, 0, 30);
+    place(p, r + 6, 0, root + 31 + thirds[bar % 4]!, 0, 24);
+
+    place(p, r + 0, 2, root + 62, 2, 13);
+    place(p, r + 0, 3, root + 62 + thirds[bar % 4]!, 2, 11);
+    place(p, r + 0, 4, root + 62 + 18, 2, 10);
+
+    // Bar 7 is the run below, so only bars 4-6 get the answered phrase.
+    if (bar < 7) {
+      const lead = root + 93;
+      place(p, r + 1, 1, lead + 18, 1, 28);
+      place(p, r + 3, 1, lead + 25, 1, 24);
+      place(p, r + 5, 1, lead + 30, 1, 27);
+      place(p, r + 6, 1, lead + 25, 1, 23);
+    }
+  }
+
+  // The last bar is an eight-step descent through the raw 31-EDO grid, so the
+  // small steps the tuning exists for are heard as a scale, not a chord.
+  for (let i = 0; i < 8; i++) {
+    place(p, 56 + i, 1, roots[0]! + 93 + 25 - i, 1, 18 + i);
+  }
+
+  // Percussion, tuned by pitch alone so it works in any division. The last bar
+  // adds a snare fill under the descending lead.
+  for (let r = 0; r < 64; r += 8) place(p, r, 5, 36, 5, 42);
+  for (let r = 4; r < 64; r += 8) place(p, r, 6, 48, 6, 30);
+  for (let r = 0; r < 64; r += 2) place(p, r, 7, 60, 7, 18);
+  for (let i = 0; i < 4; i++) place(p, 60 + i, 6, 48 + i, 6, 26 + i);
   return s;
 }
 
 /**
- * 53-EDO: 22.6 cent steps, which approximate 5/4 on degree 17, 3/2 on 31 and
- * 7/4 on 43 better than 31 does. Slower and more harmonic than the 31 demo,
- * ending on a run of single steps to make the fine grid audible.
+ * 53-EDO: 22.6 cent steps, with 5/4 on degree 17 and 3/2 on 31. Slower and
+ * more harmonic than the 31 demo, with a comma-sized run ending each half to
+ * make the fine grid audible.
  */
 export function demo53(): Song {
-  const s = blank();
+  const s = blank(64);
   s.title = 'Fifty-Three Steps';
   s.bpm = 84;
   s.speed = 8;
   s.tuning = edoTuning(53);
   const p = s.patterns[0]!;
 
-  // C2 for the whole loop, with the fifth under the third bar.
+  // C2 for the whole loop, with the fifth lifting the second half of each
+  // four-bar phrase.
   place(p, 0, 0, 106, 0, 36);
   place(p, 4, 0, 106, 0, 26);
   place(p, 8, 0, 106, 0, 34);
@@ -165,7 +200,7 @@ export function demo53(): Song {
     place(p, r, 4, 159 + 31, 2, 12); // 3/2
   }
 
-  // Lead walks the just intervals from C4: 9/8, 5/4, 3/2, 7/4.
+  // Lead walks near-just intervals from C4: 9/8, 5/4, 3/2, 7/4.
   const c4 = 212;
   place(p, 0, 1, c4, 1, 30);
   place(p, 3, 1, c4 + 9, 1, 26);
@@ -177,16 +212,58 @@ export function demo53(): Song {
   place(p, 21, 1, c4 + 14, 3, 24);
   place(p, 24, 1, c4 + 9, 3, 22);
 
-  // The comma run: six single steps, 22.6 cents each, ending the loop.
+  // The comma run: six single steps, 22.6 cents each, ending the first half.
   for (let i = 0; i < 6; i++) {
     place(p, 26 + i, 1, c4 + i, 4, 20);
   }
 
+  // Second half: the same pedal, the pad turned into a just major triad (5/4
+  // on step 17, 3/2 on 31), and the lead answered an octave up.
+  for (const [row, note, vol] of [
+    [32, 106, 36],
+    [36, 106, 26],
+    [40, 106, 34],
+    [44, 137, 26],
+    [48, 106, 36],
+    [52, 106, 26],
+    [56, 106, 34],
+    [60, 137, 26],
+  ] as const) {
+    place(p, row, 0, note, 0, vol);
+  }
+  for (const r of [32, 48]) {
+    place(p, r, 2, 159, 2, 15); // C3
+    place(p, r, 3, 159 + 17, 2, 13); // 5/4
+    place(p, r, 4, 159 + 31, 2, 12); // 3/2
+  }
+
+  const c5 = c4 + 53;
+  const answer: Array<[number, number, number, number]> = [
+    [32, c5, 1, 30],
+    [35, c5 + 9, 1, 26],
+    [38, c5 + 17, 1, 28],
+    [41, c5 + 31, 1, 30],
+    [44, c5 + 43, 1, 26],
+    [47, c5 + 31, 3, 28],
+    [50, c5 + 39, 3, 24], // 5/3
+    [53, c5 + 17, 3, 24],
+  ];
+  for (const [row, note, inst, vol] of answer) place(p, row, 1, note, inst, vol);
+
+  // The second half closes with another comma run, this one descending to C5.
+  for (let i = 0; i < 6; i++) place(p, 58 + i, 1, c5 + 5 - i, 4, 18 + i);
+
   place(p, 8, 6, 48, 6, 26);
   place(p, 24, 6, 48, 6, 26);
+  place(p, 40, 6, 48, 6, 26);
+  place(p, 56, 6, 48, 6, 26);
   place(p, 0, 5, 36, 5, 40);
   place(p, 16, 5, 36, 5, 40);
-  for (let r = 0; r < 32; r += 4) place(p, r, 7, 60, 7, 16);
+  place(p, 32, 5, 36, 5, 40);
+  place(p, 48, 5, 36, 5, 40);
+  for (let r = 0; r < 64; r += 4) place(p, r, 7, 60, 7, 16);
+  // A quiet eighth-note shaker fills the second half between the hats.
+  for (let r = 2; r < 32; r += 4) place(p, 32 + r, 7, 60, 7, 10);
   return s;
 }
 

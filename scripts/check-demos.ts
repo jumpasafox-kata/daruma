@@ -1,7 +1,7 @@
-// The tutorial songs are ordinary project data, so a typo in a degree, a chord
-// voice, an `at` offset or an automation row is a silent musical mistake. These
-// checks pin the shape of each lesson and run every order slot through the real
-// sequencer: a song that cannot schedule a note is not a tutorial.
+// The demo and tutorial songs are ordinary project data, so a typo in a degree,
+// a chord voice, an `at` offset or an automation row is a silent musical
+// mistake. These checks pin the shape of each song and run every order slot
+// through the real sequencer: a song that cannot schedule a note is not a demo.
 import { AUTO_TARGETS, isTrackTarget } from '../src/automation';
 import { demoFor, TUTORIALS, type TutorialFocus, type TutorialKind } from '../src/demos';
 import { cellNotes, NOTE_CUT, NOTE_OFF, trackVoices, type Song } from '../src/song';
@@ -202,17 +202,18 @@ function features(song: Song) {
   };
 }
 
-function scheduleCheck(song: Song, kind: TutorialKind): void {
+function scheduleCheck(song: Song, kind: string): void {
+  const lines = song.patterns[0]?.lines ?? 0;
   let notes = 0;
   let filters = 0;
   // Every order slot and the whole pattern: pattern B is where the run and the
   // send automation live, and a song that only schedules its opening row is not
-  // a working tutorial.
+  // a working demo.
   for (let slot = 0; slot < song.order.length; slot++) {
     const seq = new Sequencer(song, slot, 0, 48000, { loopSong: false, loopPattern: false });
     let rows = 0;
     let slotNotes = 0;
-    for (let i = 0; i < 4000 && rows < 32; i++) {
+    for (let i = 0; i < 8000 && rows < lines; i++) {
       const step = seq.next();
       if (!step) break;
       if (step.rowStart) rows++;
@@ -225,10 +226,29 @@ function scheduleCheck(song: Song, kind: TutorialKind): void {
       }
     }
     check(`${kind} order ${slot} schedules notes`, slotNotes > 0);
-    check(`${kind} order ${slot} schedules rows`, rows === 32);
+    check(`${kind} order ${slot} schedules rows`, rows === lines);
   }
   check(`${kind} schedules notes`, notes > 0);
   if (kind === 'tutorial-motion') check(`${kind} schedules filter lane`, filters > 0);
+}
+
+function validateTuningDemo(kind: '12' | '31' | '53'): void {
+  const song = demoFor(kind);
+  check(`${kind}-EDO demo title`, song.title.length > 0);
+  check(`${kind}-EDO demo has a pattern`, song.patterns.length > 0);
+  for (const [index, pattern] of song.patterns.entries()) {
+    check(`${kind}-EDO demo pattern ${index} length`, pattern.lines === 64);
+    check(`${kind}-EDO demo pattern ${index} rows`, pattern.rows.length === 64);
+    const notes = pattern.rows.reduce(
+      (n, row) => n + row.filter((cell) => cell?.note !== null).length,
+      0,
+    );
+    check(`${kind}-EDO demo pattern ${index} has notes`, notes > 0);
+  }
+  for (const index of song.order) {
+    check(`${kind}-EDO demo order index`, index >= 0 && index < song.patterns.length);
+  }
+  scheduleCheck(song, `${kind}-EDO demo`);
 }
 
 for (const tutorial of TUTORIALS) {
@@ -273,6 +293,8 @@ for (const tutorial of TUTORIALS) {
   }
   scheduleCheck(song, tutorial.kind);
 }
+
+for (const kind of ['12', '31', '53'] as const) validateTuningDemo(kind);
 
 check('tutorial catalogue unique', new Set(TUTORIALS.map((tutorial) => tutorial.kind)).size === TUTORIALS.length);
 

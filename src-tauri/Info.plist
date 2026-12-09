@@ -10,6 +10,9 @@
      the same UTIs, and whichever side Tauri lets through has to be complete. -->
 <plist version="1.0">
 <dict>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.music</string>
+
   <key>NSMicrophoneUsageDescription</key>
   <string>Daruma records audio input for the scope and for capturing a take.</string>
 

@@ -5,13 +5,14 @@
 import { AUDITION_TRACK, AUDITION_VOICES, type TrackerEngine } from './backend';
 import { returnMessage, Sequencer, type MeterState, type Msg } from './sequencer';
 import { filterChain, type FilterChain } from './fx';
-import { nearestZone, zoneGain, zoneRatio, zoneWindow } from './samples';
+import { bytesToBase64, nearestZone, zoneGain, zoneRatio, zoneWindow } from './samples';
 import type { ScopeFrame } from './scopes';
 import {
   type SmpLfo,
   MAX_RETURN,
   normalizeMod,
   trackAudible,
+  frozenLaneAudible,
   trackVoices,
   type ModMatrix,
   type AmpSpec,
@@ -105,16 +106,10 @@ function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** Base64 of raw 32-bit floats, in chunks: a whole sample in one call would
- *  overflow the argument list of String.fromCharCode. */
+/** Base64 of raw 32-bit floats. The sample encoder owns the chunking rule,
+ *  because a project save and a host sample must decode with the same padding. */
 function f32ToB64(data: Float32Array): string {
-  const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  const CHUNK = 0x8000;
-  let out = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    out += btoa(String.fromCharCode(...bytes.subarray(i, i + CHUNK)));
-  }
-  return out;
+  return bytesToBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
 }
 
 export class NativeEngine implements TrackerEngine {
@@ -1019,8 +1014,14 @@ export class NativeEngine implements TrackerEngine {
       this.applyHostPlaying(Boolean(msg.playing));
       if (msg.loaded !== undefined) this.pluginsLoaded = Number(msg.loaded) || 0;
       const peaks = (msg.peaks as number[]) ?? [];
-      let master = 0;
-      for (const p of peaks) master = Math.max(master, p);
+      // `masterPeak` is the final output after returns, the master fader and
+      // the limiter. An older host has no field; fall back to the pre-master
+      // track peaks only for that case, never for the new meter.
+      const masterPeak = Number(msg.masterPeak);
+      let master = Number.isFinite(masterPeak) ? masterPeak : 0;
+      if (!Number.isFinite(masterPeak)) {
+        for (const p of peaks) master = Math.max(master, p);
+      }
       this.onMeters?.({ peaks: Float32Array.from(peaks), master });
     }
   }
@@ -1061,7 +1062,11 @@ export class NativeEngine implements TrackerEngine {
    * Bounce the whole song in the host: same engine as playback, but driven
    * faster than real time, so the file contains the AU/CLAP/VST3 instruments.
    */
-  async renderSong(song: Song, onlyTrack?: number): Promise<Blob | null> {
+  async renderSong(
+    song: Song,
+    onlyTrack?: number,
+    options: { master?: number; keepSends?: boolean; keepTrackGain?: boolean } = {},
+  ): Promise<Blob | null> {
     if (!(await this.connect())) return null;
 
     const seq = new Sequencer(song, 0, 0, this.sr, {
@@ -1077,17 +1082,29 @@ export class NativeEngine implements TrackerEngine {
       // A stem is one track alone, whatever the song's mutes and solos say.
       const on = onlyTrack === undefined ? trackAudible(t, anySolo) : i === onlyTrack;
       events.push({ t: 'trk', tr: i, on });
-      events.push({ t: 'trkmix', trk: i, gain: t.gain });
+      // A freeze lifts the track fader out of the WAV: the frozen clip's lane
+      // level then follows the source strip, instead of baking one setting.
+      const gain = onlyTrack === undefined || options.keepTrackGain !== false ? t.gain : 1;
+      events.push({ t: 'trkmix', trk: i, gain });
       events.push({ t: 'trackvoices', tr: i, voices: trackVoices(t) });
       events.push({ t: 'vca', tr: i, vca: t.vca ?? null });
       for (let ret = 0; ret < MAX_RETURN; ret++) {
-        events.push({ t: 'snd', tr: i, ret, level: onlyTrack === undefined ? (t.sends?.[ret] ?? 0) : 0 });
+        // A stem closes its sends; a freeze keeps them, because the frozen
+        // track should sound the way it did before it was committed. The
+        // source fader is lifted out of a freeze, so scale its post-fader
+        // sends by the value that fader had at freeze time.
+        const level = onlyTrack === undefined || options.keepSends
+          ? (t.sends?.[ret] ?? 0) * (onlyTrack !== undefined && options.keepTrackGain === false ? t.gain : 1)
+          : 0;
+        events.push({ t: 'snd', tr: i, ret, level });
       }
     });
     // Audio lanes are channels above the song tracks; the bounce runs their
     // faders here just as playback does. A stem bounce leaves them out.
     (song.audioTracks ?? []).slice(0, 2).forEach((t, i) => {
-      events.push({ t: 'trk', tr: 18 + i, on: onlyTrack === undefined && !t.mute });
+      const source = t.freezeOf !== undefined ? song.tracks[t.freezeOf] : undefined;
+      const on = onlyTrack === undefined && !t.mute && (!source || frozenLaneAudible(source, anySolo));
+      events.push({ t: 'trk', tr: 18 + i, on });
       events.push({ t: 'trkmix', trk: 18 + i, gain: t.gain });
     });
     for (const [i, v] of (song.vcas ?? []).entries()) {
@@ -1147,7 +1164,7 @@ export class NativeEngine implements TrackerEngine {
         t: 'render',
         req,
         seconds,
-        master: song.masterGain,
+        master: options.master ?? song.masterGain,
         insts,
         events,
       });
@@ -1305,7 +1322,9 @@ export class NativeEngine implements TrackerEngine {
     // faders and mutes live on the lane, not on an instrument.
     (song.audioTracks ?? []).slice(0, 2).forEach((t, i) => {
       const tr = 18 + i;
-      this.setTrackAudible(tr, !t.mute);
+      // A frozen lane follows the solo state of the track it came from.
+      const source = t.freezeOf !== undefined ? song.tracks[t.freezeOf] : undefined;
+      this.setTrackAudible(tr, !t.mute && (!source || frozenLaneAudible(source, anySolo)));
       this.setTrackMix(tr, t.gain);
     });
     for (const [i, v] of (song.vcas ?? []).entries()) this.setVcaGain(i, v.gain);
@@ -1657,6 +1676,16 @@ export function toHostMessage(m: Msg, at: number): Record<string, unknown> | nul
       return { t: 'vib', inst, trk, speed: m.speed, depth: m.depth, at };
     case 'vol':
       return { t: 'vol', inst, trk, v: m.v, at };
+    // A step filter on an empty row: the host re-filters only this track's
+    // sounding voices. The chain already carries the step stage at its head.
+    case 'tfilt':
+      return {
+        t: 'tfilt',
+        inst,
+        trk: Number(m.trk ?? trk),
+        filt: (m.filt as FilterChain | null | undefined) ?? null,
+        at,
+      };
     // A mixer lane on a row. The strip's own fader move goes out with no `at` and
     // lands at once; a curve carries its frame so the host moves the fader with
     // the notes instead of a pump horizon early.

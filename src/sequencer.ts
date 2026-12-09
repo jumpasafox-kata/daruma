@@ -8,6 +8,7 @@ import {
   orderStartRow,
   tempoAtRow,
   trackAudible,
+  frozenLaneAudible,
   type AudioClip,
   type Instrument,
   type ReturnBus,
@@ -16,7 +17,8 @@ import {
   type Wave,
   type Zone,
 } from './song';
-import { filterChain, firstFilter, returnChain, type FilterChain, type PadPosition } from './fx';
+import { filterChain, firstFilter, returnChain, type FilterChain, type FilterStage, type PadPosition } from './fx';
+import { fadeTicks, holdsUntilNextNote, stepFilterStage, volumeLevel, zeroIsValue } from './stepfx';
 import {
   AUDIO_TRACK_BASE,
   CLIP_TRACK,
@@ -144,6 +146,14 @@ interface ChanState {
   vibSpeed: number;
   vibDepth: number;
   glideTicks: number;
+  /** The A effect: 1 is the note's own level, up to 2 for 200%. */
+  fxVol: number;
+  /** A fade-out in progress: ticks left and the level it takes each tick. */
+  fadeLeft: number;
+  fadeStep: number;
+  /** This row's effect, for the ones that never hold (arpeggio, glide). */
+  rowCmd: number;
+  rowVal: number;
   /** True when the last note cell on this track started a chord, so a cell that
    *  shrinks back to one note cuts the extra voices instead of leaving them. */
   chorded: boolean;
@@ -166,6 +176,11 @@ function newChan(): ChanState {
     vibSpeed: 0,
     vibDepth: 0,
     glideTicks: 0,
+    fxVol: 1,
+    fadeLeft: 0,
+    fadeStep: 0,
+    rowCmd: -1,
+    rowVal: 0,
     chorded: false,
     gate: 0,
   };
@@ -414,6 +429,7 @@ export class Sequencer {
         continue;
       }
       const level = Math.max(0, Math.min(1, v));
+      const hold = this.song.fxHold !== false;
       // Only tracks already holding a note of this instrument: every channel
       // starts on instrument 0, so matching `ch.inst` would turn the lane into a
       // fader for the whole mixer. A note that starts later in the row picks the
@@ -423,8 +439,12 @@ export class Sequencer {
         // A channel that has never played holds `soundingInst` 0 by default, so
         // the note it is actually holding is what says the lane applies.
         if (ch.degree === null || ch.soundingInst !== curve.inst) continue;
+        // The lane waits while a volume step effect holds the track: A, the
+        // volume slide and the fade are the last word until the next note. The
+        // next note reads the lane again in `doRow`, so its value is not lost.
+        if (hold && (ch.fxCmd === 0x5 || ch.fxCmd === 0xa || ch.fxCmd === 0x15)) continue;
         ch.vol = level;
-        msgs.push({ t: 'vol', tr, inst: curve.inst, v: level });
+        msgs.push({ t: 'vol', tr, inst: curve.inst, v: this.levelOf(ch) });
       }
     }
     for (const inst of this.padDirty) {
@@ -570,6 +590,7 @@ export class Sequencer {
     rateScale = 1,
     volume = ch.vol,
     windowOverride: SampleWindow | null = null,
+    stepStage: FilterStage | null = null,
   ): Msg {
     const inst = this.song.instruments[ch.inst] ?? this.song.instruments[0];
     const hz = hzOf(this.song.tuning, degree);
@@ -585,7 +606,7 @@ export class Sequencer {
     // also what a held note is already reading by then.
     const win = windowOverride ?? this.windows.get(ch.inst) ?? null;
     const samples = this.song.samples;
-    if (cut === undefined && !pad) {
+    if (cut === undefined && !pad && !stepStage) {
       return voiceMsg(
         tr,
         ch.inst,
@@ -658,8 +679,9 @@ export class Sequencer {
                 outDelayPan: 0,
               },
             ];
+      const step = stepStage ? [stepStage] : [];
       p.filt = {
-        stages: [...lane, ...(chain?.stages ?? [])],
+        stages: [...step, ...lane, ...(chain?.stages ?? [])],
         gate: chain?.gate ?? null,
         // The chain's sidechain travels with it, so the note that starts under
         // a ducked channel ducks from its first block.
@@ -669,11 +691,17 @@ export class Sequencer {
     return msg;
   }
 
+  private levelOf(ch: ChanState): number {
+    return Math.max(0, Math.min(2, ch.vol * ch.fxVol));
+  }
+
   private pitchCents(ch: ChanState): number {
     let cents = ch.slideCents + ch.detune;
-    if (ch.fxCmd === 0 && ch.degree !== null) {
-      const hi = (ch.fxVal >> 4) & 0xf;
-      const lo = ch.fxVal & 0xf;
+    // Arpeggio shapes its own row only, so it reads the row's command, not the
+    // held one: a slide that keeps going does not turn into a warble.
+    if (ch.rowCmd === 0 && ch.degree !== null) {
+      const hi = (ch.rowVal >> 4) & 0xf;
+      const lo = ch.rowVal & 0xf;
       const phase = this.tick % 3;
       const off = phase === 0 ? 0 : phase === 1 ? hi : lo;
       if (off !== 0) {
@@ -707,21 +735,59 @@ export class Sequencer {
       const route = this.song.tracks[tr]?.inst;
       if (route !== undefined) ch.inst = Math.max(0, Math.min(this.song.instruments.length - 1, route));
 
+      const hold = this.song.fxHold !== false;
+      const startsNote = cell.note !== null && cell.note >= 0;
+      // A new note ends whatever the column held; the row's own effect then
+      // starts the next hold, exactly as SuperTracker's rule says.
+      if (hold && startsNote) {
+        ch.fxCmd = -1;
+        ch.fxVal = 0;
+      }
       let cmd = -1;
       let val = 0;
       if (cell.fx) {
-        cmd = cell.fx.cmd & 0xf;
+        cmd = Math.max(0, Math.min(31, Math.round(cell.fx.cmd)));
         val = cell.fx.val & 0xff;
-        if (val === 0 && cmd === ch.fxCmd) val = ch.fxVal;
-        ch.fxCmd = cmd;
-        ch.fxVal = val;
-      } else {
+        if (val === 0 && cmd === ch.fxCmd && !zeroIsValue(cmd)) val = ch.fxVal;
+        if (hold) {
+          if (holdsUntilNextNote(cmd)) {
+            ch.fxCmd = cmd;
+            ch.fxVal = val;
+          } else {
+            ch.fxCmd = -1;
+            ch.fxVal = 0;
+          }
+        } else {
+          ch.fxCmd = cmd;
+          ch.fxVal = val;
+        }
+      } else if (!hold || !holdsUntilNextNote(ch.fxCmd)) {
         ch.fxCmd = -1;
+        ch.fxVal = 0;
       }
+      ch.rowCmd = cmd;
+      ch.rowVal = val;
 
       if (cell.vol !== null) {
+        // The volume column is an absolute level, so it ends a held A, volume
+        // slide or fade: the user has overridden the effect's value. A on this
+        // same row still applies below, from the new level.
+        if (cmd !== 0xa) ch.fxVol = 1;
+        if (cmd !== 0xa && cmd !== 0x5 && cmd !== 0x15) {
+          if (ch.fxCmd === 0x5 || ch.fxCmd === 0xa || ch.fxCmd === 0x15) ch.fxCmd = -1;
+        }
+        if (cmd !== 0x15) {
+          ch.fadeLeft = 0;
+          ch.fadeStep = 0;
+        }
         ch.vol = Math.max(0, Math.min(1, cell.vol / 64));
-        msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: ch.vol });
+        msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: this.levelOf(ch) });
+      }
+      // A new effect in the column replaces a fade; only L itself leaves one
+      // running. A row with no effect lets the fade finish.
+      if (cell.fx && cmd !== 0x15 && ch.fadeLeft > 0) {
+        ch.fadeLeft = 0;
+        ch.fadeStep = 0;
       }
 
       if (cmd === 6) {
@@ -735,6 +801,10 @@ export class Sequencer {
         }
       }
 
+      // The A effect on a note's own row is stamped at the attack, not at the
+      // row start: a micro-timed or swung note starts later, and its note-on
+      // resets the level, so an earlier volume message would be thrown away.
+      let fxAt = frame;
       if (cell.note !== null) {
         if (cell.note === NOTE_OFF || cell.note === NOTE_CUT) {
           const at =
@@ -752,6 +822,43 @@ export class Sequencer {
           ch.gate = 0;
         } else {
           const inst = this.song.instruments[ch.inst];
+          // The new note returns every value effect to its own: pitch, vibrato,
+          // the A level, a running fade and the pan. The row's own effect is
+          // applied below, after the note, so a command on the note row shapes
+          // that note rather than the one before it.
+          const wasPitched = ch.slideCents !== 0 || ch.detune !== 0;
+          const wasVibrato = ch.vibSpeed !== 0 || ch.vibDepth !== 0;
+          // A fade and the A level are new effects: a new note ends them in
+          // either rule, because an old song never had them to hold.
+          ch.fxVol = 1;
+          ch.fadeLeft = 0;
+          ch.fadeStep = 0;
+          // A on the note's own row shapes this attack from the start, not only
+          // as a live level after it; a ratchet then keeps the level on every
+          // hit. The A switch below sends the same level at the attack frame.
+          if (cmd === 0xa) {
+            if (hold) ch.fxVol = volumeLevel(val);
+            else ch.vol = volumeLevel(val);
+          }
+          if (hold) {
+            ch.slideCents = 0;
+            ch.detune = 0;
+            if (wasVibrato) {
+              ch.vibSpeed = 0;
+              ch.vibDepth = 0;
+              msgs.push({ t: 'vib', tr, inst: ch.soundingInst, speed: 0, depth: 0 });
+            }
+            if (wasPitched) {
+              msgs.push({ t: 'pitch', tr, inst: ch.soundingInst, cents: 0 });
+            }
+            const ownPan = inst?.pan;
+            if (cmd !== 6 && ownPan !== undefined && Math.abs(ch.pan - ownPan) > 1e-6) {
+              ch.pan = ownPan;
+              msgs.push({ t: 'pan', tr, inst: ch.inst, v: ch.pan });
+            }
+          }
+          // A filter or drive on this row is part of the attack it starts.
+          const stepStage = cell.fx ? stepFilterStage(cmd, val) : null;
           // A volume lane is the last word on the level a note starts at.
           const lane = this.gainAt(ch.inst);
           if (lane !== null) ch.vol = lane;
@@ -785,6 +892,8 @@ export class Sequencer {
             msgs.push({ t: 'off', tr, inst: ch.soundingInst, gate: ch.gate });
           }
           for (const attack of attacks) {
+            const startFrame = frame + this.framesForTicks(this.absRow(), 0, attack.at);
+            if (attack === attacks[0]) fxAt = startFrame;
             // The draw key is the absolute song row plus the attack's tick
             // offset from that row. MIDI and the score use the same contract,
             // so a chance stack cannot sound one way here and another there.
@@ -795,7 +904,6 @@ export class Sequencer {
               continue;
             }
             const gate = len === null ? 0 : this.nextGate++;
-            const startFrame = frame + this.framesForTicks(this.absRow(), 0, attack.at);
             for (const degree of notes) {
               const msg = this.noteOnMsg(
                 tr,
@@ -803,7 +911,9 @@ export class Sequencer {
                 Math.max(0, degree + attack.by),
                 glideFrames,
                 1,
-                ch.vol * attack.vel,
+                this.levelOf(ch) * attack.vel,
+                null,
+                stepStage,
               );
               msg.at = startFrame;
               if (gate !== 0) msg.gate = gate;
@@ -831,9 +941,19 @@ export class Sequencer {
 
       if (cell.fx) {
         switch (cmd) {
+          case 0x5:
+            // The slide replaces the A level and any running fade. Fold the
+            // level the voice has now into the note's own base, so the next
+            // note keeps where the slide took it.
+            ch.vol = Math.max(0, Math.min(1, ch.vol * ch.fxVol));
+            ch.fxVol = 1;
+            break;
           case 0xa:
-            ch.vol = Math.max(0, Math.min(1, val / 64));
-            msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: ch.vol });
+            // The upper half of the byte asks for up to 200% of the note's own
+            // level. An older song keeps the 0–100% it was written with.
+            if (hold) ch.fxVol = volumeLevel(val);
+            else ch.vol = volumeLevel(val);
+            msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: this.levelOf(ch), at: fxAt });
             break;
           case 0xb:
             this.pendingJump = Math.max(0, Math.min(this.song.order.length - 1, val));
@@ -850,6 +970,43 @@ export class Sequencer {
             if (val > 0 && val < 0x20) this.song.speed = val;
             else if (val >= 0x20) this.song.bpm = val;
             break;
+          // A filter or drive on a row with no note reaches the voices already
+          // sounding on the track. The chain is the instrument's own plus this
+          // row's stage, so the step effect is one more device at its head.
+          case 0x10:
+          case 0x11:
+          case 0x12:
+          case 0x13: {
+            if (!startsNote) {
+              const stage = stepFilterStage(cmd, val);
+              const inst = this.song.instruments[ch.soundingInst];
+              const pad = inst && this.pads.has(ch.soundingInst) ? this.padOf(ch.soundingInst) : null;
+              const chain = inst ? filterChain(inst, pad, this.rowBpm) : null;
+              if (stage) {
+                msgs.push({
+                  t: 'tfilt',
+                  trk: tr,
+                  inst: ch.soundingInst,
+                  at: frame,
+                  filt: {
+                    stages: [stage, ...(chain?.stages ?? [])],
+                    gate: chain?.gate ?? null,
+                    duck: chain?.duck ?? null,
+                  },
+                });
+              }
+            }
+            break;
+          }
+          // Fade out: the level walks to silence in a straight line over the
+          // byte's ticks. 0 takes one row, which is the shortest a tracker asks
+          // for; the fade ends with the next note like every value effect.
+          case 0x15: {
+            const ticks = fadeTicks(val, Math.max(1, this.song.speed));
+            ch.fadeLeft = ticks;
+            ch.fadeStep = ch.fxVol / ticks;
+            break;
+          }
           // The sample window, one byte per edge: 09 start (the offset every
           // tracker has), 07 end, 08 loop in, 0D loop out. Each is a position in
           // the buffer, so the same number means the same place in every zone.
@@ -968,7 +1125,9 @@ export class Sequencer {
       if (!sampleVoice) continue;
       const level = clipGainAt(clip, abs);
       const track = this.song.audioTracks?.[Math.max(0, (clip.track ?? 0))];
-      const muted = Boolean(track?.mute);
+      const frozenSource = track?.freezeOf !== undefined ? this.song.tracks[track.freezeOf] : undefined;
+      const anySolo = this.song.tracks.some((t) => t.solo);
+      const muted = Boolean(track?.mute) || Boolean(frozenSource && !frozenLaneAudible(frozenSource, anySolo));
       // The lane fader lives on the host's channel strip; the clip envelope is
       // the only level applied here, so a lane at 50% is not attenuated twice.
       const laneLevel = muted ? 0 : level;
@@ -1005,6 +1164,9 @@ export class Sequencer {
   private doTick(msgs: Msg[]): void {
     for (let tr = 0; tr < this.chan.length; tr++) {
       const ch = this.chan[tr]!;
+      // A value effect that holds runs every tick, across the empty rows after
+      // its own. The row's effect is separate: arpeggio and the vibrato write
+      // belong to the step that asked for them.
       switch (ch.fxCmd) {
         case 0x1:
           ch.slideCents += ch.fxVal;
@@ -1014,28 +1176,33 @@ export class Sequencer {
           ch.slideCents -= ch.fxVal;
           msgs.push({ t: 'pitch', tr, inst: ch.soundingInst, cents: this.pitchCents(ch) });
           break;
-        case 0x0:
-          if (ch.fxVal !== 0)
-            msgs.push({ t: 'pitch', tr, inst: ch.soundingInst, cents: this.pitchCents(ch) });
-          break;
-        case 0x4: {
-          const speed = ((ch.fxVal >> 4) & 0xf) * 0.9 + 0.4;
-          const depth = (ch.fxVal & 0xf) * 9;
-          ch.vibSpeed = speed;
-          ch.vibDepth = depth;
-          msgs.push({ t: 'vib', tr, inst: ch.soundingInst, speed, depth });
-          break;
-        }
         case 0x5:
           if (this.tick > 0) {
             const up = (ch.fxVal >> 4) & 0xf;
             const down = ch.fxVal & 0xf;
             ch.vol = Math.max(0, Math.min(1, ch.vol + (up - down) / 48));
-            msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: ch.vol });
+            msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: this.levelOf(ch) });
           }
           break;
         default:
           break;
+      }
+      if (ch.rowCmd === 0 && ch.rowVal !== 0) {
+        msgs.push({ t: 'pitch', tr, inst: ch.soundingInst, cents: this.pitchCents(ch) });
+      }
+      if (ch.rowCmd === 0x4) {
+        const speed = ((ch.rowVal >> 4) & 0xf) * 0.9 + 0.4;
+        const depth = (ch.rowVal & 0xf) * 9;
+        ch.vibSpeed = speed;
+        ch.vibDepth = depth;
+        msgs.push({ t: 'vib', tr, inst: ch.soundingInst, speed, depth });
+      }
+      // A fade is a straight line to silence, one step a tick. It holds until
+      // the next note like every value effect; reaching zero is the end of it.
+      if (ch.fadeLeft > 0) {
+        ch.fadeLeft -= 1;
+        ch.fxVol = ch.fadeLeft > 0 ? Math.max(0, ch.fxVol - ch.fadeStep) : 0;
+        msgs.push({ t: 'vol', tr, inst: ch.soundingInst, v: this.levelOf(ch) });
       }
       if (ch.fxCmd !== 0x4 && (ch.vibSpeed !== 0 || ch.vibDepth !== 0)) {
         ch.vibSpeed = 0;

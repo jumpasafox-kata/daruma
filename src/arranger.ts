@@ -19,6 +19,8 @@ export interface ArrangerHost {
   select(order: number): void;
   /** The song changed: record it for undo and save it. */
   changed(label: string): void;
+  /** Remove a clip. The host unfreezes its track first when the clip is frozen. */
+  removeClip(index: number): void;
   status(msg: string): void;
   /** The absolute row the transport is on, or null when it is stopped. */
   playRow(): number | null;
@@ -1014,9 +1016,9 @@ export class Arranger {
       const clip = (this.host.song().clips ?? [])[hit.index];
       if (!clip) return;
       if (e.altKey) {
-        (this.host.song().clips ?? []).splice(hit.index, 1);
         this.selectedClip = null;
-        this.host.changed('remove clip');
+        this.host.removeClip(hit.index);
+        this.draw();
         return;
       }
       this.drag = {
@@ -1104,9 +1106,9 @@ export class Arranger {
       const clip = (this.host.song().clips ?? [])[hit.index];
       if (!clip) return;
       if (e.altKey) {
-        (this.host.song().clips ?? []).splice(hit.index, 1);
         this.selectedClip = null;
-        this.host.changed('remove clip');
+        this.host.removeClip(hit.index);
+        this.draw();
         return;
       }
       this.drag = {
@@ -1275,9 +1277,9 @@ export class Arranger {
       if (this.selectedClip !== null) {
         const clips = this.host.song().clips ?? [];
         if (this.selectedClip < clips.length) {
-          clips.splice(this.selectedClip, 1);
+          const index = this.selectedClip;
           this.selectedClip = null;
-          this.host.changed('remove clip');
+          this.host.removeClip(index);
           this.draw();
         }
         e.preventDefault();

@@ -19,6 +19,9 @@ export interface Tuning {
   rootHz: number;
   /** For type==='scale': cents of each step measured from the period start. */
   steps: number[] | null;
+  /** Original .scl spellings for those steps, so ratios survive a round trip.
+   *  Entries parallel `steps`; null means write that degree as cents. */
+  intervals?: (string | null)[] | null;
   /** Optional Scala .kbm mapping: which MIDI key plays which degree. */
   kbm?: Kbm | null;
 }
@@ -1020,50 +1023,153 @@ function maqamDegree(t: Tuning, step: number): MaqamDegree | null {
   return nearestDegreeName(t, step, MAQAM_DEGREES);
 }
 
-/** Parse a Scala .scl file into a Tuning. */
+/**
+ * Parse one Scala pitch value. A ratio is a slash pair (5/4), a backslash pair
+ * (5\4), or an integer (2); a decimal is cents. This is exported because the
+ * editor uses the same reading for a step as a file import does.
+ */
+export function parseInterval(line: string): number {
+  const token = line.trim().split(/\s+/)[0] ?? '';
+  if (!token) throw new Error('empty interval');
+  if (token.includes('/')) {
+    const [a, b] = token.split('/').map((s) => parseFloat(s));
+    if (Number.isFinite(a) && Number.isFinite(b) && a! > 0 && b! > 0) {
+      return 1200 * Math.log2(a! / b!);
+    }
+    throw new Error(`not a ratio: ${line}`);
+  }
+  if (token.includes('\\')) {
+    const [a, b] = token.split('\\').map((s) => parseFloat(s));
+    if (Number.isFinite(a) && Number.isFinite(b) && b! > 0) return (1200 * a!) / b!;
+    throw new Error(`not a ratio: ${line}`);
+  }
+  // A bare integer is a ratio (2 is 2/1), not two cents.
+  if (/^[+-]?\d+$/.test(token)) {
+    const ratio = Number(token);
+    if (ratio > 0) return 1200 * Math.log2(ratio);
+  }
+  const cents = Number(token);
+  if (Number.isFinite(cents)) return cents;
+  throw new Error(`not an interval: ${line}`);
+}
+
+/**
+ * Parse a Scala .scl file into a Tuning. Scala omits the implicit 1/1 root and
+ * makes the last pitch the period, while Tuning stores the root in `steps` and
+ * leaves the period implicit. Fold the file's form into the engine's form here.
+ */
 export function parseScl(text: string, filename = 'scale.scl'): Tuning {
   const raw = text.split(/\r?\n/);
-  const body: string[] = [];
-  for (const line of raw) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    if (trimmed.startsWith('!')) continue; // comment
-    body.push(trimmed.replace(/!.*$/, '').trim());
-  }
-  if (body.length < 2) throw new Error('Not a Scala file: too short');
-  const description = body[0]!;
-  const count = parseInt(body[1]!, 10);
-  if (!Number.isFinite(count) || count < 1) throw new Error('Scala file has no note count');
-  const steps: number[] = [];
+  const content = (line: string): string => line.replace(/!.*$/, '').trim();
+  let at = 0;
+  while (at < raw.length && raw[at]!.trim().startsWith('!')) at += 1;
+  // The Scala description may legally be empty. Keep the first non-comment
+  // line even when it is blank, rather than treating the count as its title.
+  if (at >= raw.length) throw new Error('Not a Scala file: too short');
+  const description = content(raw[at]!);
+  at += 1;
+  while (at < raw.length && (!content(raw[at]!) || raw[at]!.trim().startsWith('!'))) at += 1;
+  if (at >= raw.length) throw new Error('Scala file has no note count');
+  const countLine = content(raw[at]!);
+  if (!/^\d+$/.test(countLine)) throw new Error('Scala file has no note count');
+  const count = parseInt(countLine, 10);
+  at += 1;
+  const values: number[] = [];
+  const spellings: string[] = [];
   for (let i = 0; i < count; i++) {
-    const line = body[2 + i];
-    if (line === undefined) break;
-    steps.push(parseInterval(line));
+    while (at < raw.length && (!content(raw[at]!) || raw[at]!.trim().startsWith('!'))) at += 1;
+    if (at >= raw.length) throw new Error(`Scala file says ${count} notes but has ${i}`);
+    const spelling = content(raw[at]!);
+    values.push(parseInterval(spelling));
+    spellings.push(spelling);
+    at += 1;
   }
-  if (steps.length === 0) throw new Error('Scala file has no intervals');
-  steps.sort((a, b) => a - b);
+  // A zero-note file is just the implicit 1/1; keep it usable as a one-note
+  // scale rather than rejecting a legal Scala file.
+  if (values.length === 0) {
+    return { name: description || filename, type: 'scale', divisions: 1, periodCents: 1200, rootHz: C0_HZ, steps: [0], intervals: [null] };
+  }
+  const periodCents = values[values.length - 1]!;
+  if (!Number.isFinite(periodCents) || periodCents <= 0) throw new Error('Scala period is not positive');
+  const steps = [0, ...values.slice(0, -1)];
+  const intervals: (string | null)[] = [null, ...spellings.slice(0, -1)];
+  if (steps.some((c) => !Number.isFinite(c) || c < 0 || c >= periodCents)) {
+    throw new Error('Scala scale has a step outside its period');
+  }
+  const ordered = steps
+    .map((cents, i) => ({ cents, interval: intervals[i] ?? null }))
+    .sort((a, b) => a.cents - b.cents);
   return {
     name: description || filename,
     type: 'scale',
-    divisions: steps.length,
-    periodCents: 1200,
+    divisions: ordered.length,
+    periodCents,
     rootHz: C0_HZ,
-    steps,
+    steps: ordered.map((row) => row.cents),
+    intervals: ordered.map((row) => row.interval),
   };
 }
 
-function parseInterval(line: string): number {
-  if (line.includes('/')) {
-    const [a, b] = line.split('/').map((s) => parseFloat(s));
-    if (a && b) return 1200 * Math.log2(a / b);
+/** A cents value with a decimal point, as the .scl format requires. */
+function sclCents(cents: number): string {
+  const text = cents.toFixed(5).replace(/\.?0+$/, '');
+  return text.includes('.') ? text : `${text}.0`;
+}
+
+/** Keep an authored ratio spelling only while it still means this degree. */
+function sclPitch(cents: number, raw: string | null | undefined): string {
+  if (!raw) return sclCents(cents);
+  const spelling = raw.replace(/[\r\n!]+/g, ' ').trim();
+  if (!spelling) return sclCents(cents);
+  try {
+    if (Math.abs(parseInterval(spelling) - cents) <= 1e-4) return spelling;
+  } catch {
+    // Fall through to cents.
   }
-  if (line.includes('\\')) {
-    const [a, b] = line.split('\\').map((s) => parseFloat(s));
-    if (a !== undefined && b) return (1200 * a) / b;
+  return sclCents(cents);
+}
+
+/**
+ * Serialize a tuning as a Scala .scl file. Scala's count includes the period
+ * but omits the implicit root; this writes the period as the last pitch, so a
+ * Daruma tuning opens in other Scala readers and comes back unchanged here.
+ */
+export function sclText(t: Tuning): string {
+  // An exclamation mark starts a comment anywhere in a Scala line, so the
+  // description must not contain one or the count/pitches that follow would be
+  // hidden from other readers.
+  const description =
+    t.name.replace(/[\r\n!]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Daruma tuning';
+  if (!Number.isFinite(t.periodCents) || t.periodCents <= 0) throw new Error('The period must be positive');
+  let values: number[];
+  let written: string[];
+  if (t.type === 'edo') {
+    values = Array.from({ length: t.divisions }, (_, i) => ((i + 1) * t.periodCents) / t.divisions);
+    written = values.map(sclCents);
+  } else {
+    // Pair each spelling with its cents before sorting; indices into the
+    // original steps would otherwise attach a ratio to the wrong degree.
+    const rows = (t.steps ?? []).map((cents, i) => ({ cents, interval: t.intervals?.[i] ?? null }));
+    if (rows.length === 0) rows.push({ cents: 0, interval: null });
+    if (!rows.some((row) => Math.abs(row.cents) < 1e-9)) {
+      rows.push({ cents: 0, interval: null });
+    }
+    rows.sort((a, b) => a.cents - b.cents);
+    if (rows.some((row) => !Number.isFinite(row.cents))) {
+      throw new Error('A scale step is not a finite number');
+    }
+    if (rows[0]!.cents < -1e-9 || rows.some((row) => row.cents >= t.periodCents)) {
+      throw new Error('A scale step is outside the period');
+    }
+    values = [...rows.slice(1).map((row) => row.cents), t.periodCents];
+    written = [
+      ...rows.slice(1).map((row) => sclPitch(row.cents, row.interval)),
+      sclCents(t.periodCents),
+    ];
   }
-  const cents = parseFloat(line);
-  if (Number.isFinite(cents)) return cents;
-  return 0;
+  if (values.length === 0) values.push(t.periodCents);
+  if (written.length !== values.length) written = values.map(sclCents);
+  return [`! ${description}`, description, String(values.length), ...written].join('\n') + '\n';
 }
 
 export function tuningSummary(t: Tuning): string {

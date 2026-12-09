@@ -22,6 +22,7 @@ import {
 import {
   NOTE_CUT,
   NOTE_OFF,
+  addCellNote,
   cellNotes,
   cloneCell,
   emptyCell,
@@ -39,6 +40,7 @@ import {
   transposeNotesInRows,
   type NoteRef,
 } from './blockops';
+import { fxCode, parseFxCode } from './stepfx';
 import { degreeInfo, noteColumns, noteLabel, type Notation, type Tuning } from './tuning';
 
 // The grid's own face is the system monospace; the readable-font toggle can
@@ -400,7 +402,11 @@ export class PatternView {
         const target = e.target as HTMLElement;
         const role = target.dataset?.role;
         if (role === 'mute') {
-          tracks[i]!.mute = !tracks[i]!.mute;
+          const track = tracks[i]!;
+          // A frozen track's mute button mutes its committed clip; the source
+          // notes are already suppressed and never come back until unfreeze.
+          if (track.freeze) track.freeze.wasMuted = !track.freeze.wasMuted;
+          else track.mute = !track.mute;
           this.refreshHeads();
           this.host.onEdited();
           return;
@@ -433,13 +439,16 @@ export class PatternView {
       name.textContent = t.name;
       // A fader at the bottom reads like a mute: the track is in the song but
       // nothing it holds is heard.
-      name.classList.toggle('muted', t.mute || t.gain <= 0.001);
+      name.classList.toggle('muted', t.freeze ? Boolean(t.freeze.wasMuted) : t.mute || t.gain <= 0.001);
       // Which spelling each note column is, in the order the grid draws them.
       const sub = el.querySelector('.tsub') as HTMLElement;
       sub.textContent = this.noteCols.map((c) => NOTE_TAGS[c.notation]).join(' · ');
       const mute = el.querySelector('[data-role="mute"]') as HTMLElement;
       const solo = el.querySelector('[data-role="solo"]') as HTMLElement;
-      mute.classList.toggle('on', t.mute);
+      mute.classList.toggle('on', t.freeze ? Boolean(t.freeze.wasMuted) : t.mute);
+      mute.title = t.freeze
+        ? 'Frozen: mute the audio clip, not the suppressed source notes'
+        : 'Mute';
       solo.classList.toggle('on', t.solo);
       el.classList.toggle('sel', i === this.cursor.track);
     });
@@ -755,7 +764,7 @@ export class PatternView {
         );
 
         const fxText = cell.fx
-          ? `${cell.fx.cmd.toString(16).toUpperCase()}${cell.fx.val.toString(16).toUpperCase().padStart(2, '0')}`
+          ? `${fxCode(cell.fx.cmd)}${cell.fx.val.toString(16).toUpperCase().padStart(2, '0')}`
           : '---';
         ctx.fillStyle = cell.fx ? P.fx : P.empty;
         ctx.fillText(fxText, x + this.noteW + this.instW + this.volW, mid);
@@ -1191,6 +1200,17 @@ export class PatternView {
       }
     }
 
+    // A new step effect can start with its letter: G–V are the commands beyond
+    // the original hex table. The two digits after it are still hex.
+    if (this.cursor.col === 3 && !cell.fx) {
+      const code = parseFxCode(key);
+      if (code !== null) {
+        cell.fx = { cmd: code, val: 0 };
+        this.afterEdit();
+        this.draw();
+        return true;
+      }
+    }
     const hex = parseInt(key, 16);
     if (!Number.isNaN(hex) && key.length === 1) {
       if (this.cursor.col === 1) {
@@ -1397,24 +1417,28 @@ export class PatternView {
 
   /**
    * Write one note on any row and track without moving the cursor: a click in
-   * the piano roll. The cell keeps its instrument, volume and effect. On a
-   * track with a free voice the note joins the cell's chord, so a row can be
-   * built up in the roll the way its bars read; a full or monophonic cell is
-   * replaced, as typing over it would be.
+   * the piano roll. The cell keeps its instrument, volume and effect. A click
+   * adds to the cell's chord rather than replacing it. If the track's voice
+   * limit is too low for the new note, the piano roll raises the limit to fit,
+   * up to MAX_VOICES; only a cell already at that limit keeps its old notes.
+   * `len` gives the new note an explicit gate, as a drag after the click draws
+   * it; a plain click leaves the tracker's next-event length.
    */
-  writeNoteAt(row: number, track: number, degree: number): boolean {
+  writeNoteAt(row: number, track: number, degree: number, len?: number): boolean {
     const cell = this.pattern?.rows[row]?.[track];
     if (!cell || !Number.isFinite(degree) || degree < 0) return false;
-    const notes = cellNotes(cell);
-    if (notes.includes(degree)) return true;
-    const voices = trackVoices(this.host.song.tracks[track]);
-    if (notes.length > 0 && notes.length < voices && cell.note !== null && cell.note >= 0) {
-      cell.chord = [...(cell.chord ?? []), Math.round(degree)];
-    } else {
-      cell.note = Math.round(degree);
-      cell.chord = undefined;
-    }
+    const hadNotes = cellNotes(cell).length > 0;
+    const result = addCellNote(cell, this.host.song.tracks[track], degree);
+    if (result !== 'added') return result === 'present';
     if (cell.inst === null) cell.inst = this.host.currentInstrument;
+    // A cell that held only a gate has no timing of its own: the new note must
+    // not inherit the gate's length and become a bar of the wrong size.
+    if (!hadNotes) {
+      delete cell.at;
+      delete cell.len;
+      delete cell.dup;
+    }
+    if (len !== undefined) cell.len = Math.max(1, Math.round(len));
     this.afterEdit();
     this.draw();
     return true;

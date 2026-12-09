@@ -152,6 +152,8 @@ export class ChordWheel {
       /** Whether hovering writes at the playhead, and the switch for it. */
       record: () => boolean;
       setRecord: (on: boolean) => void;
+      /** Open the saved voicings and progressions panel. */
+      openLibrary: () => void;
     },
   ) {
     this.el = document.createElement('div');
@@ -216,7 +218,16 @@ export class ChordWheel {
       ],
       (v) => this.setWrite({ step: v === '2' ? 2 : 1 }),
     );
-    writeBox.append(inversion, spread, start, layout);
+    const library = document.createElement('button');
+    library.type = 'button';
+    library.className = 'preset wide';
+    library.textContent = 'Chord library…';
+    library.title = 'Save voicings and progressions; drag a saved progression from Order into the song';
+    library.onclick = (e) => {
+      e.stopPropagation();
+      this.opts.openLibrary();
+    };
+    writeBox.append(inversion, spread, start, layout, library);
     this.writes = {
       inversion: inversion.querySelector('select')!,
       spread: spread.querySelector('select')!,

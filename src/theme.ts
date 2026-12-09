@@ -3,6 +3,7 @@
 // properties on :root. The pattern editor draws on a canvas, which cannot read
 // CSS, so it asks for a resolved palette instead.
 
+import { DARUMA_THEMES } from './daruma-themes';
 import { DEFAULT_THEME, THEMES, type Theme } from './themes';
 
 const STORAGE_KEY = 'edo.theme';
@@ -43,8 +44,24 @@ let current: Theme | null = null;
 let resolved: PatternPalette | null = null;
 let resolvedScopes: ScopeColors | null = null;
 
+const ALL_THEMES: Theme[] = [...THEMES, ...DARUMA_THEMES];
+
 export function themes(): Theme[] {
-  return THEMES;
+  return ALL_THEMES;
+}
+
+export interface ThemeGroup {
+  label: string;
+  match: (theme: Theme) => boolean;
+}
+
+/** The picker's groups, in order. A theme matches exactly one. */
+export function themeGroups(): ThemeGroup[] {
+  return [
+    { label: 'Daruma themes', match: (theme) => Boolean(theme.custom) },
+    { label: 'Renoise themes', match: (theme) => !theme.custom && !theme.legacy },
+    { label: 'More (older themes)', match: (theme) => !theme.custom && Boolean(theme.legacy) },
+  ];
 }
 
 export function currentThemeId(): string {
@@ -53,7 +70,7 @@ export function currentThemeId(): string {
 
 /** Paint the whole UI with `id`, remembering the choice for next launch. */
 export function applyTheme(id: string): Theme {
-  const theme = THEMES.find((t) => t.id === id) ?? THEMES[0];
+  const theme = ALL_THEMES.find((t) => t.id === id) ?? ALL_THEMES[0]!;
   const root = document.documentElement;
   for (const [key, value] of Object.entries(theme.vars)) {
     root.style.setProperty(`--${key}`, value);

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5177",
     "manual": "bun scripts/manual.ts",
-    "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:demos && bun run check:vector && bun run check:generative && bun run check:kijambiya && tsc --noEmit && vite build",
+    "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:stepfx && bun run check:samples && bun run check:demos && bun run check:vector && bun run check:tuning && bun run check:chords && bun run check:cpu && bun run check:generative && bun run check:kijambiya && bun run check:themes && tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "host": "cd native && cargo run --release -- --serve",
     "host:build": "cd native && cargo build --release",
@@ -15,14 +15,21 @@
     "app:dev": "tauri dev",
     "app:icons": "sh brand/tools/sync-icons.sh",
     "app:build": "bun run app:icons && bun run app:sync-sidecar && tauri build",
+    "app:build:universal": "bun run app:icons && bun run app:sync-sidecar && PATH=\"$HOME/.cargo/bin:$PATH\" tauri build --target universal-apple-darwin",
     "app:sync-sidecar": "sh scripts/sidecar.sh",
     "check:notation": "bun scripts/check-notation.ts",
     "check:blockops": "bun scripts/check-blockops.ts",
     "check:pianoroll": "bun scripts/check-pianoroll.ts",
+    "check:stepfx": "bun scripts/check-stepfx.ts",
+    "check:samples": "bun scripts/check-samples.ts",
     "check:demos": "bun scripts/check-demos.ts",
     "check:vector": "bun scripts/check-vector.ts",
+    "check:tuning": "bun scripts/check-tuning.ts",
+    "check:chords": "bun scripts/check-chordlibrary.ts",
+    "check:cpu": "bun scripts/check-cpu.ts",
     "check:generative": "bun scripts/check-generative.ts",
-    "check:kijambiya": "bun scripts/check-kijambiya.ts"
+    "check:kijambiya": "bun scripts/check-kijambiya.ts",
+    "check:themes": "bun scripts/check-themes.ts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

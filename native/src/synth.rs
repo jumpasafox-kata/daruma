@@ -1633,6 +1633,10 @@ struct Voice {
     note_gate: u64,
     hz: f32,
     vel: f32,
+    /// A live level for this note from the sequencer's volume column or a step
+    /// effect, relative to the velocity it started with. 1 is the note as it
+    /// began; a new note starts at 1 and ignores what the row before it held.
+    vol_scale: f32,
     phase: f32,
     env: f32,
     stage: u8, // 0 attack, 1 decay, 2 sustain, 3 release
@@ -1683,6 +1687,9 @@ struct Voice {
     /// `win` in frames, fitted to the buffer, which is what the head reads.
     start_f: f32,
     end_f: f32,
+    /// Length of the one-shot end ramp, in frames. A slice can end mid-wave, so
+    /// the last few milliseconds fade instead of stepping to silence.
+    end_fade: f32,
     loop_on_f: bool,
     loop_start: f32,
     loop_end: f32,
@@ -1702,6 +1709,7 @@ impl Voice {
             note_gate: 0,
             hz: 440.0,
             vel: 0.0,
+            vol_scale: 1.0,
             phase: 0.0,
             env: 0.0,
             stage: 3,
@@ -1727,6 +1735,7 @@ impl Voice {
             win: SampleWindow::full(),
             start_f: 0.0,
             end_f: 0.0,
+            end_fade: 0.0,
             loop_on_f: false,
             loop_start: 0.0,
             loop_end: 0.0,
@@ -1787,6 +1796,9 @@ impl Voice {
         self.win = w;
         self.start_f = start;
         self.end_f = end;
+        // A short fade at a one-shot end, half the window at most. Loops wrap
+        // through their own crossfade, so they do not need one.
+        self.end_fade = (0.003 * sr).min((end - start) * 0.5);
         self.loop_on_f = w.loop_on && le - ls > 1.0;
         self.loop_start = ls;
         self.loop_end = le;
@@ -1883,6 +1895,7 @@ impl Voice {
             loop_xf,
             start_f,
             end_f,
+            end_fade,
             stage,
             ..
         } = self;
@@ -1921,6 +1934,14 @@ impl Voice {
                     let w = d / *loop_xf;
                     out = out * w + s.value(tail_pos) * (1.0 - w);
                 }
+            }
+        }
+        // Fade the final few milliseconds of a one-shot, so an arbitrary slice
+        // edge cannot click. The loop path above already crossfades its seam.
+        if !*loop_on_f && *end_fade > 0.0 {
+            let left = *end_f - p;
+            if left < *end_fade {
+                out *= (left / *end_fade).clamp(0.0, 1.0);
             }
         }
         *pos = p + *step;
@@ -2122,6 +2143,7 @@ impl Synth {
         v.trk = trk;
         v.hz = hz;
         v.vel = vel;
+        v.vol_scale = 1.0;
         v.phase = 0.0;
         v.env = 0.0;
         v.stage = 0;
@@ -2431,6 +2453,60 @@ impl Synth {
         }
     }
 
+    /// A live level for one track, from the volume column or a step effect. Each
+    /// voice is scaled against its own velocity, so the note reaches the asked
+    /// level instead of that level times a velocity it happened to start with.
+    /// New voices start at 1 and are untouched: a held effect ends at the next
+    /// note, which then has its own level from its own row.
+    pub fn set_track_volume(&mut self, trk: usize, level: f32) {
+        let level = level.clamp(0.0, 2.0);
+        for v in self.voices.iter_mut() {
+            if v.active && v.trk == trk {
+                v.vol_scale = (level / v.vel.max(0.001)).clamp(0.0, 40.0);
+            }
+        }
+    }
+
+    /// Re-filter only the voices of one track: a step effect on a row with no
+    /// note. The chain is the whole one the sequencer built for the track (the
+    /// instrument's stages with the step's stage at the head), so the layout and
+    /// the state carry are the live chain edit's, narrowed to one track.
+    pub fn set_track_chain(&mut self, trk: usize, chain: Option<FilterChain>) {
+        let chain = chain.unwrap_or_default();
+        let sr = self.sr;
+        for v in self.voices.iter_mut() {
+            if !v.active || v.trk != trk {
+                continue;
+            }
+            let old = std::mem::take(&mut v.stages);
+            let old_r = std::mem::take(&mut v.stages_r);
+            for (i, spec) in chain.stages.iter().enumerate() {
+                let mut stage = Stage::new(*spec, sr);
+                let mut right = Stage::new(*spec, sr);
+                // The step stage is always the head, so index 0 is new and the
+                // instrument's own stages keep their state one place back. A
+                // carry by the same index would hand the step the first
+                // instrument filter's history and shift every stage after it.
+                if i == 0 {
+                    stage.fade = 0.0;
+                    right.fade = 0.0;
+                } else {
+                    match old.get(i - 1) {
+                        Some(prev) if prev.kind == stage.kind => stage.carry_from(prev),
+                        // A stage that was not there before fades in, as on a knob move.
+                        _ => stage.fade = 0.0,
+                    }
+                    match old_r.get(i - 1) {
+                        Some(prev) if prev.kind == right.kind => right.carry_from(prev),
+                        _ => right.fade = 0.0,
+                    }
+                }
+                v.stages.push(stage);
+                v.stages_r.push(right);
+            }
+        }
+    }
+
     /// One track's fader, clamped at zero in the same place the worklet clamps
     /// it, so both engines fall silent together at the bottom of the travel.
     pub fn set_track_gain(&mut self, trk: usize, gain: f32) {
@@ -2716,8 +2792,8 @@ impl Synth {
                     let sm = self.mod_smooth;
                     v.mods.level += (v.mods.level_target - v.mods.level) * sm;
                     let tr = v.trk.min(MAX_TRACK - 1);
-                    let xl = out_l * v.env * v.vel * 0.22 * fader[tr] * v.mods.level;
-                    let xr = out_r * v.env * v.vel * 0.22 * fader[tr] * v.mods.level;
+                    let xl = out_l * v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
+                    let xr = out_r * v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
                     l += xl;
                     r += xr;
                     if tapped {
@@ -2776,7 +2852,7 @@ impl Synth {
                 let sm = self.mod_smooth;
                 v.mods.level += (v.mods.level_target - v.mods.level) * sm;
                 let tr = v.trk.min(MAX_TRACK - 1);
-                let level = v.env * v.vel * 0.22 * fader[tr] * v.mods.level;
+                let level = v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
                 let xl = out_l * level;
                 let xr = out_r * level;
                 l += xl;
@@ -3803,6 +3879,68 @@ mod tests {
     /// RMS of a slice, for measurements taken part-way through a note.
     fn rms_slice(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
+    #[test]
+    fn a_step_volume_reaches_a_note_that_is_already_sounding() {
+        // The volume column and the A effect are levels of the track, not only
+        // of the next attack: a note that is holding has to follow them, and the
+        // upper half of the byte has to reach 200%.
+        let mut s = Synth::new(48_000.0);
+        s.note_on(440.0, 1.0, None, 0);
+        let n = 2048;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        s.render(n, &mut l, &mut r);
+        let full = rms_slice(&l[n / 2..]);
+        s.set_track_volume(0, 0.5);
+        s.render(n, &mut l, &mut r);
+        let half = rms_slice(&l[n / 2..]);
+        assert!((half - full * 0.5).abs() < full * 0.15, "full {full} half {half}");
+        s.set_track_volume(0, 2.0);
+        s.render(n, &mut l, &mut r);
+        let loud = rms_slice(&l[n / 2..]);
+        assert!(loud > full * 1.5, "full {full} loud {loud}");
+        // A new note starts at its own level, whatever the old one held.
+        for v in s.voices.iter_mut() {
+            v.active = false;
+        }
+        s.note_on(440.0, 1.0, None, 0);
+        s.render(n, &mut l, &mut r);
+        let fresh = rms_slice(&l[n / 2..]);
+        assert!((fresh - full).abs() < full * 0.2, "full {full} fresh {fresh}");
+    }
+
+    #[test]
+    fn a_track_step_filter_reaches_only_its_track() {
+        let mut s = Synth::new(48_000.0);
+        s.note_on(4_000.0, 1.0, None, 0);
+        let n = 2048;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        s.render(n, &mut l, &mut r);
+        let before = rms_slice(&l[n / 2..]);
+        s.set_track_chain(0, lp(300.0, 0.2));
+        s.render(n, &mut l, &mut r);
+        let filtered = rms_slice(&l[n / 2..]);
+        assert!(filtered < before * 0.5, "before {before} filtered {filtered}");
+        // A step filter on one track must not silence another track's note. The
+        // same 4 kHz tone is used, so a leak would cut it by more than half, as
+        // it did on track 0; the envelope's own decay stays well above that.
+        let mut s = Synth::new(48_000.0);
+        s.note_on(4_000.0, 1.0, None, 1);
+        s.render(n, &mut l, &mut r);
+        let dry = rms_slice(&l[n / 2..]);
+        s.set_track_chain(0, lp(300.0, 0.2));
+        s.render(n, &mut l, &mut r);
+        let other = rms_slice(&l[n / 2..]);
+        assert!(other > dry * 0.6, "dry {dry} other {other}");
+    }
+
+    #[test]
+    fn a_step_level_can_exceed_one() {
+        let mut s = Synth::new(48_000.0);
+        s.note_on(220.0, 1.0, None, 0);
+        s.set_track_volume(0, 2.0);
+        assert!((s.voices[0].vol_scale - 2.0).abs() < 1e-4);
     }
 
     #[test]

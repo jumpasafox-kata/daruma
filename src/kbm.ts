@@ -40,14 +40,14 @@ export function parseKbm(text: string, filename = 'mapping.kbm'): Kbm {
     return Number.isFinite(v) ? v : fallback;
   };
 
-  const size = Math.max(1, int(0, 12));
-  const first = int(1, 0);
-  const last = int(2, 127);
-  const middle = int(3, 60);
-  const refNote = int(4, -1);
+  const size = Math.max(1, Math.min(128, int(0, 12)));
+  const first = Math.max(0, Math.min(127, int(1, 0)));
+  const last = Math.max(0, Math.min(127, int(2, 127)));
+  const middle = Math.max(0, Math.min(127, int(3, 60)));
+  const refNote = Math.max(-1, Math.min(127, int(4, -1)));
   const hz = parseFloat((body[5] ?? '').replace(',', '.'));
   const refHz = Number.isFinite(hz) && hz > 0 ? hz : 0;
-  const octave = Math.max(1, int(6, size));
+  const octave = Math.max(1, Math.min(1024, int(6, size)));
 
   const map: number[] = [];
   for (let i = 0; i < size; i++) {
@@ -111,4 +111,76 @@ export function kbmSummary(k: Kbm): string {
   const ref =
     k.refHz > 0 && k.refNote >= 0 ? `${k.refHz.toFixed(2)} Hz on key ${k.refNote}` : 'scale root';
   return `${k.name} · ${k.size}-key map · ${ref}`;
+}
+
+/**
+ * Resize a map from its text form without losing authored entries. Tokens that
+ * are missing or invalid keep the old slot, then fall back to the key's index.
+ */
+export function resizeKbmMap(text: string, size: number, previous: number[] = []): number[] {
+  const count = Math.max(1, Math.min(128, Math.round(size)));
+  const tokens = text.trim() ? text.trim().split(/[\s,]+/) : [];
+  return Array.from({ length: count }, (_, i) => {
+    if (tokens.length === 0) return i;
+    const token = tokens[i];
+    if (token === undefined) return previous[i] ?? i;
+    if (/^x$/i.test(token)) return -1;
+    const value = Number(token);
+    if (Number.isInteger(value) && value >= -1) return value;
+    return previous[i] ?? i;
+  });
+}
+
+/**
+ * Serialize a keyboard mapping as a Scala .kbm file. Every map slot is written,
+ * with an unmapped key as `x`, so a reader never has to infer a short row.
+ */
+export function kbmText(k: Kbm): string {
+  const map = Array.from({ length: k.size }, (_, i) => k.map[i] ?? -1);
+  return [
+    `! ${k.name.replace(/[\r\n]+/g, ' ').trim() || 'Daruma keyboard map'}`,
+    String(k.size),
+    String(k.first),
+    String(k.last),
+    String(k.middle),
+    String(k.refNote),
+    String(k.refHz),
+    String(k.octave),
+    ...map.map((degree) => (degree < 0 ? 'x' : String(degree))),
+  ].join('\n') + '\n';
+}
+
+/** Validate a mapping loaded from the user-tuning bank. */
+export function normaliseKbm(raw: unknown): Kbm | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Partial<Kbm>;
+  const whole = (value: unknown, fallback: number, min: number, max: number): number => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(min, Math.min(max, Math.round(number))) : fallback;
+  };
+  const size = whole(src.size, 12, 1, 128);
+  const first = whole(src.first, 0, 0, 127);
+  // Zero is a legitimate last key or middle key; only a missing/non-numeric
+  // value gets the default, otherwise `||` would silently move the map.
+  const last = whole(src.last, 127, first, 127);
+  const middle = whole(src.middle, 60, 0, 127);
+  const refNote = whole(src.refNote, -1, -1, 127);
+  const refHzRaw = Number(src.refHz);
+  const refHz = Number.isFinite(refHzRaw) ? Math.max(0, Math.min(20000, refHzRaw)) : 0;
+  const octave = whole(src.octave, size, 1, 1024);
+  const map = Array.from({ length: size }, (_, i) => {
+    const v = src.map?.[i];
+    return Number.isInteger(v) && (v as number) >= -1 ? (v as number) : -1;
+  });
+  return {
+    name: typeof src.name === 'string' && src.name.trim() ? src.name : 'keyboard map',
+    size,
+    first,
+    last,
+    middle,
+    refNote,
+    refHz,
+    octave,
+    map,
+  };
 }

@@ -84,6 +84,15 @@ import {
   type ChordWrite,
   type RowDrift,
 } from './chords';
+import { ChordLibraryUI } from './chordlibraryui';
+import { writeProgression } from './progressionwriter';
+import {
+  loadChordLibrary,
+  resolveSavedChord,
+  writeFor,
+  type SavedChord,
+  type SavedProgression,
+} from './chordlibrary';
 import {
   adsrWidget,
   duckWidget,
@@ -91,8 +100,10 @@ import {
   knobRow,
   lfoWidget,
   sweepWidget,
+  voiceWidget,
   waveAt,
   type KnobSpec,
+  type VoiceFigure,
 } from './graphs';
 import { ChordWheel } from './chordwheel';
 import { SpiralKeyboard } from './spiral';
@@ -106,12 +117,14 @@ import {
   type TutorialView,
 } from './demos';
 import { History } from './history';
-import { kbmSummary, noteToDegree, parseKbm, withKbm } from './kbm';
+import { kbmSummary, kbmText, noteToDegree, parseKbm, withKbm } from './kbm';
 import { MidiHub } from './midi';
 import { NOTE_KEYS, PatternView, relocateEvent, type PatternHost } from './pattern';
 import { PianoRoll, type PianoRollHost } from './pianoroll';
 import { Arranger } from './arranger';
 import { Studio, type StudioHost } from './studio';
+import { CpuPanel } from './cpupanel';
+import { adoptFrozenLane, chooseFreezeLane, exclusiveTrackInstruments, frozenTrackForClip, rowsForSeconds } from './freeze';
 import { printScore } from './score';
 import { comboMatches, loadKeymap, type LearnedControl } from './learn';
 import { rowSeconds } from './timing';
@@ -125,7 +138,7 @@ import {
   spanOf,
   type ScopeScales,
 } from './scopes';
-import { applyTheme, currentThemeId, initTheme, themes } from './theme';
+import { applyTheme, currentThemeId, initTheme, themeGroups, themes } from './theme';
 import {
   MAX_RETURN,
   MAX_VCA,
@@ -134,13 +147,16 @@ import {
   SMP_LFO_DESTS,
   ampSpec,
   clampVoice,
+  clipVoice,
   clampVector,
   defaultVector,
   blankSong,
+  defaultInstrument,
   defaultReturns,
   defaultSmpLfo,
   defaultVcas,
   makePattern,
+  normaliseCell,
   MAX_MOD_ROUTES,
   MAX_VOICES,
   MOD_DESTS,
@@ -151,6 +167,7 @@ import {
   type ModMatrix,
   type ModRoute,
   type ModSource,
+  frozenLaneAudible,
   trackName,
   trackNum,
   trackVoices,
@@ -158,8 +175,8 @@ import {
   vectorName,
   songDurationSeconds,
   orderStartRow,
-  type Cell,
   type Instrument,
+  type SampleData,
   type SmpLfo,
   type Song,
   type VideoTrack,
@@ -173,6 +190,7 @@ import {
   encodeBank,
   makeZone,
   newSampleId,
+  sliceInstrument,
   normaliseBank,
   normaliseZones,
   sampleFrames,
@@ -202,6 +220,7 @@ import {
   noteName,
   parseDegree,
   parseScl,
+  sclText,
   stepCents,
   tuningSummary,
   TRIGRAM_HANZI,
@@ -211,6 +230,8 @@ import {
   type Notation,
   type Tuning,
 } from './tuning';
+import { TuningEditor } from './tuningeditor';
+import { deleteSavedTuning, loadTuningBank, saveTuningToBank, type SavedTuning } from './tuningbank';
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -266,11 +287,43 @@ let committedBpm = Number.NaN;
 const engine: TrackerEngine = nativeEngine;
 const midi = new MidiHub();
 const history = new History();
+/** The tuning editor owns its draft; the shell owns applying and writing it. */
+const tuningEditor = new TuningEditor({
+  apply: (tuning) => applyTuning(tuning),
+  save: (tuning) => {
+    const result = saveTuningToBank(tuning);
+    if (!result) return false;
+    renderTuningPanel();
+    return true;
+  },
+  exportScl: async (tuning) => {
+    const result = await saveFile(
+      new Blob([sclText(tuning)], { type: 'text/plain;charset=utf-8' }),
+      { name: `${slug(tuning.name)}.scl`, filter: 'Scala scale', extensions: ['scl'] },
+    );
+    if (result.outcome !== 'cancelled') {
+      setStatus(`Exported ${tuning.name} as ${result.path ? baseName(result.path) : `${slug(tuning.name)}.scl`}`);
+    }
+  },
+  exportKbm: async (tuning) => {
+    if (!tuning.kbm) throw new Error('This tuning has no keyboard map to export');
+    const result = await saveFile(
+      new Blob([kbmText(tuning.kbm)], { type: 'text/plain;charset=utf-8' }),
+      { name: `${slug(tuning.name)}.kbm`, filter: 'Scala keyboard map', extensions: ['kbm'] },
+    );
+    if (result.outcome !== 'cancelled') {
+      setStatus(`Exported ${tuning.name} keyboard map as ${result.path ? baseName(result.path) : `${slug(tuning.name)}.kbm`}`);
+    }
+  },
+  status: (text) => setStatus(text),
+});
 let view: PatternView;
 let arranger: Arranger;
 /** The vertical piano roll: another reading of the same pattern cells. */
 let roll: PianoRoll;
 let studio: Studio;
+/** The Load panel: per-track estimate, master headroom and freeze buttons. */
+let cpuPanel: CpuPanel | null = null;
 /** The reference picture: one video, decoded by the webview, following the
  *  host's row clock. The song keeps only its path. */
 let videoSync: VideoSync | null = null;
@@ -287,6 +340,7 @@ let scopes: Scopes | null = null;
 let liss: Lissajous | null = null;
 /** The vector figure's own screen, rebuilt with the instrument editor. */
 let vectorScope: Lissajous | null = null;
+let voiceFace: VoiceFigure | null = null;
 
 /** The readout under the pad, in the words the pad's two axes mean. It is read
  *  by id rather than through `$`, because the card can be drawn before it is in
@@ -473,6 +527,7 @@ const host: PatternHost = {
     renderSongInfo();
     updateStatusLine();
     refreshSpiral?.();
+    cpuPanel?.render();
   },
   onCursor() {
     if (!playAt && document.body.classList.contains('arranger')) {
@@ -584,6 +639,7 @@ function refreshSongUI(): void {
   videoSync?.setTrack(state.song.video);
   renderVideoPanel();
   arranger?.invalidate();
+  cpuPanel?.render();
 }
 
 /** Replace the session with one of the bundled demo songs. */
@@ -613,10 +669,9 @@ function loadDemo(kind: DemoKind): void {
 function restoreSong(json: string): void {
   const before = JSON.stringify(state.assignments);
   const bank = state.song.samples ?? {};
-  state.song = normaliseSong(JSON.parse(json));
-  // Undo restores the song, not the audio: the sample bank is not in the
-  // snapshot, so keep the live one rather than dropping every zone's sample.
-  state.song.samples = bank;
+  // Undo restores the song, not the audio: give the parser the live bank so
+  // clips and frozen tracks are still backed by their samples.
+  state.song = normaliseSong(JSON.parse(json), bank);
   // The snapshot has no plugin blobs; put the live ones back by instance id,
   // including when undo has moved an insert to a different slot.
   hydrateInsertPatches();
@@ -1606,13 +1661,68 @@ function euclidSeedLines(): EuclidUILine[] {
   ];
 }
 
-function openEuclid(): void {
-  $('euclid-modal').classList.remove('hidden');
-  renderEuclid();
+type RhythmTab = 'euclid' | 'gen';
+let rhythmTab: RhythmTab = 'gen';
+
+/**
+ * Show one section of the shared rhythm window. The window is PolyMetatron's:
+ * Euclid lives in the first tab, and both entry points select their own tab.
+ */
+function selectRhythmTab(tab: RhythmTab): void {
+  rhythmTab = tab;
+  const euclid = tab === 'euclid';
+  $('euclid-panel').classList.toggle('hidden', !euclid);
+  $('gen-panel').classList.toggle('hidden', euclid);
+  for (const [id, active] of [
+    ['tab-euclid', euclid],
+    ['tab-gen', !euclid],
+  ] as const) {
+    const button = $(id);
+    button.classList.toggle('on', active);
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+  }
+  $('rhythm-name').textContent = euclid ? 'Euclidean Generator' : 'PolyMetatron';
+  $('rhythm-sub').textContent = euclid ? 'part of PolyMetatron' : 'seeded minimal techno, six voices';
+  if (euclid) renderEuclid();
+  else {
+    seedGenerativeControls();
+    refreshGenerative();
+  }
 }
 
-function closeEuclid(): void {
-  $('euclid-modal').classList.add('hidden');
+let rhythmReturnFocus: HTMLElement | null = null;
+
+function openRhythm(tab: RhythmTab): void {
+  if ($('gen-modal').classList.contains('hidden')) {
+    const active = document.activeElement;
+    rhythmReturnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+  $('gen-modal').classList.remove('hidden');
+  selectRhythmTab(tab);
+  $(tab === 'euclid' ? 'tab-euclid' : 'tab-gen').focus();
+}
+
+function openEuclid(): void {
+  openRhythm('euclid');
+}
+
+function closeRhythm(): void {
+  if ($('gen-modal').classList.contains('hidden')) return;
+  $('gen-modal').classList.add('hidden');
+  const back = rhythmReturnFocus;
+  rhythmReturnFocus = null;
+  const target =
+    back && back.isConnected && back.getClientRects().length > 0 && !back.closest('#gen-modal')
+      ? back
+      : $(rhythmTab === 'euclid' ? 'btn-euclid' : 'btn-generate');
+  target.focus();
+}
+
+/** The shortcut toggles its own tab: open, switch, or close. */
+function toggleRhythmTab(tab: RhythmTab): void {
+  if (!$('gen-modal').classList.contains('hidden') && rhythmTab === tab) closeRhythm();
+  else openRhythm(tab);
 }
 
 function euclidField(
@@ -1777,7 +1887,7 @@ function fillEuclid(): void {
   updateStatusLine();
   renderSongInfo();
   commit('euclidean fill');
-  closeEuclid();
+  closeRhythm();
   setStatus(`Euclid → ${pat.name}: ${placed} notes · ${summary.join(' · ')}`);
 }
 
@@ -1840,13 +1950,7 @@ function seedGenerativeControls(): void {
 }
 
 function openGenerative(): void {
-  seedGenerativeControls();
-  $('gen-modal').classList.remove('hidden');
-  refreshGenerative();
-}
-
-function closeGenerative(): void {
-  $('gen-modal').classList.add('hidden');
+  openRhythm('gen');
 }
 
 /** Regenerate the preview from the controls; no song data is touched here. */
@@ -1946,7 +2050,8 @@ function writeGenerative(): void {
   updateStatusLine();
   engine.sendSongState(state.song);
   commit('PolyMetatron pattern');
-  closeGenerative();
+  cpuPanel?.render();
+  closeRhythm();
   setStatus(
     `PolyMetatron wrote ${pattern.name}: ${written} notes · ${result.options.bars} bar${result.options.bars === 1 ? '' : 's'}` +
       `${$input('gen-order').checked ? ' · added to order' : ' · use + in Order to play it'}`,
@@ -2540,17 +2645,42 @@ function cardSection(parent: HTMLElement, text: string): void {
   parent.appendChild(head);
 }
 
-/** A labelled checkbox row. */
-function checkRow(parent: HTMLElement, label: string, checked: boolean, onchange: (on: boolean) => void): void {
-  const row = div('param');
+let checkRowSeq = 0;
+/** A labelled checkbox row. The label is linked, so clicking the text toggles it. */
+function checkRow(
+  parent: HTMLElement,
+  label: string,
+  checked: boolean,
+  onchange: (on: boolean) => void,
+  title?: string,
+): void {
+  const row = div('param check-row');
   const l = document.createElement('label');
   l.textContent = label;
+  if (title) l.title = title;
   const box = document.createElement('input');
   box.type = 'checkbox';
+  box.id = `param-check-${++checkRowSeq}`;
+  l.htmlFor = box.id;
   box.checked = checked;
   box.onchange = () => onchange(box.checked);
   row.append(l, box);
   parent.appendChild(row);
+}
+
+/**
+ * True when the focused element keeps its own text undo. A text field must not
+ * lose Cmd+Z to the song; a checkbox, slider, select or button has no text
+ * history of its own, so the song's Undo still has to run there.
+ */
+function isTextEntry(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  if (el instanceof HTMLInputElement) {
+    return !['checkbox', 'radio', 'range', 'button', 'submit', 'color', 'file'].includes(el.type);
+  }
+  return false;
 }
 
 /**
@@ -3532,6 +3662,8 @@ function pushChain(): void {
     inst.vector ?? null,
   );
   syncInserts(state.instrument);
+  // The Load panel is an explanation of this chain; refresh it with the edit.
+  cpuPanel?.render();
 }
 
 /**
@@ -4057,11 +4189,202 @@ function addAudioClipAtCursor(track: number): void {
 }
 
 function removeAudioClip(index: number): void {
-  if (!state.song.clips?.[index]) return;
-  state.song.clips = state.song.clips.filter((_, i) => i !== index);
+  const clip = state.song.clips?.[index];
+  if (!clip) return;
+  // Removing a frozen clip through Studio or the arranger is an unfreeze, not
+  // a way to leave the source suspended with no audio. The owner is found by
+  // sample, so a clip moved across lanes still restores the right track.
+  const frozenTrack = frozenTrackForClip(state.song, clip);
+  if (frozenTrack >= 0) {
+    unfreezeTrack(frozenTrack);
+    return;
+  }
+  state.song.clips = (state.song.clips ?? []).filter((_, i) => i !== index);
   commit('remove audio clip');
   engine.sendSongState(state.song);
 }
+
+/* --------------------------------------------------------------------- freeze */
+
+let freezeBusy = false;
+
+/** The clean sampler instrument every frozen clip plays through. */
+function frozenAudioInstrument(song: Song): number {
+  const at = song.instruments.findIndex(
+    (inst) => inst.frozen === true && inst.source === 'sample' && !inst.plugin && !(inst.fx?.length),
+  );
+  if (at >= 0) return at;
+  // A clean sampler: no zones, no inserts, and no plugin that a frozen clip
+  // could accidentally inherit from a track.
+  const inst = {
+    ...defaultInstrument(),
+    name: 'Frozen audio',
+    frozen: true,
+    source: 'sample' as const,
+    plugin: undefined,
+    pluginState: undefined,
+    zones: [],
+    fx: [],
+    gain: 1,
+    pan: 0.5,
+  };
+  song.instruments.push(inst);
+  return song.instruments.length - 1;
+}
+
+/**
+ * Commit one track to audio. The render is the same offline bounce the export
+ * path uses, but without the master fader, because the frozen clip is still
+ * summed through the live master. Sends stay open so the frozen track keeps the
+ * space it had in the mix. The source track is muted rather than removed, and
+ * the whole operation is one undo step.
+ */
+/// Drop zones no current clip uses. Unfreeze removes the zone it made, but a
+/// song saved before that cleanup can still hold a stale one; keeping it would
+/// make the next freeze pick an old sample instead of its own.
+function pruneFrozenZones(song: Song, alsoDrop?: string): void {
+  const live = new Set((song.clips ?? []).map((clip) => clip.sampleId));
+  for (const inst of song.instruments) {
+    if (inst.frozen !== true || inst.source !== 'sample') continue;
+    inst.zones = (inst.zones ?? []).filter(
+      (zone) => zone.sampleId !== alsoDrop && live.has(zone.sampleId),
+    );
+  }
+}
+
+async function freezeTrack(index: number): Promise<boolean> {
+  const song = state.song;
+  const track = song.tracks[index];
+  if (!track) return false;
+  if (track.freeze) {
+    unfreezeTrack(index);
+    return true;
+  }
+  if (freezeBusy) return false;
+  const lane = chooseFreezeLane(song);
+  if (lane === null) {
+    setStatus('Freeze needs an empty audio lane — move or remove its clips first');
+    return false;
+  }
+  freezeBusy = true;
+  setStatus(`Freezing ${track.name}…`);
+  try {
+    const bounced = await bounceWav(index, { master: 1, keepSends: true, keepTrackGain: false }, song);
+    if (!bounced) return false;
+    if (state.song !== song || song.tracks[index] !== track) {
+      setStatus('The song changed while it was freezing — nothing was committed');
+      return false;
+    }
+    const buffer = await decodeContext().decodeAudioData(await bounced.blob.arrayBuffer());
+    if (state.song !== song || song.tracks[index] !== track) {
+      setStatus('The song changed while it was freezing — nothing was committed');
+      return false;
+    }
+    // Another clip could have landed on the chosen lane during the render.
+    if (chooseFreezeLane(song) !== lane) {
+      setStatus('An audio lane filled while it was freezing — nothing was committed');
+      return false;
+    }
+    const sample = sampleFromAudioBuffer(`${track.name} frozen`, buffer);
+    const sampleId = newSampleId();
+    song.samples = { ...(song.samples ?? {}), [sampleId]: sample };
+    pruneFrozenZones(song);
+    const instrument = frozenAudioInstrument(song);
+    const target = song.instruments[instrument]!;
+    const zone = makeZone(sampleId, 24, 0, Math.max(1, song.tuning.divisions * 8));
+    zone.loop.end = sampleFrames(sample);
+    target.zones = [...(target.zones ?? []), zone];
+
+    const rows = rowsForSeconds(song, buffer.duration);
+    const audioLane = song.audioTracks?.[lane];
+    if (!audioLane) {
+      setStatus('That audio lane disappeared — nothing was committed');
+      return false;
+    }
+    // A plugin only costs CPU while its instrument slot renders. Every
+    // instrument this track had to itself is faded out, which makes the host
+    // skip the slot entirely; unfreeze puts the saved gain back. A shared
+    // instrument stays live because another track still needs it.
+    const suspended = exclusiveTrackInstruments(song, index).map((id) => ({
+      instrument: id,
+      gain: song.instruments[id]!.gain,
+    }));
+    for (const item of suspended) song.instruments[item.instrument]!.gain = 0;
+    track.freeze = {
+      lane,
+      sampleId,
+      instrument,
+      row: 0,
+      rows,
+      laneGain: audioLane.gain,
+      laneMute: Boolean(audioLane.mute),
+      wasMuted: Boolean(track.mute),
+      suspended,
+    };
+    track.mute = true;
+    // The WAV was rendered with the track fader at unity, so the audio lane is
+    // the source strip's fader from now on.
+    audioLane.gain = Math.max(0, Math.min(1, track.gain));
+    audioLane.mute = false;
+    audioLane.freezeOf = index;
+    song.clips = [
+      ...(song.clips ?? []),
+      { sampleId, row: 0, rows, gain: 1, track: lane, mode: 'resample', stretch: 1, pitch: 0 },
+    ];
+    commit(`freeze ${track.name}`);
+    engine.sendSongState(song);
+    refreshSongUI();
+    setStatus(`Froze ${track.name} to audio ${lane + 1} — ${rows} rows, source muted`);
+    return true;
+  } catch (err) {
+    console.error(err);
+    setStatus(`Freeze failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  } finally {
+    freezeBusy = false;
+    cpuPanel?.render();
+  }
+}
+
+function unfreezeTrack(index: number): void {
+  const song = state.song;
+  const track = song.tracks[index];
+  const frozen = track?.freeze;
+  if (!track || !frozen) return;
+  // The zone is the clip's voice. Leaving it in the shared sampler makes a
+  // later freeze choose it as the nearest zone, so remove this one now. The
+  // saved instrument id also cleans a zone made before the role marker existed.
+  const frozenInstrument = song.instruments[frozen.instrument];
+  if (frozenInstrument) {
+    frozenInstrument.zones = (frozenInstrument.zones ?? []).filter(
+      (zone) => zone.sampleId !== frozen.sampleId,
+    );
+  }
+  pruneFrozenZones(song, frozen.sampleId);
+  song.clips = (song.clips ?? []).filter((clip) => clip.sampleId !== frozen.sampleId);
+  // Restore the lane that was frozen, even when a hand-edited file lost its
+  // freezeOf marker. Then clear the marker from every lane, so a copy or a
+  // moved clip cannot leave a stale freezeOf behind.
+  const frozenLane = song.audioTracks?.[frozen.lane];
+  if (frozenLane) {
+    frozenLane.gain = frozen.laneGain;
+    frozenLane.mute = frozen.laneMute;
+  }
+  for (const lane of song.audioTracks ?? []) {
+    if (lane.freezeOf === index) delete lane.freezeOf;
+  }
+  for (const item of frozen.suspended ?? []) {
+    const suspended = song.instruments[item.instrument];
+    if (suspended) suspended.gain = item.gain;
+  }
+  track.mute = frozen.wasMuted;
+  track.freeze = undefined;
+  commit(`unfreeze ${track.name}`);
+  engine.sendSongState(song);
+  refreshSongUI();
+  setStatus(`Unfroze ${track.name} — its notes and plugin chain are live again`);
+}
+
 
 /** Play a zone at its root degree, through the instrument and its chain. */
 /**
@@ -4265,6 +4588,22 @@ function openZoneEditor(instIndex: number, zoneIndex: number): void {
       commit('sample window', true);
     },
     onPreview: () => previewZone(instIndex, zoneIndex),
+    onSlice: (spans) => {
+      // Start at the octave the keyboard is on, so the first key row plays the
+      // slices immediately. The zone roots are the same degrees, which keeps
+      // every slice at the sample's recorded pitch.
+      const first = Math.max(0, Math.round(state.octave * state.song.tuning.divisions));
+      state.song.instruments.push(sliceInstrument(zone.sampleId, sample.name, spans, first));
+      state.instrument = state.song.instruments.length - 1;
+      commit('slice sample');
+      engine.sendSongState(state.song);
+      renderInstrumentList();
+      renderInstrumentEditor();
+      cpuPanel?.render();
+      setStatus(
+        `Sliced ${sample.name} into ${spans.length} zones — play degrees ${first}–${first + spans.length - 1} from this octave`,
+      );
+    },
   }).show();
 }
 
@@ -4704,6 +5043,8 @@ function renderInstrumentEditor(): void {
   liss = null;
   vectorScope?.dispose();
   vectorScope = null;
+  voiceFace?.dispose();
+  voiceFace = null;
   pruneScopeWindows();
   const title = $('inst-title');
 
@@ -4796,6 +5137,7 @@ function renderInstrumentEditor(): void {
       commit('instrument sound');
       renderInstrumentList();
       renderInstrumentEditor();
+      cpuPanel?.render();
       if (!(picked.zones ?? []).length) addSampleZone(state.instrument);
       else setStatus('Sample instrument — zones below, insert effects still apply');
       return;
@@ -4818,6 +5160,7 @@ function renderInstrumentEditor(): void {
     if (!nativeEngine.connected) void nativeEngine.connect();
     nativeEngine.assign(state.instrument, id, inst.gain, inst.pan);
     renderInstrumentEditor();
+    cpuPanel?.render();
     setStatus(id ? `Loading plugin into instrument ${state.instrument}` : 'Instrument set to internal synth');
   };
   soundSel.className = 'sound-select';
@@ -5097,6 +5440,31 @@ function renderInstrumentEditor(): void {
         voice.body.appendChild(hint);
       }
     } else {
+      // The engine's own face: one figure per engine, above the macros that
+      // change it. The screen is also a control on the wavetable — dragging it
+      // scans MORPH across and sets TIMBRE up — so it is a picture of the table,
+      // not an ornament beside it.
+      const editVoice = (
+        key: 'harmonics' | 'timbre' | 'morph' | 'aux' | 'decay' | 'colour',
+        v: number,
+      ): void => {
+        inst.model = { ...voiceModel(inst), [key]: v };
+        paint();
+        voiceFace?.paint();
+        pushChain();
+        commit(`voice ${key}`, true);
+      };
+      voiceFace = voiceWidget(voice.body, () => voiceModel(inst), {
+        name: voiceModelName(voiceModel(inst)),
+        onScan: ({ morph, timbre }) => {
+          inst.model = { ...voiceModel(inst), morph, timbre };
+          paint();
+          voiceFace?.paint();
+          pushChain();
+          commit('voice wavetable scan', true);
+        },
+      });
+
       // Three dials rather than three sliders: on the module these are the three
       // knobs that matter, so they are drawn as knobs. The second row is the rest
       // of the module's voice: its second output and the low-pass gate, which are
@@ -5112,12 +5480,7 @@ function renderInstrumentEditor(): void {
         max: 1,
         step: 0.01,
         fmt: (v) => `${Math.round(v * 100)}%`,
-        onInput: (v) => {
-          inst.model = { ...voiceModel(inst), [key]: v };
-          paint();
-          pushChain();
-          commit(`voice ${key}`, true);
-        },
+        onInput: (v) => editVoice(key, v),
       });
       knobRow(voice.body, [
         dial('Harm', 'harmonics', 0.5),
@@ -5981,10 +6344,17 @@ function testInstrument(): void {
     return;
   }
   const t = state.song.tuning;
-  const degree = Math.round((60 * t.divisions) / 12);
+  // A sample's first unmuted zone is its natural audition: its root plays at
+  // the recorded pitch, and for a slice instrument that is the first slice.
+  const zone = inst.source === 'sample' ? inst.zones?.find((z) => !z.mute) : undefined;
+  if (inst.source === 'sample' && !zone) {
+    setStatus(`${inst.name} has no unmuted zones to hear`);
+    return;
+  }
+  const degree = zone ? zone.root : Math.round((60 * t.divisions) / 12);
   previewDegree(degree);
   const voice = inst.vector ? vectorName(inst.vector) : voiceModelName(voiceModel(inst));
-  setStatus(`Heard ${inst.name} — ${inst.source === 'sample' ? 'its zones' : voice}`);
+  setStatus(`Heard ${inst.name} — ${zone ? `zone at degree ${zone.root}` : voice}`);
 }
 
 /** Sound one degree of the loaded tuning in the selected instrument. */
@@ -6167,6 +6537,46 @@ function renderTuningPanel(): void {
   }
   box.appendChild(maqamat.root);
 
+  // The user's own shelf. It is separate from the factory families: these are
+  // tunings authored here and kept outside the song, so one can be reused in a
+  // different project without carrying the whole project along.
+  const bank: SavedTuning[] = loadTuningBank();
+  const mine = group(`My tunings · ${bank.length}`, false);
+  if (bank.length === 0) {
+    const empty = div('te-hint');
+    empty.textContent = 'Save a tuning here to reuse it across songs.';
+    mine.body.appendChild(empty);
+  } else {
+    for (const saved of bank) {
+      const row = div('preset-row tune-bank-row');
+      const active = t.name === saved.tuning.name;
+      const load = button(saved.tuning.name, active ? 'preset active' : 'preset');
+      load.title = `${tuningSummary(saved.tuning)} — click to load`;
+      load.onclick = () => applyTuning(saved.tuning);
+      const remove = button('×', 'preset');
+      remove.title = `Remove ${saved.tuning.name} from My tunings`;
+      remove.onclick = () => {
+        if (deleteSavedTuning(saved.id)) {
+          renderTuningPanel();
+          setStatus(`Removed ${saved.tuning.name} from My tunings`);
+        } else {
+          setStatus('Could not update My tunings — browser storage is unavailable');
+        }
+      };
+      row.append(load, remove);
+      mine.body.appendChild(row);
+    }
+  }
+  const newTuning = button('New tuning…', 'preset');
+  newTuning.title = 'Start a fresh 12-EDO tuning in the editor';
+  newTuning.onclick = () => tuningEditor.open(edoTuning(12, { name: 'Untitled tuning' }));
+  mine.body.appendChild(newTuning);
+  const saveCurrent = button('Save current tuning…', 'preset');
+  saveCurrent.title = 'Open the tuning editor with the current tuning';
+  saveCurrent.onclick = () => tuningEditor.open(state.song.tuning);
+  mine.body.appendChild(saveCurrent);
+  box.appendChild(mine.root);
+
   // Note columns. This panel is the only place the spelling is chosen: the
   // first column follows the First list, and every chip adds another spelling
   // beside it, so two notations can be read against each other in one row.
@@ -6270,6 +6680,10 @@ function renderTuningPanel(): void {
     clear.onclick = () => applyTuning({ ...t, kbm: null });
     files.appendChild(clear);
   }
+  const edit = button('Edit tuning…', 'preset');
+  edit.title = 'Author steps, period, root and a keyboard map; save or export .scl and .kbm';
+  edit.onclick = () => tuningEditor.open(state.song.tuning);
+  files.appendChild(edit);
   box.appendChild(files);
   if (t.kbm) {
     const mapInfo = div('tune-info');
@@ -6347,7 +6761,7 @@ function setViewMode(mode: 'pattern' | 'arranger' | 'roll'): void {
     roll.show();
     ($('roll-canvas') as HTMLCanvasElement).focus({ preventScroll: true });
     setStatus(
-      'Piano roll — click writes · drag moves · drag a time edge to resize · ⇧/right-drag erases · ⌘click selects · Del/⌥↑↓ edits selection · wheel rows, ⇧wheel pitch, ⌘wheel zoom',
+      'Piano roll — click writes, drag sets the gate · drag a bar moves · edges resize · ⌥click adds an attack · ⇧/right-drag erases · ⌘click selects',
     );
   } else {
     arranger.hide();
@@ -6424,6 +6838,36 @@ function renderOrder(): void {
     };
     box.appendChild(b);
   });
+
+  // The progression shelf sits beside the order, not in a modal: a chip is
+  // meant to be dragged straight into the list. Clicking is the keyboard-safe
+  // fallback for the same append action.
+  const shelf = document.getElementById('order-progressions');
+  if (shelf) {
+    shelf.innerHTML = '';
+    const progressions = loadChordLibrary().progressions;
+    if (progressions.length === 0) {
+      const hint = div('hint');
+      hint.textContent = 'Save a progression in the chord library.';
+      shelf.appendChild(hint);
+    } else {
+      for (const progression of progressions) {
+        const chip = button(progression.name, 'preset order-prog');
+        chip.draggable = true;
+        chip.title = `Drag ${progression.name} into the order, or click to append its ${progression.steps.length} step${progression.steps.length === 1 ? '' : 's'}`;
+        chip.onclick = () => {
+          addProgressionToOrder(progression);
+        };
+        chip.ondragstart = (event) => {
+          event.dataTransfer?.setData(PROGRESSION_DRAG, progression.id);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
+          chip.classList.add('dragging');
+        };
+        chip.ondragend = () => chip.classList.remove('dragging');
+        shelf.appendChild(chip);
+      }
+    }
+  }
 }
 
 function syncPatternSelect(): void {
@@ -6488,10 +6932,11 @@ function setPatternLines(lines: number): void {
   renderSongInfo();
   updateStatusLine();
   commit('pattern length');
-  // Rows changes the order's row map: the host and the arranger must see the
-  // new length before the next block is scheduled.
+  // Rows changes the order's row map and the CPU density: the host and the
+  // arranger must see the new length before the next block is scheduled.
   engine.sendSongState(state.song);
   arranger.invalidate();
+  cpuPanel?.render();
   setStatus(`Pattern ${pat.name}: ${next} rows`);
 }
 
@@ -6542,6 +6987,80 @@ function duplicatePattern(): void {
   updateStatusLine();
   commit('pattern duplicate');
   setStatus(`Duplicated ${src.name} — use + in Order to place it`);
+}
+
+/**
+ * Turn a saved progression into order slots: each step gets its own copy of
+ * the current pattern with one chord written at row 0. The copy keeps the
+ * groove, effects and automation of the pattern the drop started from, while
+ * the chord and its root motion live in that step's pattern. One commit covers
+ * the whole progression, so Undo removes the full phrase.
+ */
+function addProgressionToOrder(progression: SavedProgression): boolean {
+  const source = state.song.patterns[state.patternIndex];
+  if (!source) {
+    setStatus('No pattern is selected for the progression');
+    return false;
+  }
+  const t = state.song.tuning;
+  const result = writeProgression(source, progression, {
+    tuning: t,
+    baseRoot: view.chordRoot(),
+    startTrack: view.cursor.track,
+    instrument: state.instrument,
+    chordWrite: state.chordWrite,
+    trackVoices: state.song.tracks.map((track) => trackVoices(track)),
+  });
+  const skipped = result.skipped;
+  if (result.patterns.length === 0) {
+    setStatus(`Progression ${progression.name}: no step fits this tuning or these tracks`);
+    return false;
+  }
+  const created = result.patterns.map((pattern) => {
+    const index = state.song.patterns.length;
+    state.song.patterns.push(pattern);
+    return index;
+  });
+  state.song.order.push(...created);
+  state.patternIndex = created[created.length - 1]!;
+  state.orderIndex = state.song.order.length - 1;
+  view.setPattern(state.patternIndex);
+  syncPatternSelect();
+  renderOrder();
+  renderSongInfo();
+  updateStatusLine();
+  engine.sendSongState(state.song);
+  arranger?.invalidate();
+  commit('progression to order');
+  cpuPanel?.render();
+  setStatus(
+    `Progression ${progression.name} → ${created.length} order slot${created.length === 1 ? '' : 's'}` +
+      (skipped > 0 ? ` · ${skipped} step${skipped === 1 ? '' : 's'} could not be placed` : ''),
+  );
+  return true;
+}
+
+/** Drop target for progression chips, and the click fallback for the same action. */
+const PROGRESSION_DRAG = 'application/x-daruma-progression';
+function bindProgressionDrop(): void {
+  const box = $('order-list');
+  box.addEventListener('dragover', (event) => {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes(PROGRESSION_DRAG)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    box.classList.add('drop-target');
+  });
+  box.addEventListener('dragleave', (event) => {
+    if (!box.contains(event.relatedTarget as Node | null)) box.classList.remove('drop-target');
+  });
+  box.addEventListener('drop', (event) => {
+    box.classList.remove('drop-target');
+    const id = event.dataTransfer?.getData(PROGRESSION_DRAG) ?? '';
+    if (!id) return;
+    event.preventDefault();
+    const progression = loadChordLibrary().progressions.find((entry) => entry.id === id);
+    if (progression) addProgressionToOrder(progression);
+  });
 }
 
 const TUTORIAL_VIEW_LABEL: Record<TutorialView, string> = {
@@ -6846,6 +7365,20 @@ function renderSongInfo(): void {
   // The load status scrolls away; the strip above the editor keeps the lesson
   // attached to the song while the user opens patterns and mixer strips.
   renderTutorialGuide(activeTutorial);
+
+  // The step-effect rule belongs to the song. A project written before it
+  // starts with one-row effects, and ticking this switches it over; Undo puts
+  // the song back. New songs start with the rule on.
+  checkRow(
+    box,
+    'Hold step effects',
+    state.song.fxHold !== false,
+    (on) => {
+      state.song.fxHold = on;
+      commit('step FX hold');
+    },
+    'Hold step effects until the next note',
+  );
 
   const clear = button('Clear pattern', 'preset wide');
   clear.onclick = () => {
@@ -7171,6 +7704,7 @@ function renderMixer(): void {
     view.refreshHeads();
     setStatus(`Cleared ${n} solo${n === 1 ? '' : 's'}`);
   };
+  cpuPanel?.render();
 }
 
 /** Set a track's fader on both engines, and show it in the track heads. */
@@ -7180,6 +7714,15 @@ function setTrackGain(index: number, gain: number): void {
   t.gain = Math.max(0, Math.min(1.2, gain));
   engine.setTrackMix(index, t.gain);
   nativeEngine.setTrackMix(index, t.gain);
+  // While frozen, the audio lane is the source strip's fader. The WAV was
+  // rendered at unity, so this is the one level control that still matches.
+  if (t.freeze) {
+    const lane = state.song.audioTracks?.[t.freeze.lane];
+    if (lane) {
+      lane.gain = Math.max(0, Math.min(1, t.gain));
+      nativeEngine.setTrackMix(18 + t.freeze.lane, lane.gain);
+    }
+  }
   view.refreshHeads();
 }
 
@@ -7412,13 +7955,17 @@ function baseName(path: string): string {
  * when there is no audio, so the caller can say so instead of writing an empty
  * file.
  */
-async function bounceWav(onlyTrack?: number): Promise<{ blob: Blob } | null> {
+async function bounceWav(
+  onlyTrack?: number,
+  options: { master?: number; keepSends?: boolean; keepTrackGain?: boolean } = {},
+  sourceSong: Song = state.song,
+): Promise<{ blob: Blob } | null> {
   if (!nativeEngine.connected && !(await nativeEngine.connect())) {
     setStatus('The audio host is not running — the bounce needs it');
     return null;
   }
   try {
-    const blob = await nativeEngine.renderSong(state.song, onlyTrack);
+    const blob = await nativeEngine.renderSong(sourceSong, onlyTrack, options);
     if (blob && blob.size > 1024) return { blob };
     setStatus('The bounce produced no audio');
   } catch (err) {
@@ -8652,59 +9199,24 @@ function normaliseVideo(raw: unknown): VideoTrack | null {
   };
 }
 
-function normaliseCell(raw: unknown, lines: number, speed: number): Cell {
-  const c = (raw ?? {}) as Partial<Cell>;
-  const n = (v: unknown): number | null => {
-    const x = Number(v);
-    return Number.isInteger(x) ? x : null;
-  };
-  const note = n(c.note);
-  const chord = Array.isArray(c.chord)
-    ? c.chord.map((v) => Number(v)).filter((v) => Number.isInteger(v) && v >= 0)
-    : undefined;
-  const fx = c.fx && Number.isFinite(c.fx.cmd) && Number.isFinite(c.fx.val)
-    ? { cmd: Math.max(0, Math.min(15, Math.round(c.fx.cmd))), val: Math.max(0, Math.min(255, Math.round(c.fx.val))) }
-    : null;
-  const at = Number(c.at);
-  const len = Number(c.len);
-  const dup = c.dup
-    ? {
-        count: Math.max(0, Math.min(8, Math.round(Number(c.dup.count) || 0))),
-        time: Math.max(0, Math.min(256, Math.round(Number(c.dup.time) || 0))),
-        chance: Math.max(0, Math.min(1, Number(c.dup.chance ?? 1))),
-        vel: Math.max(0, Math.min(1, Number(c.dup.vel ?? 0.75))),
-        pitch: Math.round(Math.max(-128, Math.min(128, Number(c.dup.pitch) || 0))),
-      }
-    : undefined;
-  const out: Cell = {
-    note,
-    chord: chord && chord.length ? chord : undefined,
-    inst: n(c.inst),
-    vol: n(c.vol),
-    fx,
-  };
-  if (Number.isFinite(at) && at > 0) {
-    out.at = Math.max(0, Math.min(Math.max(1, Math.round(speed)) - 1, Math.round(at)));
-  }
-  if (Number.isFinite(len) && len > 0) out.len = Math.max(1, Math.min(lines * 64, Math.round(len)));
-  if (dup && dup.count > 0) out.dup = dup;
-  return out;
-}
-
-function normaliseSong(raw: unknown): Song {
+function normaliseSong(raw: unknown, liveBank?: Record<string, SampleData>): Song {
   const base = blankSong();
   const src = (raw ?? {}) as Partial<Song> & { samples?: unknown };
   const song: Song = {
     ...base,
     ...src,
+    // A file written before the hold rule has no flag: it keeps the one-row
+    // effects it was written with. New songs carry true from blankSong.
+    fxHold: src.fxHold === true,
     tuning: { ...base.tuning, ...(src.tuning ?? {}) },
     tracks: Array.isArray(src.tracks) && src.tracks.length ? src.tracks : base.tracks,
     instruments: Array.isArray(src.instruments) && src.instruments.length ? src.instruments : base.instruments,
     patterns: Array.isArray(src.patterns) && src.patterns.length ? src.patterns : base.patterns,
     order: Array.isArray(src.order) && src.order.length ? src.order : base.order,
     // Samples are stored as base64 PCM in the file and decoded here, so the
-    // rest of the app only ever handles Float32 channels.
-    samples: normaliseBank(src.samples),
+    // rest of the app only ever handles Float32 channels. An undo snapshot
+    // leaves the bank out; the live bank fills it so clips and freezes survive.
+    samples: liveBank ?? normaliseBank(src.samples),
   };
   // Tracks used to be named from one while the instrument list counts from
   // zero. A name that is only the old default is renumbered in place, so track
@@ -8734,6 +9246,9 @@ function normaliseSong(raw: unknown): Song {
       soloSafe: Boolean(tr.soloSafe),
       vca,
       sends,
+      // A frozen track keeps its placement, but the table below checks the
+      // clip and sample actually exist before trusting it.
+      freeze: tr.freeze,
     };
   });
   const returnBases = defaultReturns();
@@ -8769,6 +9284,9 @@ function normaliseSong(raw: unknown): Song {
       name: typeof t.name === 'string' && t.name ? t.name : base.name,
       gain: Number.isFinite(t.gain) ? Math.max(0, Math.min(1, t.gain)) : base.gain,
       mute: Boolean(t.mute),
+      ...(Number.isInteger(t.freezeOf) && (t.freezeOf as number) >= 0 && (t.freezeOf as number) < song.tracks.length
+        ? { freezeOf: t.freezeOf as number }
+        : {}),
       punch: Boolean(t.punch),
       punchIn: Math.max(0, Math.round(Number(t.punchIn) || 0)),
       punchOut: Math.max(1, Math.round(Number(t.punchOut) || 64)),
@@ -8822,6 +9340,7 @@ function normaliseSong(raw: unknown): Song {
     vector: inst.vector ? clampVector(inst.vector) : undefined,
     fx: parseChain((inst as { fx?: unknown }).fx),
     source: inst.source === 'sample' ? 'sample' : 'osc',
+    frozen: inst.frozen === true ? true : undefined,
     zones: normaliseZones((inst as { zones?: unknown }).zones),
     smpLfo: normaliseSmpLfo((inst as { smpLfo?: unknown }).smpLfo),
   }));
@@ -8861,6 +9380,71 @@ function normaliseSong(raw: unknown): Song {
         grain: num('grain', 5, 500, 60),
       } as NonNullable<Song['clips']>[number];
     });
+  // A freeze is only usable while both its sample and its whole-song clip are
+  // present. A file edited outside Daruma can name a missing one; restoring the
+  // source mute is better than leaving a silent frozen track behind.
+  song.tracks.forEach((track, trackIndex) => {
+    const frozen = track.freeze;
+    if (!frozen) return;
+    const lane = Math.max(0, Math.min(1, Math.round(Number(frozen.lane) || 0)));
+    const sampleId = typeof frozen.sampleId === 'string' ? frozen.sampleId : '';
+    // The sample id is the clip's identity. A saved file can have a clip on a
+    // newer lane than the freeze record names; adopt that lane below.
+    const clip = (song.clips ?? []).find((c) => c.sampleId === sampleId);
+    const playable = clip ? clipVoice(song, clip) : null;
+    const suspended = (Array.isArray(frozen.suspended) ? frozen.suspended : [])
+      .filter((item) => Number.isInteger(item?.instrument))
+      .map((item) => ({
+        instrument: Math.max(0, Math.min(song.instruments.length - 1, item.instrument)),
+        gain: Number.isFinite(item.gain) ? Math.max(0, Math.min(1.2, item.gain)) : 0.85,
+      }));
+    if (!sampleId || !song.samples?.[sampleId] || !clip || !playable) {
+      for (const item of suspended) {
+        const inst = song.instruments[item.instrument];
+        if (inst) inst.gain = item.gain;
+      }
+      if (typeof frozen.wasMuted === 'boolean') track.mute = frozen.wasMuted;
+      track.freeze = undefined;
+      return;
+    }
+    track.freeze = {
+      lane,
+      sampleId,
+      instrument: Number.isInteger(frozen.instrument)
+        ? Math.max(0, Math.min(song.instruments.length - 1, frozen.instrument))
+        : 0,
+      row: Math.max(0, Math.round(Number(frozen.row) || 0)),
+      rows: Math.max(1, Math.round(Number(frozen.rows) || 1)),
+      laneGain: Number.isFinite(frozen.laneGain) ? Math.max(0, Math.min(1, frozen.laneGain)) : 0.9,
+      laneMute: Boolean(frozen.laneMute),
+      wasMuted: Boolean(frozen.wasMuted),
+      suspended,
+    };
+    // A clip moved while frozen is still the same audio. Move the lane marker
+    // and the source fader with it; if that lane is owned by another freeze,
+    // restore the source instead of leaving it muted and suspended.
+    if (
+      Math.max(0, Math.round(clip.track ?? 0)) !== lane &&
+      !adoptFrozenLane(song, trackIndex, clip)
+    ) {
+      for (const item of suspended) {
+        const inst = song.instruments[item.instrument];
+        if (inst) inst.gain = item.gain;
+      }
+      if (typeof frozen.wasMuted === 'boolean') track.mute = frozen.wasMuted;
+      track.freeze = undefined;
+      return;
+    }
+    // A loaded freeze is already committed; keep its source instruments out of
+    // the render path even if the saved gain was stale.
+    for (const item of suspended) {
+      const inst = song.instruments[item.instrument];
+      if (inst) inst.gain = 0;
+    }
+  });
+  (song.audioTracks ?? []).forEach((lane) => {
+    if (lane.freezeOf !== undefined && !song.tracks[lane.freezeOf]?.freeze) delete lane.freezeOf;
+  });
   // The video is a reference, not a sample: a file that has moved is still
   // named here, and the arranger offers Relink rather than failing the load.
   song.video = normaliseVideo((src as { video?: unknown }).video);
@@ -8919,6 +9503,7 @@ function adoptSong(song: Song, message: string): void {
   // The host still holds the previous song's instrument chains and insert
   // slots; an opened project has to send its own before its plugins load.
   pushAllChains();
+  cpuPanel?.render();
   void restorePlugins(song);
 }
 
@@ -9315,6 +9900,7 @@ function handleMeters({ peaks, master }: MeterState): void {
   view.setMeters(peaks);
   const bar = $('master-meter').firstElementChild as HTMLElement | null;
   if (bar) bar.style.width = `${Math.min(100, master * 190).toFixed(1)}%`;
+  cpuPanel?.setPeak(master);
 }
 
 /**
@@ -9927,7 +10513,14 @@ function init(): void {
     primaryNoteLabel: (degree) => view.primaryNoteLabel(degree),
     view: () => view,
     octave: () => state.octave,
-    write: (row, track, degree) => view.writeNoteAt(row, track, degree),
+    write: (row, track, degree, len) => {
+      const before = trackVoices(state.song.tracks[track]);
+      const wrote = view.writeNoteAt(row, track, degree, len);
+      // A chord can raise the track's voice limit. The strip shows that limit,
+      // so rebuild it when the number changes rather than leave a stale "mono".
+      if (trackVoices(state.song.tracks[track]) !== before) renderMixer();
+      return wrote;
+    },
     erase: (row, track, degree) => view.removeNoteAt(row, track, degree),
     eraseMany: (notes) => view.removeNotesAt(notes),
     transposeMany: (notes, delta) => view.transposeNotesAt(notes, delta),
@@ -10132,7 +10725,9 @@ function init(): void {
     audioLaneChanged: (track) => {
       const lane = state.song.audioTracks?.[track];
       if (!lane) return;
-      nativeEngine.setTrackAudible(18 + track, !lane.mute);
+      const source = lane.freezeOf !== undefined ? state.song.tracks[lane.freezeOf] : undefined;
+      const anySolo = state.song.tracks.some((t) => t.solo);
+      nativeEngine.setTrackAudible(18 + track, !lane.mute && (!source || frozenLaneAudible(source, anySolo)));
       nativeEngine.setTrackMix(18 + track, lane.gain);
     },
     mixerChanged: () => {
@@ -10143,7 +10738,9 @@ function init(): void {
       (state.song.returns ?? []).forEach((bus, i) => nativeEngine.setReturn(i, bus));
       // The patch graph can now write the two audio seqtrack faders as well.
       (state.song.audioTracks ?? []).forEach((lane, i) => {
-        nativeEngine.setTrackAudible(18 + i, !lane.mute);
+        const source = lane.freezeOf !== undefined ? state.song.tracks[lane.freezeOf] : undefined;
+        const anySolo = state.song.tracks.some((t) => t.solo);
+        nativeEngine.setTrackAudible(18 + i, !lane.mute && (!source || frozenLaneAudible(source, anySolo)));
         nativeEngine.setTrackMix(18 + i, lane.gain);
       });
     },
@@ -10155,6 +10752,12 @@ function init(): void {
     },
   };
   studio = new Studio(studioHost);
+  cpuPanel = new CpuPanel({
+    song: () => state.song,
+    freeze: (track) => freezeTrack(track),
+    unfreeze: (track) => unfreezeTrack(track),
+    canFreeze: () => nativeEngine.connected,
+  });
   // The grid and the roll are two faces of one edit: whenever the grid paints,
   // the roll follows if it is the visible face. The hook sits before the grid's
   // own early return, so it still runs while the grid is hidden.
@@ -10167,6 +10770,7 @@ function init(): void {
   arranger = new Arranger($('arranger-canvas') as HTMLCanvasElement, {
     song: () => state.song,
     select: (order) => selectOrder(order),
+    removeClip: (index) => removeAudioClip(index),
     changed: (label) => {
       commit(label);
       renderOrder();
@@ -10304,9 +10908,45 @@ function init(): void {
   const chordAt = (id: string | null): { shape: ChordShape; root: number } | null => {
     if (!id) return null;
     const root = view.chordRoot();
-    const shape = id === SCALE_CHORD_ID ? scaleChord(state.song.tuning, root) : chordById(id);
+    const t = state.song.tuning;
+    let shape: ChordShape | null;
+    if (id === SCALE_CHORD_ID) {
+      shape = scaleChord(t, root);
+    } else if (id.startsWith('custom:')) {
+      const saved = loadChordLibrary().chords.find((chord) => `custom:${chord.id}` === id);
+      shape = saved ? resolveSavedChord(t, root, saved) : null;
+    } else {
+      shape = chordById(id);
+    }
     return shape ? { shape, root } : null;
   };
+  const chordLibrary = new ChordLibraryUI({
+    tuning: () => state.song.tuning,
+    root: () => view.chordRoot(),
+    current: () => ({ shape: state.chord, write: state.chordWrite }),
+    useChord: (saved: SavedChord) => {
+      const shape = resolveSavedChord(state.song.tuning, view.chordRoot(), saved);
+      if (!shape) return false;
+      state.chord = shape;
+      const next = writeFor(saved, state.chordWrite);
+      if (next.start !== null) {
+        next.start = Math.max(0, Math.min(state.song.tracks.length - 1, next.start));
+      }
+      state.chordWrite = next;
+      try {
+        localStorage.setItem('edo.chord', shape.id);
+        localStorage.setItem('edo.chordwrite', JSON.stringify(state.chordWrite));
+      } catch {
+        // Storage may be unavailable; the voicing still applies.
+      }
+      syncChordButton();
+      updateStatusLine();
+      return true;
+    },
+    addProgression: (progression: SavedProgression) => addProgressionToOrder(progression),
+    refreshOrder: () => renderOrder(),
+    status: (text) => setStatus(text),
+  });
   const chordWheel = new ChordWheel(
     () => state.song.tuning,
     () => state.chord,
@@ -10352,6 +10992,10 @@ function init(): void {
       tracks: () => state.song.tracks.length,
       record: () => recordHover,
       setRecord: setRecordHover,
+      openLibrary: () => {
+        chordWheel.close();
+        chordLibrary.open();
+      },
       audition: (chord) => auditionChord(chord.shape, chord.root),
       auditionStop: () => engine.chordOff(state.instrument),
       // A shape dragged out of the ring is shown where it would land, then
@@ -10391,6 +11035,7 @@ function init(): void {
     },
   );
   chordWheel.mount();
+  $('btn-chord-library').onclick = () => chordLibrary.open();
   function syncChordButton(): void {
     chordBtn.textContent = state.chord ? `Chord ${state.chord.name}` : 'Chord —';
     chordBtn.classList.toggle('on', Boolean(state.chord));
@@ -10401,7 +11046,7 @@ function init(): void {
   }
   try {
     const saved = localStorage.getItem('edo.chord');
-    state.chord = saved ? chordById(saved) : null;
+    state.chord = saved ? chordAt(saved)?.shape ?? null : null;
   } catch {
     state.chord = null;
   }
@@ -10545,6 +11190,19 @@ function init(): void {
     commit('loop');
   };
 
+  // Tracker focus hides the two side rails so the pattern gets the whole
+  // window. The rails and every control stay in the page, so nothing is lost.
+  const focusBtn = $('btn-focus');
+  const setTrackerFocus = (on: boolean): void => {
+    document.body.classList.toggle('tracker-focus', on);
+    focusBtn.classList.toggle('on', on);
+    focusBtn.setAttribute('aria-pressed', String(on));
+    view.draw();
+    roll.draw();
+  };
+  focusBtn.setAttribute('aria-pressed', 'false');
+  focusBtn.onclick = () => setTrackerFocus(!document.body.classList.contains('tracker-focus'));
+
   $('btn-undo').onclick = undoEdit;
   $('btn-redo').onclick = redoEdit;
 
@@ -10576,10 +11234,10 @@ function init(): void {
   updateHistoryButtons();
 
   const themeSel = $('in-theme') as HTMLSelectElement;
-  for (const [label, legacy] of [['Renoise themes', false], ['More (older themes)', true]] as const) {
+  for (const { label, match } of themeGroups()) {
     const group = document.createElement('optgroup');
     group.label = label;
-    for (const t of themes().filter((x) => Boolean(x.legacy) === legacy)) {
+    for (const t of themes().filter(match)) {
       const opt = document.createElement('option');
       opt.value = t.id;
       opt.textContent = t.name;
@@ -10593,6 +11251,9 @@ function init(): void {
     view.draw();
     // The pads are canvases too, and their colours came from the last theme.
     for (const paint of padPaints) paint(null);
+    // The static voice figure and envelope curves read the palette when they
+    // paint; rebuild the editor so none of them keep the old theme.
+    renderInstrumentEditor();
   };
 
   // Readable-font toggle: OpenDyslexic for the panels and controls.
@@ -10734,16 +11395,99 @@ function init(): void {
   chainEl.addEventListener('scroll', syncChainMore, { passive: true });
   new ResizeObserver(syncChainMore).observe(chainEl);
   syncChainMore();
-  $('btn-inst-collapse').onclick = () => {
+  // Workspace folds: every panel header closes its panel, and the choice is
+  // remembered for the next launch. The left rail is one panel, so folding
+  // Tuning gives its width back to the pattern and leaves a narrow tab; the
+  // right sections keep their headers so one can be shut without the others.
+  const FOLD_KEY = 'edo.folds';
+  const readFolds = (): Record<string, boolean> => {
+    try {
+      const raw = localStorage.getItem(FOLD_KEY);
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, boolean>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  const writeFolds = (folds: Record<string, boolean>): void => {
+    try {
+      localStorage.setItem(FOLD_KEY, JSON.stringify(folds));
+    } catch {
+      // Private browsing can refuse storage; the folds still work this session.
+    }
+  };
+  const panelFolds = readFolds();
+
+  const setDockCollapsed = (collapsed: boolean, persist = true): void => {
     const dock = $('inst-dock');
-    const collapsed = dock.classList.toggle('collapsed');
+    dock.classList.toggle('collapsed', collapsed);
     const btn = $('btn-inst-collapse');
     btn.textContent = collapsed ? '▴' : '▾';
     btn.title = collapsed ? 'Expand the instrument panel' : 'Collapse the instrument panel';
+    if (persist) {
+      panelFolds.dock = collapsed;
+      writeFolds(panelFolds);
+    }
     // The pattern canvas fills the space the dock gives back.
     view.resize();
     view.draw();
   };
+  $('btn-inst-collapse').onclick = () =>
+    setDockCollapsed(!$('inst-dock').classList.contains('collapsed'));
+  setDockCollapsed(panelFolds.dock === true, false);
+
+  for (const panel of document.querySelectorAll<HTMLElement>(
+    '#left > .panel, #right > .panel',
+  )) {
+    const head = panel.querySelector<HTMLElement>(':scope > h2');
+    if (!head) continue;
+    const first = head.firstChild;
+    const title = (first?.textContent ?? head.textContent ?? '').trim() || 'Panel';
+    if (first && first.nodeType === Node.TEXT_NODE) {
+      const span = document.createElement('span');
+      span.className = 'panel-title';
+      span.textContent = title;
+      head.replaceChild(span, first);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'panel-toggle';
+    btn.textContent = '▾';
+    btn.setAttribute('aria-expanded', 'true');
+    btn.setAttribute('aria-label', `Collapse the ${title} panel`);
+    btn.title = `Collapse the ${title} panel`;
+    head.prepend(btn);
+    const rail = panel.parentElement?.id === 'left' ? panel.parentElement : null;
+    const setFolded = (collapsed: boolean, persist = true): void => {
+      panel.classList.toggle('collapsed', collapsed);
+      rail?.classList.toggle('rail-collapsed', collapsed);
+      btn.textContent = collapsed ? '▸' : '▾';
+      const label = `${collapsed ? 'Expand' : 'Collapse'} the ${title} panel`;
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      if (persist) {
+        panelFolds[title] = collapsed;
+        writeFolds(panelFolds);
+      }
+      if (rail) {
+        view.resize();
+        view.draw();
+      }
+    };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setFolded(!panel.classList.contains('collapsed'));
+    });
+    head.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button, input, select, a')) return;
+      setFolded(!panel.classList.contains('collapsed'));
+    });
+    setFolded(panelFolds[title] === true, false);
+  }
 
   // The dock's top edge drags. The grown effect cards (Philtermangler, kijambiya)
   // need more than the default height, and the pattern editor should only give
@@ -10839,8 +11583,16 @@ function init(): void {
   }
 
   $('btn-euclid').onclick = () => openEuclid();
-  $('btn-euclid-close').onclick = () => closeEuclid();
-  $('btn-euclid-cancel').onclick = () => closeEuclid();
+  $('tab-euclid').onclick = () => selectRhythmTab('euclid');
+  $('tab-gen').onclick = () => selectRhythmTab('gen');
+  $('rhythm-tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const next: RhythmTab = rhythmTab === 'euclid' ? 'gen' : 'euclid';
+    selectRhythmTab(next);
+    $(next === 'euclid' ? 'tab-euclid' : 'tab-gen').focus();
+  });
+  $('btn-euclid-cancel').onclick = () => closeRhythm();
   $('btn-euclid-fill').onclick = () => fillEuclid();
   $('btn-euclid-add').onclick = () => {
     euclidLines.push({ ...(euclidLines[euclidLines.length - 1] ?? euclidSeedLines()[0]!), track: Math.min(euclidLines.length, state.song.tracks.length - 1) });
@@ -10852,13 +11604,9 @@ function init(): void {
     saveEuclid();
     renderEuclid();
   };
-  $('euclid-modal').addEventListener('mousedown', (e) => {
-    if (e.target === $('euclid-modal')) closeEuclid();
-  });
-
   $('btn-generate').onclick = () => openGenerative();
-  $('btn-gen-close').onclick = () => closeGenerative();
-  $('btn-gen-cancel').onclick = () => closeGenerative();
+  $('btn-gen-close').onclick = () => closeRhythm();
+  $('btn-gen-cancel').onclick = () => closeRhythm();
   $('btn-gen-write').onclick = () => writeGenerative();
   $('btn-gen-dice').onclick = () => {
     $input('gen-seed').value = String(Math.floor(Math.random() * 2147483645) + 1);
@@ -10879,7 +11627,7 @@ function init(): void {
     refreshGenerative();
   });
   $('gen-modal').addEventListener('mousedown', (e) => {
-    if (e.target === $('gen-modal')) closeGenerative();
+    if (e.target === $('gen-modal')) closeRhythm();
   });
 
   $('btn-scale-close').onclick = () => closeScaleExplorer();
@@ -10949,9 +11697,7 @@ function init(): void {
     // field, a select or a sheet owns the keyboard, editing commands must not
     // reach the song behind it. Deliberate File actions still work.
     const active = document.activeElement as HTMLElement | null;
-    const typing =
-      !!active &&
-      (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable);
+    const typing = isTextEntry(active);
     const sheet = document.querySelector('.modal:not(.hidden), .clear-ask');
     if ((typing || sheet) && !menuFileActions.has(id)) return;
     if (id === 'preferences') openPreferences();
@@ -11152,11 +11898,13 @@ function init(): void {
 
   setMascot(false);
 
+  bindProgressionDrop();
   $('btn-order-add').onclick = () => {
     state.song.order.push(state.patternIndex);
     renderOrder();
     renderSongInfo();
     commit('order');
+    cpuPanel?.render();
   };
   $('btn-order-del').onclick = () => {
     if (state.song.order.length <= 1) return;
@@ -11165,6 +11913,7 @@ function init(): void {
     renderOrder();
     renderSongInfo();
     commit('order');
+    cpuPanel?.render();
   };
   $('btn-pat-add').onclick = () => newPattern();
   $('btn-pat-dupe').onclick = () => duplicatePattern();
@@ -11179,10 +11928,14 @@ function init(): void {
   syncPatternLength();
 
   bindEngine(nativeEngine);
-  nativeEngine.onStatus = (m) => setStatus(m);
+  nativeEngine.onStatus = (m) => {
+    setStatus(m);
+    cpuPanel?.render();
+  };
   nativeEngine.setScopeStream(true);
   // The shell restarts the host after a crash; put the session back.
   nativeEngine.onHostRestarted = () => {
+    cpuPanel?.setPeak(0);
     // A fresh host holds none of the mix, sends, VCAs, returns, modulation or
     // samples. They live in the page, so they go back on before the slow plugin
     // reload — a keyboard audition during the restore is not silent, and a
@@ -11213,6 +11966,7 @@ function init(): void {
   };
 
   nativeEngine.onHostGaveUp = () => {
+    cpuPanel?.setPeak(0);
     // The host is not coming back this time, so the intent is a dead end: clear
     // it here, and leave the status line to the host's own reason for giving up.
     // A window waiting on a restart cannot open while there is no host either.
@@ -11225,6 +11979,7 @@ function init(): void {
   };
 
   nativeEngine.onHostStopped = () => {
+    cpuPanel?.setPeak(0);
     // The host says the transport is not running, whatever the page last
     // believed: the button goes out with it rather than staying lit over silence.
     clearTransport();
@@ -11232,6 +11987,7 @@ function init(): void {
   };
 
   nativeEngine.onHostSilent = () => {
+    cpuPanel?.setPeak(0);
     // The socket is still open but nothing is coming back, so this is the case
     // the close path never sees: the host is wedged, and the transport is over.
     clearTransport();
@@ -11282,6 +12038,7 @@ function init(): void {
   };
 
   window.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement | null;
     // The guide is modal: Space, letters and the transport keys belong to it
     // until it closes, rather than writing notes into the pattern behind it.
     if (document.querySelector('.workflow-modal')) return;
@@ -11294,9 +12051,24 @@ function init(): void {
     // through and write into the grid behind it.
     const openSheet = document.querySelector<HTMLElement>('.modal:not(.hidden), .clear-ask');
     if (openSheet) {
+      // In the shared rhythm window the two shortcuts switch tabs, or close
+      // the window when their own tab is already showing. Text fields keep
+      // their keys, so typing a note or a seed is never interrupted.
+      if (openSheet.id === 'gen-modal' && (e.metaKey || e.ctrlKey) && !isTextEntry(target)) {
+        if (e.key === 'e' || e.key === 'E') {
+          e.preventDefault();
+          toggleRhythmTab('euclid');
+          return;
+        }
+        if (e.key === 'g' || e.key === 'G') {
+          e.preventDefault();
+          toggleRhythmTab('gen');
+          return;
+        }
+      }
       if (openSheet.id === 'gen-modal' && e.key === 'Escape') {
         e.preventDefault();
-        closeGenerative();
+        closeRhythm();
         return;
       }
       // The help sheet has no keyboard close of its own; keep Escape and ?
@@ -11307,8 +12079,23 @@ function init(): void {
       }
       return;
     }
-    const target = e.target as HTMLElement | null;
-    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+    if (target) {
+      const formControl =
+        /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName) || target.isContentEditable;
+      if (formControl) {
+        // Text fields keep every key, including their own undo. A checkbox,
+        // slider, select or button has no text undo of its own, so only the
+        // editing keys reach the song; every other key still belongs to it,
+        // except the two rhythm shortcuts, so the button that opened the
+        // window can open it again after close returns focus there.
+        if (isTextEntry(target)) return;
+        const undoKey =
+          (e.metaKey || e.ctrlKey) &&
+          (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y');
+        const rhythmKey = (e.metaKey || e.ctrlKey) && /^[eg]$/i.test(e.key);
+        if (!undoKey && !rhythmKey) return;
+      }
+    }
     // A user keymap is checked before the built-ins, so a recorded combination
     // is the one that runs. Only explicit assignments are matched here; the
     // defaults still belong to the long keydown path below.
@@ -11367,14 +12154,12 @@ function init(): void {
     }
     if (mod && (e.key === 'e' || e.key === 'E')) {
       e.preventDefault();
-      if ($('euclid-modal').classList.contains('hidden')) openEuclid();
-      else closeEuclid();
+      toggleRhythmTab('euclid');
       return;
     }
     if (mod && (e.key === 'g' || e.key === 'G')) {
       e.preventDefault();
-      if ($('gen-modal').classList.contains('hidden')) openGenerative();
-      else closeGenerative();
+      toggleRhythmTab('gen');
       return;
     }
     // The chord wheel from the keyboard: the same toggle the toolbar button is,
@@ -11405,6 +12190,12 @@ function init(): void {
     if (e.altKey && !e.shiftKey && e.code === 'KeyR') {
       e.preventDefault();
       setAutoRecord(!state.autoRecord);
+      return;
+    }
+    // Tracker focus from the keyboard, beside the other view accelerators.
+    if (e.altKey && !mod && !e.shiftKey && e.code === 'KeyF') {
+      e.preventDefault();
+      setTrackerFocus(!document.body.classList.contains('tracker-focus'));
       return;
     }
     // Radium's piano-roll key, in the same place: Alt+P opens the roll, and

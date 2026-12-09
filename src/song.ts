@@ -15,10 +15,12 @@ export interface Cell {
    * song written before this read exactly as they did. Never holds a sentinel.
    */
   chord?: number[];
+  /** How many tracks a monophonic chord writer filled, including this one. */
+  voiceSpan?: number;
   inst: number | null;
   /** 0..64 */
   vol: number | null;
-  /** Effect command 0-F with a byte argument. */
+  /** Effect command 0–1F with a byte argument; G–V draw as letters. */
   fx: { cmd: number; val: number } | null;
   /**
    * Micro-time, in ticks from the start of the row. A row is `song.speed`
@@ -83,6 +85,25 @@ export interface Track {
   vca?: number | null;
   /** Post-fader send level into each return bus, by return number, 0..1. */
   sends?: number[];
+  /** The committed audio for this track, when it is frozen. */
+  freeze?: TrackFreeze;
+}
+
+/** A track committed to audio: where its clip lives and how to undo the freeze. */
+export interface TrackFreeze {
+  /** Empty audio lane that holds the whole-song clip. */
+  lane: number;
+  sampleId: string;
+  /** The clean sampler instrument the clip plays through. */
+  instrument: number;
+  row: number;
+  rows: number;
+  laneGain: number;
+  laneMute: boolean;
+  wasMuted: boolean;
+  /** Instruments this track had to itself while frozen; their gain is zeroed
+   *  so a hosted plugin or insert chain stops costing CPU until unfreeze. */
+  suspended?: Array<{ instrument: number; gain: number }>;
 }
 
 /** How many return buses and VCA groups a song has. */
@@ -113,7 +134,19 @@ export interface Vca {
  * soloed only the soloed tracks (and the solo-safe ones) are heard.
  */
 export function trackAudible(track: Track, anySolo: boolean): boolean {
-  if (track.mute) return false;
+  // A frozen source never plays its notes beside the clip that replaced them,
+  // even if its mute button was toggled after the freeze.
+  if (track.freeze || track.mute) return false;
+  return anySolo ? Boolean(track.solo || track.soloSafe) : true;
+}
+
+/**
+ * A frozen lane follows the source track's solo state, but not the mute the
+ * freeze itself placed on the source. Its saved mute is the one that counts.
+ */
+export function frozenLaneAudible(track: Track, anySolo: boolean): boolean {
+  const muted = track.freeze ? track.freeze.wasMuted : track.mute;
+  if (muted) return false;
   return anySolo ? Boolean(track.solo || track.soloSafe) : true;
 }
 
@@ -186,6 +219,8 @@ export interface AudioTrack {
   name: string;
   gain: number;
   mute: boolean;
+  /** Set on a lane that carries a frozen track, so solo follows the source. */
+  freezeOf?: number;
   /** Absolute rows: recording only lands between these when punch is on. */
   punch: boolean;
   punchIn: number;
@@ -469,6 +504,9 @@ export interface Instrument {
   smpLfo?: SmpLfo;
   /** Key ranges, in the order they were added. Empty means nothing sounds. */
   zones?: Zone[];
+  /** True on the private sampler that plays frozen clips. It is a role, not a
+   *  name, so a user instrument called “Frozen audio” cannot receive the zones. */
+  frozen?: boolean;
   /** What modulates this instrument: its sources and their routes. Absent means
    *  nothing is routed, which is what every older song is. */
   mod?: ModMatrix;
@@ -942,6 +980,13 @@ export interface Song {
   patch?: PatchGraph;
   /** CC assignments saved with the song. */
   midiLearn?: MidiLearnBinding[];
+  /**
+   * The step-effect rule this song plays by: true holds a value effect from its
+   * row until the next note, false gives every effect the one row it had before
+   * 0.3.0. Absent in a file written before the rule is false, so an old song
+   * opens and sounds as it was saved.
+   */
+  fxHold?: boolean;
   tuning: Tuning;
   tracks: Track[];
   instruments: Instrument[];
@@ -984,6 +1029,9 @@ export const WAVES: Wave[] = ['sine', 'saw', 'square', 'triangle', 'pulse', 'noi
 /** The most notes one track can sound at once. */
 export const MAX_VOICES = 8;
 
+/** Voice count a new track starts with: enough for a chord, not the full eight. */
+export const DEFAULT_TRACK_VOICES = 4;
+
 /** A track's voice count, clamped. The sequencer and the host both read this. */
 export function trackVoices(track: Track | undefined | null): number {
   const raw = Math.floor(Number(track?.voices ?? 1));
@@ -1004,6 +1052,33 @@ export function cellNotes(cell: Cell | undefined | null): number[] {
   return out;
 }
 
+/**
+ * Add a note to a cell as another voice. The first note becomes the primary
+ * note; later notes join the chord. A track whose voice limit is too low is
+ * raised to fit, up to MAX_VOICES, so the piano roll never has to replace an
+ * existing note just to add one. A cell already at the limit is left alone.
+ */
+export function addCellNote(
+  cell: Cell,
+  track: Track | undefined,
+  degree: number,
+): 'added' | 'present' | 'full' {
+  const note = Math.round(degree);
+  const notes = cellNotes(cell);
+  if (notes.includes(note)) return 'present';
+  if (notes.length >= MAX_VOICES) return 'full';
+  if (notes.length === 0) {
+    cell.note = note;
+    cell.chord = undefined;
+  } else {
+    if (track && notes.length >= trackVoices(track)) {
+      track.voices = Math.min(MAX_VOICES, notes.length + 1);
+    }
+    cell.chord = [...(cell.chord ?? []), note];
+  }
+  return 'added';
+}
+
 /** Put a chord in one cell, sliced to `voices` notes. Returns how many landed. */
 export function setCellNotes(cell: Cell, notes: readonly number[], voices: number): number {
   const keep = notes.filter((n) => Number.isInteger(n) && n >= 0).slice(0, Math.max(1, voices));
@@ -1021,10 +1096,59 @@ export function emptyCell(): Cell {
   return { note: null, inst: null, vol: null, fx: null };
 }
 
+/**
+ * Read one cell from a saved song or an undo snapshot. Empty values must stay
+ * empty: `Number(null)` is 0, so a plain numeric cast would turn every blank
+ * cell into a note, an instrument and a level.
+ */
+export function normaliseCell(raw: unknown, lines: number, speed: number): Cell {
+  const c = (raw ?? {}) as Partial<Cell>;
+  const n = (v: unknown): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const x = Number(v);
+    return Number.isInteger(x) ? x : null;
+  };
+  const note = n(c.note);
+  const rawChord = Array.isArray(c.chord) ? (c.chord as unknown[]) : null;
+  const chord = rawChord
+    ? rawChord
+        .map((v) => (v === null || v === undefined || v === '' ? NaN : Number(v)))
+        .filter((v) => Number.isInteger(v) && v >= 0)
+    : undefined;
+  const fx = c.fx && Number.isFinite(c.fx.cmd) && Number.isFinite(c.fx.val)
+    ? { cmd: Math.max(0, Math.min(31, Math.round(c.fx.cmd))), val: Math.max(0, Math.min(255, Math.round(c.fx.val))) }
+    : null;
+  const at = Number(c.at);
+  const len = Number(c.len);
+  const dup = c.dup
+    ? {
+        count: Math.max(0, Math.min(8, Math.round(Number(c.dup.count) || 0))),
+        time: Math.max(0, Math.min(256, Math.round(Number(c.dup.time) || 0))),
+        chance: Math.max(0, Math.min(1, Number(c.dup.chance ?? 1))),
+        vel: Math.max(0, Math.min(1, Number(c.dup.vel ?? 0.75))),
+        pitch: Math.round(Math.max(-128, Math.min(128, Number(c.dup.pitch) || 0))),
+      }
+    : undefined;
+  const out: Cell = {
+    note,
+    chord: chord && chord.length ? chord : undefined,
+    inst: n(c.inst),
+    vol: n(c.vol),
+    fx,
+  };
+  if (Number.isFinite(at) && at > 0) {
+    out.at = Math.max(0, Math.min(Math.max(1, Math.round(speed)) - 1, Math.round(at)));
+  }
+  if (Number.isFinite(len) && len > 0) out.len = Math.max(1, Math.min(lines * 64, Math.round(len)));
+  if (dup && dup.count > 0) out.dup = dup;
+  return out;
+}
+
 export function cloneCell(c: Cell): Cell {
   return {
     note: c.note,
     chord: c.chord ? [...c.chord] : undefined,
+    voiceSpan: c.voiceSpan,
     inst: c.inst,
     vol: c.vol,
     fx: c.fx ? { cmd: c.fx.cmd, val: c.fx.val } : null,
@@ -1191,6 +1315,9 @@ const TRACK_NAMES = Array.from({ length: 8 }, (_, i) => trackName(i));
 export function blankSong(lines = 64): Song {
   const tracks: Track[] = TRACK_NAMES.map((name) => ({
     name,
+    // A new track is polyphonic. The mixer can still bring it back to one
+    // voice, but the piano roll can build a chord without a detour.
+    voices: DEFAULT_TRACK_VOICES,
     gain: 0.85,
     pan: 0.5,
     mute: false,
@@ -1207,6 +1334,9 @@ export function blankSong(lines = 64): Song {
     swing: 0,
     tempoLane: [],
     chase: true,
+    // New songs play the step-effect rule the release brought: a value holds
+    // until the next note. A file without this flag keeps its one-row effects.
+    fxHold: true,
     audioTracks: [
       { name: 'Audio 1', gain: 0.9, mute: false, punch: false, punchIn: 0, punchOut: 64 },
       { name: 'Audio 2', gain: 0.9, mute: false, punch: false, punchIn: 0, punchOut: 64 },
@@ -1289,6 +1419,76 @@ export function defaultSong(): Song {
   }
   p0.rows[0]![5] = { note: 36, inst: 5, vol: 40, fx: null };
   p0.rows[32]![5] = { note: 36, inst: 5, vol: 40, fx: null };
+
+  // Pattern 01 is the B section: the same band on a Cm–Ab–Eb–Bb turn, so the
+  // second order slot is music instead of 64 silent rows.
+  const p1 = song.patterns[1]!;
+  p1.name = 'B · Cm–Ab–Eb–Bb';
+  const bRoots = [24, 24, 20, 20, 27, 27, 22, 22];
+  for (let bar = 0; bar < 8; bar++) {
+    const row = bar * 8;
+    const root = bRoots[bar]!;
+    p1.rows[row]![0] = { note: root, inst: 0, vol: 30, fx: null };
+    p1.rows[row + 4]![0] = { note: root + 7, inst: 0, vol: 22, fx: null };
+    p1.rows[row + 6]![0] = { note: root + 12, inst: 0, vol: 24, fx: null };
+  }
+  const bLead: Array<[number, number]> = [
+    [0, 60],
+    [2, 63],
+    [4, 67],
+    [6, 63],
+    [8, 60],
+    [10, 58],
+    [12, 55],
+    [14, 58],
+    [16, 56],
+    [18, 60],
+    [20, 63],
+    [22, 60],
+    [24, 56],
+    [26, 55],
+    [28, 51],
+    [30, 55],
+    [32, 58],
+    [34, 63],
+    [36, 67],
+    [38, 70],
+    [40, 63],
+    [42, 67],
+    [44, 70],
+    [46, 67],
+    [48, 65],
+    [50, 62],
+    [52, 58],
+    [54, 62],
+    [56, 65],
+    [58, 63],
+    [60, 58],
+    [62, 55],
+  ];
+  for (const [row, deg] of bLead) {
+    p1.rows[row]![1] = { note: deg, inst: 1, vol: 24, fx: null };
+  }
+  const bChords: Array<[number, number[]]> = [
+    [0, [48, 51, 55]],
+    [16, [44, 48, 51]],
+    [32, [51, 55, 58]],
+    [48, [46, 50, 53]],
+  ];
+  for (const [row, voicing] of bChords) {
+    for (const [i, deg] of voicing.entries()) {
+      p1.rows[row]![2 + i] = { note: deg, inst: 2, vol: 20 - i * 4, fx: null };
+    }
+  }
+  for (let row = 0; row < 64; row += 16) {
+    p1.rows[row]![5] = { note: 36, inst: 5, vol: 40, fx: null };
+  }
+  for (let row = 8; row < 64; row += 16) {
+    p1.rows[row]![6] = { note: 48, inst: 6, vol: 30, fx: null };
+  }
+  for (let row = 2; row < 64; row += 4) {
+    p1.rows[row]![7] = { note: 60, inst: 7, vol: row % 8 === 2 ? 22 : 16, fx: null };
+  }
 
   return song;
 }

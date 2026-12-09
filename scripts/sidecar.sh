@@ -21,9 +21,16 @@ done
 
 cd ..
 triple="$(rustup run stable rustc -vV | sed -n 's/^host: //p')"
-out="src-tauri/binaries/edo-host-$triple"
 mkdir -p src-tauri/binaries
+out="src-tauri/binaries/edo-host-$triple"
 lipo -create -output "$out" \
   native/target/aarch64-apple-darwin/release/edo-host \
   native/target/x86_64-apple-darwin/release/edo-host
-echo "sidecar: $(lipo -archs "$out") -> $out"
+# A universal build asks for each architecture's slice and may also ask for the
+# universal-apple-darwin name. This one file already carries both slices, so it
+# is copied under each name the bundler can request.
+for target in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; do
+  dest="src-tauri/binaries/edo-host-$target"
+  [ "$dest" = "$out" ] || cp "$out" "$dest"
+done
+echo "sidecar: $(lipo -archs "$out") -> $out (+ per-target copies)"

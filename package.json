@@ -6,6 +6,8 @@
   "description": "Microtonal tracker sequencer with any-EDO tuning",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5177",
+    "roto": "vite --config roto/vite.config.ts",
+    "roto:check": "tsc -p roto/tsconfig.json && vite build --config roto/vite.config.ts",
     "manual": "bun scripts/manual.ts",
     "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:stepfx && bun run check:samples && bun run check:demos && bun run check:vector && bun run check:tuning && bun run check:chords && bun run check:cpu && bun run check:generative && bun run check:kijambiya && bun run check:themes && tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
@@ -21,6 +23,7 @@
     "app:build:windows": "bun run app:sync-sidecar && tauri build",
     "app:sync-sidecar": "bun scripts/sidecar.mjs",
     "app:dmg:unsigned": "sh scripts/make-unsigned-dmg.sh",
+    "app:dmg:unsigned:universal": "ARCH=universal sh scripts/make-unsigned-dmg.sh",
     "check:notation": "bun scripts/check-notation.ts",
     "check:blockops": "bun scripts/check-blockops.ts",
     "check:pianoroll": "bun scripts/check-pianoroll.ts",

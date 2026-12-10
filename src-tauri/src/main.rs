@@ -28,6 +28,8 @@ const HOST_PORT: u16 = 8767;
 /// SIGTERM; there the host is ended through its process handle instead.
 #[cfg(unix)]
 const SIGTERM: i32 = 15;
+#[cfg(unix)]
+const SIGKILL: i32 = 9;
 /// How long the host gets to run its plugin teardown before being forced.
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_millis(1500);
@@ -75,18 +77,33 @@ impl Drop for RelaunchFlag<'_> {
 fn stop_host(child: &mut Child) {
     #[cfg(unix)]
     {
-        unsafe { kill(child.id() as i32, SIGTERM) };
+        // The host leads its own process group (see `spawn_host`). Signal the
+        // group, not just the host: scan probes and sandbox helpers are in it,
+        // and one left behind could keep the port it inherited, or keep a
+        // hung plugin alive after the app has gone.
+        let group = -(child.id() as i32);
+        if unsafe { kill(group, SIGTERM) } != 0 {
+            unsafe { kill(child.id() as i32, SIGTERM) };
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             match child.try_wait() {
-                Ok(Some(_)) => return,
+                Ok(Some(_)) => break,
                 Ok(None) => std::thread::sleep(Duration::from_millis(50)),
                 Err(_) => break,
             }
         }
+        // A probe can still be alive after the host it belonged to has gone.
+        if unsafe { kill(group, SIGKILL) } != 0 {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(not(unix))]
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 /// Another instance (or `bun run host` during development) may already own the
@@ -96,6 +113,90 @@ fn host_is_listening() -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
+/// Run the macOS host from a helper app outside the main bundle.
+///
+/// LaunchServices takes the enclosing bundle's identity for any UI process
+/// started from inside `Daruma.app`. A host at `Contents/MacOS/edo-host` that
+/// opens AppKit for plugin editors therefore registers as a second "Daruma".
+/// An AppleScript quit then goes to the host: its AppKit terminate exits the
+/// host, the shell never gets the event, and the supervisor starts the host
+/// again. The helper app below has its own bundle id, so `tell application
+/// "Daruma"` is the shell and its quit path stops the host and exits. Being a
+/// real bundle (not a bare file) also gives hosted AU editors the main bundle
+/// they expect. Its executable and plist are replaced under per-process names
+/// and renamed into place, so a running or second instance is never written
+/// through.
+#[cfg(target_os = "macos")]
+fn macos_sidecar_copy(bundled: &Path, name: &str) -> Option<PathBuf> {
+    use std::sync::OnceLock;
+
+    static COPY: OnceLock<Option<PathBuf>> = OnceLock::new();
+    COPY.get_or_init(|| {
+        let home = std::env::var_os("HOME")?;
+        let support = PathBuf::from(home).join("Library/Application Support/Daruma");
+        let helper = support.join("Daruma Host.app");
+        let macos = helper.join("Contents/MacOS");
+        if let Err(e) = std::fs::create_dir_all(&macos) {
+            note(&format!("could not create {}: {e}", macos.display()));
+            return None;
+        }
+        let exe = macos.join(name);
+        let staging = macos.join(format!("{name}.new-{}", std::process::id()));
+        if let Err(e) = std::fs::copy(bundled, &staging) {
+            note(&format!(
+                "could not copy the audio host to {}: {e}; the bundled host will run instead (an AppleScript quit may stop only the host)",
+                helper.display()
+            ));
+            return None;
+        }
+        if let Err(e) = std::fs::rename(&staging, &exe) {
+            note(&format!("could not install {}: {e}", exe.display()));
+            let _ = std::fs::remove_file(&staging);
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
+        }
+        let version = env!("CARGO_PKG_VERSION");
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>Daruma Host</string>
+    <key>CFBundleExecutable</key><string>{name}</string>
+    <key>CFBundleIdentifier</key><string>com.roseaudio.daruma.host</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>Daruma Host</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>{version}</string>
+    <key>CFBundleVersion</key><string>{version}</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"#
+        );
+        let plist_path = helper.join("Contents/Info.plist");
+        let plist_staging = helper
+            .join("Contents")
+            .join(format!("Info.plist.new-{}", std::process::id()));
+        if let Err(e) = std::fs::write(&plist_staging, plist) {
+            note(&format!("could not write {}: {e}", plist_path.display()));
+        } else if let Err(e) = std::fs::rename(&plist_staging, &plist_path) {
+            note(&format!("could not install {}: {e}", plist_path.display()));
+        }
+        // An earlier build ran the host as a bare file here; remove it so the
+        // old identity cannot linger in the folder.
+        let _ = std::fs::remove_file(support.join(name));
+        exe.is_file().then_some(exe)
+    })
+    .clone()
+}
+
 fn sidecar_path() -> Option<PathBuf> {
     // The bundler drops the host next to the main executable under its plain
     // name; on Windows that name ends in `.exe`.
@@ -103,6 +204,11 @@ fn sidecar_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let bundled = exe.parent()?.join(&name);
     if bundled.is_file() {
+        // On macOS the host must not run from inside the bundle; see above.
+        #[cfg(target_os = "macos")]
+        if let Some(copy) = macos_sidecar_copy(&bundled, &name) {
+            return Some(copy);
+        }
         return Some(bundled);
     }
     // `tauri dev`: use the workspace build product.
@@ -182,7 +288,14 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
         let _ = intel;
         Command::new(&path)
     };
-    cmd        .args(["--serve", "--port"])
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Own group, so `stop_host` can take the host's probes and plugin
+        // helpers with it.
+        cmd.process_group(0);
+    }
+    cmd.args(["--serve", "--port"])
         .arg(HOST_PORT.to_string())
         // The host exits by itself if this app is force-killed. Windows has no
         // getppid, so it gets this process's id and waits on the handle.
@@ -354,11 +467,23 @@ fn supervise(handle: tauri::AppHandle) {
             // held across the whole decision, a respawn included, so the
             // `host_arch` command cannot replace the host underneath it.
             let mut guard = state.child.lock().unwrap();
+            // The flag may have been set while this thread waited for the lock
+            // (the exit handler holds it while the host stops). Do not restart
+            // a host the app is already quitting.
+            if state.shutting_down.load(Ordering::Relaxed) {
+                return;
+            }
             let died = match guard.as_mut() {
                 None => None,
                 Some(child) => match child.try_wait() {
                     Ok(None) => continue,
                     Ok(Some(status)) => {
+                        // A host that crashed can leave probe children behind;
+                        // its group is still ours to clean up.
+                        #[cfg(unix)]
+                        unsafe {
+                            kill(-(child.id() as i32), SIGKILL);
+                        }
                         *guard = None;
                         Some(status)
                     }
@@ -412,6 +537,9 @@ fn supervise(handle: tauri::AppHandle) {
                 note(&format!("restart {attempt}/{MAX_RESTARTS}"));
             }
 
+            if state.shutting_down.load(Ordering::Relaxed) {
+                return;
+            }
             let intel = state.intel.load(Ordering::Relaxed);
             let mut respawned = None;
             for _ in 0..20 {
@@ -1194,6 +1322,8 @@ fn main() {
                 }
             }
             if let (tauri::RunEvent::Exit, Some(state)) = (event, handle.try_state::<HostState>()) {
+                // Set first: a supervisor that was already awake must not bring
+                // the host back while the exit is being completed.
                 state.shutting_down.store(true, Ordering::Relaxed);
                 if let Some(mut child) = state.child.lock().unwrap().take() {
                     stop_host(&mut child);

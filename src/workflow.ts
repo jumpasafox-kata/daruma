@@ -62,7 +62,7 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
     lead: 'Start from sound, not from an empty grid.',
     body: [
       'Daruma opens on the 31-EDO demo. Press Space to start the transport and listen to the tuning before changing anything.',
-      'The Song panel’s Tutorial row loads three short songs to take apart: The Grid (patterns, order, tracks and a first chord), 31 Steps of Color (one-cell chords, micro-time, gates and echoes) and Motion & Space (automation, sends, VCAs and tempo). Each opens with a Guided sequence: what to listen for, the view to open, and one edit to try. The Open and Set up buttons put the view, pattern and cell in front of you. They are ordinary projects, so edit them freely and use Save As to keep a copy.',
+      'The Song panel’s Tutorial row loads four songs to take apart: The Grid (patterns, order, tracks and a first chord), 31 Steps of Color (one-cell chords, micro-time, gates and echoes), Motion & Space (automation, sends, VCAs and tempo) and Techno 01 (the guide’s 132 BPM four-bar loop and its 112-bar arrangement). Each opens with a Guided sequence: what to listen for, the view to open, and one edit to try. The Open and Set up buttons put the view, pattern and cell in front of you. They are ordinary projects, so edit them freely and use Save As to keep a copy.',
       'Use the Tuning panel to choose an EDO, a maqam, a Scala file or a keyboard map. The note columns and the spiral are views of the same degrees, so every change of tuning is heard and seen everywhere at once.',
       'The row cursor in the pattern editor is the place notes will land. Move it with the arrow keys; when Follow is on, the editor follows the transport instead.',
     ],

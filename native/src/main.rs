@@ -1360,6 +1360,15 @@ unsafe fn shutdown(host: *mut Host, mut stream: wasapi::Stream) {
 /// port in TIME_WAIT. `TcpListener::bind` does not set the option on macOS, so
 /// the replacement host would fail to bind for a minute after a clean stop.
 /// The standard library has no setter for it, hence the socket by hand.
+/// Keep a descriptor out of every child the host starts. A probe that inherits
+/// the listening socket would keep the host's port bound after the host is gone.
+#[cfg(unix)]
+fn close_on_exec(fd: std::os::fd::RawFd) {
+    unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
     use std::os::fd::FromRawFd;
@@ -1367,6 +1376,7 @@ fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    close_on_exec(fd);
     let setup = || -> std::io::Result<()> {
         let one: libc::c_int = 1;
         let set = unsafe {
@@ -1561,6 +1571,12 @@ fn socket_thread(
             }
             Err(_) => continue,
         };
+        // A probe spawned by this client must not inherit its socket either.
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            close_on_exec(stream.as_raw_fd());
+        }
         // A non-blocking listener hands back non-blocking sockets on macOS.
         let _ = stream.set_nonblocking(false);
         // One thread per window, so a window that goes quiet (or a handshake

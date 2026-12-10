@@ -135,12 +135,29 @@ LAYOUT=0 ./brand/dist/make-dmg.sh brand/dist/demo/Daruma.app 0.1.0
 produces the Tauri DMG. This is the path to use if a Developer ID is ever configured;
 the standalone builder's `SIGN=1` round trip also remains available.
 
-**Unsigned builds (current release path).** `bun run app:dmg:unsigned` builds only the
-`.app`, then `brand/dist/make-dmg.sh` re-signs the staged app ad hoc, stamps it, and
-wraps it with `Remove Quarantine.app` and `Read Me (Unsigned).txt`. The helper checks
-the bundle ID and the build stamp, so it refuses an older installed Daruma. Tauri
-leaves the app linker-signed; without the staged re-sign, strict `codesign`
-verification fails. The image also gets a `.sha256` sidecar.
+**Unsigned builds (current release path).** `bun run app:dmg:unsigned:universal`
+builds the universal (Intel + Apple silicon) `.app`; `bun run app:dmg:unsigned`
+builds the native arm64 `.app`. Both call `scripts/make-unsigned-dmg.sh`, which
+builds only the `.app`, then `brand/dist/make-dmg.sh` re-signs the staged app ad
+hoc, stamps it, and wraps it with `Remove Quarantine.app` and
+`Read Me (Unsigned).txt`. The helper checks the bundle ID and the build stamp, so
+it refuses an older installed Daruma. Tauri leaves the app linker-signed; without
+the staged re-sign, strict `codesign` verification fails. The image also gets a
+`.sha256` sidecar.
+
+**Universal build.** `bun run app:dmg:unsigned:universal` does the whole path. The
+Homebrew `cargo`/`rustc` have no `x86_64` standard library, so the script puts
+`$HOME/.cargo/bin` first; without that, `tauri build --target
+universal-apple-darwin` fails with "can't find crate for `core`". Check both slices
+with `lipo -archs` on `Contents/MacOS/daruma` and `edo-host`.
+
+**Latest unsigned release.** `brand/dist/Daruma-0.1.0.dmg` (13 MB, sha256
+`9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705`), build stamp
+`20261209192703-28819`, installed locally at `/Applications/Daruma.app`. The app
+and the `edo-host` sidecar are universal (`x86_64` + `arm64`); the Intel slice ran
+under Rosetta and started the host. It is ad-hoc signed, not notarized: `spctl`
+rejects it, and this Mac opens it only because the installed copy has no quarantine
+flag. Its frontend is the build that contains the Techno 01 tutorial.
 
 The helper is ad-hoc signed and quarantined itself, so it needs one right-click
 Open. It removes only `com.apple.quarantine`; it does not prove the app is safe.
@@ -302,11 +319,11 @@ CLAP_LIVE_ID="clap:$HOME/Library/Audio/Plug-Ins/CLAP/Cathode.clap|com.roseaudio.
 the rustup toolchain that owns the target's `std` are different builds, and cargo then
 reports “can't find crate for `std`”.
 
-Measured with the real app, 0.1.0, arm64, unsigned:
+Measured with the real app, 0.1.0, unsigned:
 
 | | Tauri DMG | `brand/dist` image |
 |---|---|---|
-| size | 9.3 MB | 8.2 MB |
+| size | 9.3 MB (arm64) | 8.2 MB (arm64); 13 MB (universal) |
 | contents | real app + `edo-host` sidecar | real app + sidecar + helper + read me |
 | backdrop | `.background/dmg-background.tiff`, 660×420 @72 dpi + 1320×840 @144 dpi | 660×420 + @2x png pair |
 | window | 660×420; app at 165·190, Applications at 495·190 | same numbers; icon size 96; helper at 70·80, read me at 540·80 |
@@ -326,16 +343,33 @@ makes Finder pick the 1320 px rendition on a Retina screen.
 
 The image's plist is now redundant for registration: the app registers its own types wherever it is copied.
 
+### The macOS host runs from a helper app
+
+The shell copies the audio host into `~/Library/Application Support/Daruma/Daruma
+Host.app` (bundle `com.roseaudio.daruma.host`, `LSUIElement`) and runs it from there.
+A UI process started from inside `Daruma.app` takes the enclosing bundle's identity
+in LaunchServices, so an in-bundle host registers as a second "Daruma". An
+AppleScript quit then terminates the host alone; the shell never sees the event and
+the supervisor starts the host again. The helper has its own id, so `tell application
+"Daruma"` is the shell: its `Exit` handler stops the host and the app exits. A real
+helper bundle also gives hosted AU editors the main bundle they expect. The host
+leads its own process group and a stop signals the group, so scan probes and sandbox
+helpers go with it; the listening socket is close-on-exec, so a probe cannot keep the
+port bound. The helper's executable and `Info.plist` are replaced on every launch
+under per-process names and renamed into place; a failed copy is logged and falls
+back to the bundled host.
+
 ### Unsigned macOS releases
 
-There is no Apple Developer ID. Signed releases still use Tauri's bundler, but the
-unsigned release path is:
+There is no Apple Developer ID. Signed releases still use Tauri's bundler. The
+unsigned release path is **Distribution — signed and unsigned paths** above:
 
 ```
-bun run app:dmg:unsigned
+bun run app:dmg:unsigned:universal   # Intel + Apple silicon
+bun run app:dmg:unsigned             # native arm64 only
 ```
 
-That builds only the `.app`, then wraps it with `brand/dist/make-dmg.sh`. The staged
+Both build only the `.app`, then wrap it with `brand/dist/make-dmg.sh`. The staged
 app is re-signed ad hoc and stamped with a per-build identifier. The image adds
 `Remove Quarantine.app` and `Read Me (Unsigned).txt`. The helper is ad-hoc signed
 and accepts only a `com.roseaudio.daruma` bundle carrying that build stamp, so it

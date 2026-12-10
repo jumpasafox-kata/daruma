@@ -8,8 +8,9 @@
 // sends, VCAs and tempo.
 
 import type { AutoTarget } from './automation';
+import { euclidRows } from './euclid';
 import { makeDevice } from './fx';
-import { blankSong, defaultSong, makePattern, type Cell, type Pattern, type Song, type Track } from './song';
+import { blankSong, cloneCell, defaultSong, emptyCell, makePattern, type Cell, type Pattern, type Song, type Track } from './song';
 import { edoTuning } from './tuning';
 
 function cell(
@@ -584,7 +585,118 @@ function tutorialMotion(): Song {
   return s;
 }
 
-export type TutorialKind = 'tutorial-grid' | 'tutorial-color' | 'tutorial-motion';
+/**
+ * The Techno 01 starter from docs/TECHNO.md: a four-bar loop in C minor at 132
+ * BPM, then the 112-bar arrangement built from it. It uses the built-in
+ * instruments and the guide's simple mix: faders, pans, filtered returns and a
+ * bass sidechain from the kick.
+ */
+function tutorialTechno(): Song {
+  const s = blank(64);
+  s.bpm = 132;
+  s.speed = 6;
+  s.swing = 0;
+  s.loopSong = true;
+  s.loopPattern = false;
+
+  nameTrack(s, 0, 'Kick', { gain: 0.9, pan: 0.5, vca: 0 });
+  nameTrack(s, 1, 'Clap', { gain: 0.65, pan: 0.5, sends: [0.1, 0, 0, 0], vca: 0 });
+  nameTrack(s, 2, 'Hats', { gain: 0.5, pan: 0.58, sends: [0, 0.15, 0, 0], vca: 0 });
+  nameTrack(s, 3, 'Bass', { gain: 0.8, pan: 0.5, vca: 1 });
+  nameTrack(s, 4, 'Stab', { gain: 0.55, pan: 0.42, sends: [0.3, 0, 0, 0], vca: 1 });
+  nameTrack(s, 5, 'Pad', { gain: 0.4, pan: 0.42, sends: [0.4, 0, 0, 0], vca: 1 });
+  nameTrack(s, 6, 'Perc', { gain: 0.45, pan: 0.62, sends: [0, 0.2, 0, 0], vca: 0 });
+  nameTrack(s, 7, 'Extra', { gain: 0.4, pan: 0.68, sends: [0.3, 0, 0, 0], vca: 1 });
+
+  // G80 is the low-pass and J30 the drive, as the FX column spells them.
+  const lowpass = { cmd: 0x10, val: 0x80 };
+  const drive = { cmd: 0x13, val: 0x30 };
+
+  // C, the full four-bar drop.
+  const C = makePattern(s.tracks.length, 64, 'C Drop');
+  // Kick on every beat, C3 at volume 38 with a little drive.
+  for (let row = 0; row < 64; row += 4) place(C, row, 0, 36, 5, 0x38, { fx: { ...drive } });
+  for (let bar = 0; bar < 4; bar++) {
+    const base = bar * 16;
+    // Clap on 2 and 4 with the guide's two-repeat flam.
+    for (const at of [4, 12]) {
+      place(C, base + at, 1, 48, 6, 0x2a, {
+        dup: { count: 2, time: 2, chance: 1, vel: 0.6, pitch: 0 },
+      });
+    }
+    // Eighth-note hats, accented on the beat.
+    for (let at = 0; at < 16; at += 2) {
+      place(C, base + at, 2, 60, 7, at % 4 === 0 ? 0x10 : 0x18);
+    }
+  }
+  // Offbeat bass: bar 2 turns the second note into Bb2, bar 4 ends on Bb2.
+  const bassBars = [
+    [[2, 24], [6, 24], [10, 27], [14, 31]],
+    [[2, 24], [6, 34], [10, 27], [14, 31]],
+    [[2, 24], [6, 24], [10, 27], [14, 31]],
+    [[2, 24], [6, 24], [10, 27], [14, 34]],
+  ] as const;
+  bassBars.forEach((notes, bar) => {
+    for (const [at, note] of notes) {
+      place(C, bar * 16 + at, 3, note, 0, 0x2a, { fx: { ...lowpass }, len: 3 });
+    }
+  });
+  // Cm in bar 1, the Ab answer in bar 2; both short gates.
+  place(C, 6, 4, 36, 3, 0x1e, { chord: [39, 43], len: 3 });
+  place(C, 30, 4, 32, 3, 0x1e, { chord: [36, 39], len: 3 });
+  // Euclid E(5,16): five quiet Bell hits a bar.
+  for (const row of euclidRows(5, 16, 0, 64)) place(C, row, 6, 60, 4, 0x10);
+  // The bar-4 fill: a quiet snare at rows 60 and 62.
+  for (const row of [60, 62]) place(C, row, 1, 48, 6, 0x20);
+
+  // B and A are the same loop with lanes cleared; D keeps hats and Bell and
+  // adds the pad chord.
+  const derived = (from: Pattern, name: string, lanes: readonly number[]): Pattern => {
+    const p: Pattern = {
+      name,
+      lines: from.lines,
+      rows: from.rows.map((row) => row.map((c) => cloneCell(c))),
+    };
+    for (const track of lanes) for (const row of p.rows) row[track] = emptyCell();
+    return p;
+  };
+  const B = derived(C, 'B Groove', [4, 6]);
+  const A = derived(B, 'A Intro', [1, 3]);
+  const D = derived(C, 'D Break', [0, 1, 3, 4]);
+  place(D, 0, 5, 36, 2, 0x24, { chord: [39, 43], len: 384 });
+
+  // Bass ducks under the kick.
+  const bass = s.instruments[0]!;
+  bass.fx = [...(bass.fx ?? []), makeDevice('sidechain')];
+  const duck = bass.fx[bass.fx.length - 1]!;
+  duck.key = 5;
+  duck.duckDepth = 0.55;
+  duck.attack = 0.005;
+  duck.release = 0.12;
+  duck.thresh = 0.02;
+
+  if (s.returns) {
+    s.returns[0] = { name: 'Room', gain: 0.5, pan: 0.4, type: 'lowpass', cutoff: 2500, res: 0.2 };
+    s.returns[1] = { name: 'Air', gain: 0.45, pan: 0.6, type: 'highpass', cutoff: 1800, res: 0.15 };
+  }
+  if (s.vcas) {
+    s.vcas[0]!.name = 'Drums';
+    s.vcas[1]!.name = 'Tonal';
+  }
+
+  s.patterns = [A, B, C, D];
+  s.order = [
+    0, 0, 0, 0, // A x4 intro
+    1, 1, 1, 1, // B x4 groove
+    2, 2, 2, 2, 2, 2, 2, 2, // C x8 drop
+    3, 3, 3, 3, // D x4 break
+    2, 2, 2, 2, // C x4 drop 2
+    0, 0, 0, 0, // A x4 outro
+  ];
+  return s;
+}
+
+export type TutorialKind = 'tutorial-grid' | 'tutorial-color' | 'tutorial-motion' | 'tutorial-techno';
 
 /** The view a guided step opens, in the same vocabulary the app uses. */
 export type TutorialView = 'pattern' | 'arranger' | 'roll' | 'studio' | 'mixer';
@@ -664,11 +776,33 @@ export const TUTORIALS: readonly TutorialInfo[] = [
       focus: { pattern: 0, row: 0, track: 5, auto: 'fcut' },
     },
   },
+  {
+    kind: 'tutorial-techno',
+    label: 'Techno 01',
+    title: 'Techno 01',
+    note: 'the guide’s 132 BPM four-bar loop and its 112-bar arrangement; open Arranger and Pattern',
+    guide: {
+      listen: 'A is kick and hats; B adds clap and bass; C is the full four-bar loop; D is the break.',
+      view: 'Arranger: A ×4, B ×4, C ×8, D ×4, C ×4, A ×4.',
+      edit: 'Pattern C, Bass row 22: retype the Bb2 as C2.',
+      openView: 'arranger',
+      editView: 'pattern',
+      focus: { pattern: 2, row: 22, track: 3 },
+    },
+  },
 ];
 
 export function tutorialFor(kind: DemoKind): TutorialInfo | undefined {
   return TUTORIALS.find((tutorial) => tutorial.kind === kind);
 }
+
+/** Every tutorial kind's builder: a new kind cannot compile without one. */
+const TUTORIAL_SONGS: Record<TutorialKind, () => Song> = {
+  'tutorial-grid': tutorialGrid,
+  'tutorial-color': tutorialColor,
+  'tutorial-motion': tutorialMotion,
+  'tutorial-techno': tutorialTechno,
+};
 
 export type DemoKind = '12' | '31' | '53' | TutorialKind;
 
@@ -676,7 +810,7 @@ export function demoFor(kind: DemoKind): Song {
   if (kind === '31') return demo31();
   if (kind === '53') return demo53();
   if (kind === '12') return defaultSong();
-  const song = kind === 'tutorial-grid' ? tutorialGrid() : kind === 'tutorial-color' ? tutorialColor() : tutorialMotion();
+  const song = TUTORIAL_SONGS[kind]();
   // The catalogue owns the title, so the button, the active chip, the welcome
   // action and the song itself cannot drift apart.
   const tutorial = tutorialFor(kind);

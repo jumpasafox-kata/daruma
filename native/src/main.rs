@@ -4,24 +4,36 @@
 //! and streams per-tick note / pitch / vibrato events here over a local
 //! WebSocket, stamped with absolute song frames.
 
+#[cfg(target_os = "macos")]
 mod au;
 mod clap;
+#[cfg(target_os = "macos")]
 mod cocoa;
+#[cfg(target_os = "macos")]
 mod editor;
+#[cfg(windows)]
+mod editor_win;
 mod engine;
+#[cfg(target_os = "macos")]
 mod ffi;
+mod info;
 mod midi;
 mod plaits;
 mod plugin;
 mod rt;
 mod sandbox;
 mod scope;
+mod shell;
 mod synth;
 mod vector;
+#[cfg(target_os = "macos")]
 mod vst3;
+#[cfg(windows)]
+mod wasapi;
 mod wav;
 
 use engine::{Cmd, Engine, Ev, EvKind, MAX_INST, PREROLL_FRAMES};
+#[cfg(target_os = "macos")]
 use ffi::*;
 use plugin::Plugin;
 use std::collections::HashMap;
@@ -236,28 +248,11 @@ struct Host {
     scratch: Vec<f32>,
 }
 
-extern "C" fn render_cb(
-    ref_con: *mut c_void,
-    _action_flags: *mut u32,
-    _time_stamp: *const AudioTimeStamp,
-    _bus: u32,
-    frames: u32,
-    io_data: *mut AudioBufferList2,
-) -> OSStatus {
-    if ref_con.is_null() || io_data.is_null() {
-        return 0;
-    }
-    let n = frames as usize;
-    let abl = unsafe { &mut *io_data };
-    if abl.mNumberBuffers == 0 {
-        return 0;
-    }
-    let l_ptr = abl.mBuffers[0].mData as *mut f32;
-    if l_ptr.is_null() {
-        return 0;
-    }
-
-    let host = ref_con as *mut Host;
+/// One block of engine into the buffers the device gave us. The CoreAudio
+/// callback and the WASAPI thread both call this, so the gate, the peaks, the
+/// recorder and the scope tap cannot drift between platforms.
+unsafe fn render_block(host: *mut Host, l: &mut [f32], mut right: Option<&mut [f32]>) {
+    let n = l.len();
     let shared = unsafe { &(*host).shared };
 
     // Scheduling probe: the gap between callbacks is what shows whether
@@ -268,18 +263,6 @@ extern "C" fn render_cb(
         let gap = now.saturating_sub(prev) as u32;
         shared.max_gap_us.fetch_max(gap, Ordering::Relaxed);
     }
-
-    let l = unsafe { std::slice::from_raw_parts_mut(l_ptr, n) };
-    let r_ptr = abl
-        .mBuffers
-        .get(1)
-        .map(|b| b.mData as *mut f32)
-        .unwrap_or(std::ptr::null_mut());
-    let mut right = if r_ptr.is_null() || r_ptr == l_ptr {
-        None
-    } else {
-        Some(unsafe { std::slice::from_raw_parts_mut(r_ptr, n) })
-    };
 
     // Claim check. Nothing on this path waits on another thread: if a GUI holds
     // the gate we hand back silence and leave the song clock untouched, so the
@@ -301,7 +284,7 @@ extern "C" fn render_cb(
         if inside {
             shared.audio_inside.fetch_sub(1, Ordering::SeqCst);
         }
-        return 0;
+        return;
     }
 
     // Field-level access only: the AppKit thread borrows other fields of `Host`
@@ -353,9 +336,46 @@ extern "C" fn render_cb(
     if inside {
         shared.audio_inside.fetch_sub(1, Ordering::SeqCst);
     }
+}
+
+/// CoreAudio's callback: parse the buffer list, then run the shared block.
+#[cfg(target_os = "macos")]
+extern "C" fn render_cb(
+    ref_con: *mut c_void,
+    _action_flags: *mut u32,
+    _time_stamp: *const AudioTimeStamp,
+    _bus: u32,
+    frames: u32,
+    io_data: *mut AudioBufferList2,
+) -> OSStatus {
+    if ref_con.is_null() || io_data.is_null() {
+        return 0;
+    }
+    let n = frames as usize;
+    let abl = unsafe { &mut *io_data };
+    if abl.mNumberBuffers == 0 {
+        return 0;
+    }
+    let l_ptr = abl.mBuffers[0].mData as *mut f32;
+    if l_ptr.is_null() {
+        return 0;
+    }
+    let l = unsafe { std::slice::from_raw_parts_mut(l_ptr, n) };
+    let r_ptr = abl
+        .mBuffers
+        .get(1)
+        .map(|b| b.mData as *mut f32)
+        .unwrap_or(std::ptr::null_mut());
+    let right = if r_ptr.is_null() || r_ptr == l_ptr {
+        None
+    } else {
+        Some(unsafe { std::slice::from_raw_parts_mut(r_ptr, n) })
+    };
+    unsafe { render_block(ref_con as *mut Host, l, right) };
     0
 }
 
+#[cfg(target_os = "macos")]
 fn start_output(host: *mut Host, sr: f64) -> Result<AudioUnit, String> {
     let desc = AudioComponentDescription {
         componentType: K_AUDIO_UNIT_TYPE_OUTPUT,
@@ -434,33 +454,51 @@ fn start_output(host: *mut Host, sr: f64) -> Result<AudioUnit, String> {
     Ok(unit)
 }
 
-fn scan_all() -> Vec<au::PluginInfo> {
-    let mut list = au::scan();
-    list.extend(clap::scan());
-    // VST3 keeps its own DTO: its scanner runs in a child process and parses the
-    // probe output back as JSON.
-    for v in vst3::scan() {
-        list.push(au::PluginInfo {
-            id: v.id,
-            name: v.name,
-            format: v.format,
-            vendor: v.vendor,
-            effect: v.effect,
-            editor_unsafe: v.editor_unsafe,
-        });
+fn scan_all() -> Vec<info::PluginInfo> {
+    let mut list = clap::scan();
+    #[cfg(target_os = "macos")]
+    {
+        // Audio Units are the native format on macOS; CLAP comes after them.
+        let mut au_list = au::scan();
+        au_list.extend(list);
+        list = au_list;
+        // VST3 keeps its own DTO: its scanner runs in a child process and parses
+        // the probe output back as JSON.
+        for v in vst3::scan() {
+            list.push(info::PluginInfo {
+                id: v.id,
+                name: v.name,
+                format: v.format,
+                vendor: v.vendor,
+                effect: v.effect,
+                editor_unsafe: v.editor_unsafe,
+            });
+        }
     }
     list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     list
 }
 
+/// WASAPI output on Windows: the same shared render block, on the thread that
+/// owns the device.
+#[cfg(windows)]
+fn start_output(host: *mut Host, sr: f64) -> Result<wasapi::Stream, String> {
+    fn callback(ctx: *mut c_void, l: &mut [f32], r: &mut [f32]) {
+        unsafe { render_block(ctx as *mut Host, l, Some(r)) }
+    }
+    wasapi::start(sr as u32, callback, host as *mut c_void)
+}
+
 /// Instantiate one plugin for real. The probe child runs this same code, so a
 /// plugin that dies here takes a throwaway process with it, not the audio host.
 fn instantiate_plugin(id: &str, sr: f64, max_block: usize) -> Result<(Plugin, String), String> {
+    #[cfg(target_os = "macos")]
     if id.starts_with("vst3:") {
         let p = vst3::Vst3Instance::load(id, sr, max_block)?;
         let name = p.name.clone();
-        Ok((Plugin::Vst3(Box::new(p)), name))
-    } else if id.starts_with("clap:") {
+        return Ok((Plugin::Vst3(Box::new(p)), name));
+    }
+    if id.starts_with("clap:") {
         if sandbox::wanted() {
             match sandbox::Sandbox::spawn(id, max_block) {
                 Ok(child) => {
@@ -474,11 +512,17 @@ fn instantiate_plugin(id: &str, sr: f64, max_block: usize) -> Result<(Plugin, St
         }
         let p = clap::ClapInstance::load(id, sr, max_block)?;
         let name = p.name.clone();
-        Ok((Plugin::Clap(Box::new(p)), name))
-    } else {
+        return Ok((Plugin::Clap(Box::new(p)), name));
+    }
+    #[cfg(target_os = "macos")]
+    {
         let p = au::AuInstance::load(id, sr, max_block)?;
         let name = p.name.clone();
         Ok((Plugin::Au(Box::new(p)), name))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!("{id}: only CLAP is hosted on this platform"))
     }
 }
 
@@ -1191,20 +1235,25 @@ static PARENT_GONE: AtomicBool = AtomicBool::new(false);
 /// Set by SIGTERM / SIGINT so shutdown unwinds normally and plugins tear down.
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 const SIGINT: i32 = 2;
+#[cfg(unix)]
 const SIGTERM: i32 = 15;
 
+#[cfg(unix)]
 extern "C" {
     fn getppid() -> i32;
     fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
 }
 
+#[cfg(unix)]
 extern "C" fn on_stop_signal(_sig: i32) {
     STOP_REQUESTED.store(true, Ordering::Relaxed);
 }
 
 /// Without this a SIGTERM ends the process mid-render, so no plugin destructor
 /// ever runs. The handler only sets a flag; the serve loop exits normally.
+#[cfg(unix)]
 fn install_stop_handlers() {
     unsafe {
         signal(SIGINT, on_stop_signal);
@@ -1212,10 +1261,27 @@ fn install_stop_handlers() {
     }
 }
 
+/// Ctrl+C, or the console closing, asks for the same unwind as SIGTERM does on
+/// macOS, so plugin destructors still run.
+#[cfg(windows)]
+fn install_stop_handlers() {
+    extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    extern "system" fn on_ctrl(_kind: u32) -> i32 {
+        STOP_REQUESTED.store(true, Ordering::Relaxed);
+        1
+    }
+    unsafe {
+        SetConsoleCtrlHandler(Some(on_ctrl), 1);
+    }
+}
+
 /// A force-killed parent never runs its cleanup, so the child has to notice on
 /// its own. macOS reparents orphans to launchd, which shows up here as a change
-/// of parent id.
-fn start_parent_watchdog() {
+/// of parent id; the explicit id is a Windows argument and is not needed here.
+#[cfg(unix)]
+fn start_parent_watchdog(_parent: Option<u32>) {
     let parent = unsafe { getppid() };
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(400));
@@ -1226,14 +1292,64 @@ fn start_parent_watchdog() {
     });
 }
 
+#[cfg(windows)]
+const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
+#[cfg(windows)]
+const INFINITE: u32 = 0xFFFF_FFFF;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+    fn WaitForSingleObject(handle: isize, millis: u32) -> u32;
+    fn CloseHandle(handle: isize) -> i32;
+}
+
+/// Windows has no `getppid`, so the shell passes its own process id and the
+/// child waits on that process handle. A crash closes the handle the same way a
+/// clean quit does; the IPC loop checks `PARENT_GONE` every 40 ms and unwinds
+/// through the normal shutdown, so the WASAPI stream and the plugins are
+/// released rather than left to the system.
+///
+/// If the parent cannot be opened at all it is already gone (or its id was
+/// reused), and staying up is the orphan this watchdog exists to prevent.
+#[cfg(windows)]
+fn start_parent_watchdog(parent: Option<u32>) {
+    let Some(parent) = parent else {
+        eprintln!("[edo-host] --watch-parent needs --parent-pid on Windows; not watching");
+        return;
+    };
+    std::thread::spawn(move || unsafe {
+        let handle = OpenProcess(SYNCHRONIZE_ACCESS, 0, parent);
+        if handle == 0 {
+            eprintln!(
+                "[edo-host] cannot watch parent {parent} ({}); shutting down",
+                daruma_platform::describe_last_error()
+            );
+        } else {
+            WaitForSingleObject(handle, INFINITE);
+            CloseHandle(handle);
+        }
+        PARENT_GONE.store(true, Ordering::Relaxed);
+    });
+}
+
 /// Stop the audio unit first, then reclaim the engine that lives on the audio
 /// thread, so plugins run their destructors instead of the process just dying.
+#[cfg(target_os = "macos")]
 unsafe fn shutdown(host: *mut Host, unit: AudioUnit) {
     unsafe {
         AudioOutputUnitStop(unit);
         AudioComponentInstanceDispose(unit);
     }
     // No render callback can run now, so the raw pointer is ours to drop.
+    drop(unsafe { Box::from_raw(host) });
+}
+
+#[cfg(windows)]
+unsafe fn shutdown(host: *mut Host, mut stream: wasapi::Stream) {
+    stream.stop();
+    // The WASAPI thread has joined, so nothing renders into the engine now.
     drop(unsafe { Box::from_raw(host) });
 }
 
@@ -1303,13 +1419,18 @@ fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind(("127.0.0.1", port))
 }
 
-fn serve(port: u16, watch_parent: bool, record: Option<PathBuf>) -> Result<(), String> {
+fn serve(
+    port: u16,
+    watch_parent: bool,
+    parent_pid: Option<u32>,
+    record: Option<PathBuf>,
+) -> Result<(), String> {
     let sr = 48000.0f64;
     let max_block = 4096usize;
 
-    // AppKit takes the main thread from here on, so it runs its own event loop
-    // instead of being polled out of the socket loop.
-    cocoa::ensure_app();
+    // The window shell takes the main thread from here on, so it runs its own
+    // event loop instead of being polled out of the socket loop.
+    shell::ensure_app();
     // Controllers feed the app over the socket; a plugged-in port is picked up
     // on the thread's next poll.
     midi::start();
@@ -1352,9 +1473,19 @@ fn serve(port: u16, watch_parent: bool, record: Option<PathBuf>) -> Result<(), S
     let listener = bind_loopback(port).map_err(|e| format!("bind {port}: {e}"))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
 
+    // Start watching before the device opens: a crash during audio setup must
+    // not leave a host with no owner, and the parent handle is easier to get
+    // while the app is certainly alive.
+    if watch_parent {
+        start_parent_watchdog(parent_pid);
+    }
+
     let output = start_output(host, sr)?;
     shared.device_ok.store(true, Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
     println!("[edo-host] audio running: {sr} Hz (AU + CLAP + VST3 hosting)");
+    #[cfg(windows)]
+    println!("[edo-host] audio running: {sr} Hz (CLAP hosting, WASAPI output)");
     println!("[edo-host] ws://127.0.0.1:{port}");
     install_stop_handlers();
 
@@ -1363,13 +1494,13 @@ fn serve(port: u16, watch_parent: bool, record: Option<PathBuf>) -> Result<(), S
         let host_ptr = SendPtr(host);
         std::thread::Builder::new()
             .name("edo-ipc".into())
-            .spawn(move || socket_thread(listener, shared, host_ptr, sr, max_block, watch_parent))
+            .spawn(move || socket_thread(listener, shared, host_ptr, sr, max_block))
             .map_err(|e| format!("ipc thread: {e}"))?
     };
 
-    // Blocks until the IPC thread asks AppKit to stop (see `PostStop` for the
-    // unwind case); meanwhile AppKit dispatches events on this thread.
-    cocoa::run_main();
+    // Blocks until the IPC thread asks the shell to stop (see `PostStop` for the
+    // unwind case); meanwhile the shell dispatches events on this thread.
+    shell::run_main();
     let _ = ipc.join();
 
     if let (Some(rec), Some(path)) = (recorder.as_ref(), record.as_ref()) {
@@ -1383,14 +1514,14 @@ fn serve(port: u16, watch_parent: bool, record: Option<PathBuf>) -> Result<(), S
     Ok(())
 }
 
-/// Asks AppKit to leave its run loop when the IPC thread unwinds, so a panic
-/// there cannot leave the process hung inside `[NSApp run]`. Posting instead of
-/// waiting keeps this safe once the loop has already exited.
+/// Asks the window shell to leave its run loop when the IPC thread unwinds, so a
+/// panic there cannot leave the process hung inside the loop. Posting instead
+/// of waiting keeps this safe once the loop has already exited.
 struct PostStop;
 
 impl Drop for PostStop {
     fn drop(&mut self) {
-        cocoa::post_stop();
+        shell::post_stop();
     }
 }
 
@@ -1402,17 +1533,13 @@ fn socket_thread(
     host: SendPtr<Host>,
     sr: f64,
     max_block: usize,
-    watch_parent: bool,
 ) {
     let _stop = PostStop;
-    if watch_parent {
-        start_parent_watchdog();
-    }
     let shared_ptr = SendPtr(Arc::as_ptr(&shared) as *mut Shared);
     // Scans, editors and open windows belong to the host, not to a window: the
     // app and a browser tab share them, and share the one engine underneath.
-    let cache: Arc<Mutex<Option<Arc<Vec<au::PluginInfo>>>>> = Arc::new(Mutex::new(None));
-    let editors: Arc<Mutex<std::collections::HashMap<usize, editor::EditorWindow>>> =
+    let cache: Arc<Mutex<Option<Arc<Vec<info::PluginInfo>>>>> = Arc::new(Mutex::new(None));
+    let editors: Arc<Mutex<std::collections::HashMap<usize, shell::editors::EditorWindow>>> =
         Arc::new(Mutex::new(std::collections::HashMap::new()));
     let listening = Arc::new(AtomicU32::new(0));
     let mut clients: Vec<std::thread::JoinHandle<()>> = Vec::new();
@@ -1488,7 +1615,7 @@ fn socket_thread(
         Err(_) => Vec::new(),
     };
     if !windows.is_empty() {
-        cocoa::on_main(move || {
+        shell::on_main(move || {
             let shared = unsafe { &*shared_ptr.get() };
             let engine = unsafe { &mut (*host.get()).engine };
             let _hold = shared.hold_plugins();
@@ -1498,13 +1625,13 @@ fn socket_thread(
                 // insert's key is not an instrument index, so the lookup has
                 // to walk the insert chains too.
                 match editor_plugin(engine, key) {
-                    Some(p) => editor::close(p, win),
-                    None => cocoa::close_window(win),
+                    Some(p) => shell::editors::close(p, win),
+                    None => shell::close_window(win),
                 }
             }
         });
     }
-    cocoa::stop_main();
+    shell::stop_main();
 }
 
 /// Editor windows are keyed per plugin: an instrument's own plugin under its
@@ -1547,7 +1674,7 @@ fn editor_title(name: &str, key: usize) -> String {
 fn editor_op(
     host: SendPtr<Host>,
     shared: SendPtr<Shared>,
-    editors: &mut std::collections::HashMap<usize, editor::EditorWindow>,
+    editors: &mut std::collections::HashMap<usize, shell::editors::EditorWindow>,
     inst: usize,
     key: usize,
     close: bool,
@@ -1558,13 +1685,13 @@ fn editor_op(
         // still queued must not touch the window once AppKit has released it.
         win.alive.store(false, Ordering::Relaxed);
         let window = win.window as usize;
-        cocoa::on_main(move || {
+        shell::on_main(move || {
             let shared = unsafe { &*shared.get() };
             let engine = unsafe { &mut (*host.get()).engine };
             let _hold = shared.hold_plugins();
             match editor_plugin(engine, key) {
-                Some(p) => editor::close(p, window as *mut c_void),
-                None => cocoa::close_window(window as *mut c_void),
+                Some(p) => shell::editors::close(p, window as *mut c_void),
+                None => shell::close_window(window as *mut c_void),
             }
         });
     }
@@ -1578,7 +1705,7 @@ fn editor_op(
     let alive = Arc::new(AtomicBool::new(true));
     let open_alive = alive.clone();
     let settle_alive = alive.clone();
-    let opened = cocoa::on_main(move || {
+    let opened = shell::on_main(move || {
         let shared = unsafe { &*shared.get() };
         let engine = unsafe { &mut (*host.get()).engine };
         // The app assigns a plugin and asks for its window straight after: the
@@ -1612,15 +1739,15 @@ fn editor_op(
         };
         let name = plugin.name().to_string();
         let title = editor_title(&name, key);
-        match editor::open(plugin, &title, open_alive.clone()) {
+        match shell::editors::open(plugin, &title, open_alive.clone()) {
             Ok((win, w, h)) => {
-                let visible = editor::still_open(&win);
-                let summary = cocoa::content_summary(win.window);
+                let visible = shell::editors::still_open(&win);
+                let summary = shell::content_summary(win.window);
                 // What the plugin put in the window, in enough detail to tell a
                 // view that never drew from a GPU surface that never came up.
                 println!(
                     "[edo-host] editor view: {}",
-                    cocoa::window_report(win.window)
+                    shell::window_report(win.window)
                 );
                 // Some editors fill the window a moment after it is up, so
                 // report the settled state too.
@@ -1628,13 +1755,13 @@ fn editor_op(
                 let report_alive = open_alive.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(3));
-                    let report = cocoa::on_main(move || {
+                    let report = shell::on_main(move || {
                         if !report_alive.load(Ordering::Relaxed) {
                             return None;
                         }
                         let w = handle.get();
-                        if cocoa::is_visible(w) {
-                            Some(cocoa::window_report(w))
+                        if shell::is_visible(w) {
+                            Some(shell::window_report(w))
                         } else {
                             None
                         }
@@ -1670,19 +1797,19 @@ fn editor_op(
                 for delay_ms in [250u64, 1000, 2500] {
                     std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                     let settle = settle_alive.clone();
-                    let changed = cocoa::on_main(move || {
+                    let changed = shell::on_main(move || {
                         if !settle.load(Ordering::Relaxed) {
                             return false;
                         }
                         let win = window as *mut c_void;
-                        if !cocoa::is_visible(win) {
+                        if !shell::is_visible(win) {
                             return false;
                         }
                         let shared = unsafe { &*shared.get() };
                         let engine = unsafe { &mut (*host.get()).engine };
                         let _hold = shared.hold_plugins();
                         match editor_plugin(engine, key) {
-                            Some(p) => editor::settle(p, win),
+                            Some(p) => shell::editors::settle(p, win),
                             None => false,
                         }
                     });
@@ -1693,7 +1820,7 @@ fn editor_op(
             });
             editors.insert(
                 key,
-                editor::EditorWindow {
+                shell::editors::EditorWindow {
                     window: window as *mut c_void,
                     alive,
                 },
@@ -1760,8 +1887,8 @@ fn client_loop(
     host: SendPtr<Host>,
     sr: f64,
     max_block: usize,
-    cache: &Arc<Mutex<Option<Arc<Vec<au::PluginInfo>>>>>,
-    editors: &Arc<Mutex<std::collections::HashMap<usize, editor::EditorWindow>>>,
+    cache: &Arc<Mutex<Option<Arc<Vec<info::PluginInfo>>>>>,
+    editors: &Arc<Mutex<std::collections::HashMap<usize, shell::editors::EditorWindow>>>,
     closed: &Arc<Mutex<Vec<usize>>>,
 ) -> Result<(), String> {
     ws.get_ref()
@@ -1808,10 +1935,10 @@ fn client_loop(
             last_watch = Instant::now();
             let windows = open_windows;
             let inbox = closed.clone();
-            cocoa::on_main_async(move || {
+            shell::on_main_async(move || {
                 let gone: Vec<(usize, usize)> = windows
                     .into_iter()
-                    .filter(|(_, win)| !cocoa::is_visible(*win as *mut c_void))
+                    .filter(|(_, win)| !shell::is_visible(*win as *mut c_void))
                     .collect();
                 if gone.is_empty() {
                     return;
@@ -1819,10 +1946,14 @@ fn client_loop(
                 let shared = unsafe { &*shared_ptr.get() };
                 let engine = unsafe { &mut (*host.get()).engine };
                 let _hold = shared.hold_plugins();
-                for (key, _window) in gone {
+                for (key, window) in gone {
                     if let Some(p) = editor_plugin(engine, key) {
                         p.detach_editor();
                     }
+                    // The plugin's GUI is gone; now the handle can go too. On
+                    // macOS the window closed itself and this is a no-op; on
+                    // Windows the frame was only hidden for the detach above.
+                    shell::editors::release_handle(window as *mut c_void);
                     if let Ok(mut q) = inbox.lock() {
                         q.push(key);
                     }
@@ -2021,7 +2152,7 @@ fn client_loop(
                         }
                         None => inst,
                     };
-                    let reply = cocoa::on_main(move || {
+                    let reply = shell::on_main(move || {
                         let shared = unsafe { &*shared_ptr.get() };
                         // An insert that has just been queued may not have
                         // reached its slot yet. Settle the ring before the
@@ -2066,7 +2197,7 @@ fn client_loop(
                     };
                     let id = ju(&v, "id") as u32;
                     let value = jf(&v, "v");
-                    let reply = cocoa::on_main(move || {
+                    let reply = shell::on_main(move || {
                         let shared = unsafe { &*shared_ptr.get() };
                         let engine = unsafe { &mut (*host.get()).engine };
                         let _hold = shared.hold_plugins();
@@ -2221,7 +2352,7 @@ fn client_loop(
                     let mut samples: Vec<u64> = Vec::with_capacity(n);
                     for _ in 0..n {
                         let t0 = Instant::now();
-                        cocoa::on_main(|| ());
+                        shell::on_main(|| ());
                         samples.push(t0.elapsed().as_micros() as u64);
                         std::thread::sleep(Duration::from_millis(3));
                     }
@@ -2530,10 +2661,14 @@ fn render_mode(
 }
 
 fn usage() {
+    #[cfg(target_os = "macos")]
     println!("edo-host — native audio + plugin host (AU, CLAP, VST3) for Daruma");
+    #[cfg(windows)]
+    println!("edo-host — native audio + plugin host (CLAP) for Daruma");
     println!();
-    println!("  edo-host --serve [--port 8766] [--watch-parent]");
+    println!("  edo-host --serve [--port 8766] [--watch-parent [--parent-pid PID]]");
     println!("  edo-host --scan");
+    println!("  edo-host --clap-paths | --clap-scan");
     println!("  edo-host --render OUT.wav SECONDS [--plugin <au:… | clap:… | vst3:…>] [--script events.json]");
 }
 
@@ -2553,12 +2688,18 @@ fn main() {
                 "{}",
                 serde_json::to_string_pretty(&list).unwrap_or_default()
             );
-            let au_n = list.iter().filter(|p| p.format == "AU").count();
             let clap_n = list.iter().filter(|p| p.format == "CLAP").count();
-            let vst3_n = list.iter().filter(|p| p.format.starts_with("VST3")).count();
-            println!("[edo-host] {au_n} AU, {clap_n} CLAP, {vst3_n} VST3");
+            #[cfg(target_os = "macos")]
+            {
+                let au_n = list.iter().filter(|p| p.format == "AU").count();
+                let vst3_n = list.iter().filter(|p| p.format.starts_with("VST3")).count();
+                println!("[edo-host] {au_n} AU, {clap_n} CLAP, {vst3_n} VST3");
+            }
+            #[cfg(not(target_os = "macos"))]
+            println!("[edo-host] {clap_n} CLAP");
             Ok(())
         }
+        #[cfg(target_os = "macos")]
         Some("--vst3-layout") => {
             print!("{}", vst3::layout_report());
             Ok(())
@@ -2632,9 +2773,32 @@ fn main() {
             );
             Ok(())
         }
+        Some("--clap-paths") => {
+            // What the scanner looks at, and what it found there: the first
+            // thing to check on a machine whose plugins do not show up.
+            for root in clap::scan_roots() {
+                let shown = root.display();
+                if root.is_dir() {
+                    println!("{shown}");
+                } else {
+                    println!("{shown} (missing)");
+                }
+            }
+            Ok(())
+        }
         Some("--clap-scan") => {
             // The scan as the app runs it, so it can be timed without starting
             // the engine: probes run in parallel and each has a deadline.
+            let roots = clap::scan_roots();
+            eprintln!(
+                "[clap] {} root(s): {}",
+                roots.len(),
+                roots
+                    .iter()
+                    .map(|r| r.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
             let started = std::time::Instant::now();
             let list = clap::scan();
             eprintln!(
@@ -2648,6 +2812,7 @@ fn main() {
             );
             Ok(())
         }
+        #[cfg(target_os = "macos")]
         Some("--vst3-probe") => {
             let path = args.get(2).cloned().unwrap_or_default();
             let list = vst3::probe_bundle(std::path::Path::new(&path));
@@ -2691,6 +2856,7 @@ fn main() {
         Some("--serve") | None => serve(
             flag("--port").and_then(|p| p.parse().ok()).unwrap_or(8766),
             args.iter().any(|a| a == "--watch-parent"),
+            flag("--parent-pid").and_then(|p| p.parse().ok()),
             flag("--record").map(PathBuf::from),
         ),
         Some("--help") | Some("-h") => {
@@ -2741,6 +2907,9 @@ mod tests {
 
     /// Only a death quarantines a plugin. A clean load lets the real load run,
     /// and so does a refusal — that plugin gets to say why in its own words.
+    /// Unix encodes a signal in the raw exit status; Windows does not, so this
+    /// one is checked where the encoding exists.
+    #[cfg(unix)]
     #[test]
     fn a_probe_quarantines_only_a_crash() {
         use std::os::unix::process::ExitStatusExt;

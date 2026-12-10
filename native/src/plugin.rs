@@ -1,9 +1,16 @@
 //! Uniform interface over the supported plugin formats so the engine does not
 //! care which one a slot runs.
+//!
+//! Audio Units and VST3 exist only on macOS. On Windows the enum carries CLAP
+//! and sandboxed CLAP, and the compiler enforces that no other branch is
+//! reachable: a match without a platform's variants cannot be written by
+//! accident.
 
-use crate::au::AuInstance;
 use crate::clap::ClapInstance;
 use crate::sandbox::Sandbox;
+#[cfg(target_os = "macos")]
+use crate::au::AuInstance;
+#[cfg(target_os = "macos")]
 use crate::vst3::Vst3Instance;
 
 /// Why a plugin's editor could not be embedded in one of this host's windows.
@@ -41,8 +48,10 @@ impl From<&str> for EditorError {
 }
 
 pub enum Plugin {
+    #[cfg(target_os = "macos")]
     Au(Box<AuInstance>),
     Clap(Box<ClapInstance>),
+    #[cfg(target_os = "macos")]
     Vst3(Box<Vst3Instance>),
     /// A plugin living in its own process. It answers the same interface, but
     /// its audio arrives through a pipe and a crash only silences this slot.
@@ -52,8 +61,10 @@ pub enum Plugin {
 impl Plugin {
     pub fn name(&self) -> &str {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => &p.name,
             Plugin::Clap(p) => &p.name,
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => &p.name,
             Plugin::Sandbox(p) => &p.name,
         }
@@ -61,8 +72,10 @@ impl Plugin {
 
     pub fn last_status(&self) -> i32 {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.last_status,
             Plugin::Clap(p) => p.last_status,
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.last_status,
             Plugin::Sandbox(_) => 0,
         }
@@ -70,23 +83,28 @@ impl Plugin {
 
     pub fn renders(&self) -> u64 {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.renders,
             Plugin::Clap(p) => p.renders,
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.renders,
             Plugin::Sandbox(_) => 0,
         }
     }
 
-    /// Embed this plugin's editor in `parent` (an NSView) and report its size.
-    /// `window` is handed to formats that ask the host to resize their window.
+    /// Embed this plugin's editor in `parent` (an NSView on macOS, an HWND on
+    /// Windows) and report its size. `window` is handed to formats that ask the
+    /// host to resize their window.
     pub fn attach_editor(
         &mut self,
         parent: *mut std::ffi::c_void,
         window: *mut std::ffi::c_void,
     ) -> Result<(u32, u32), EditorError> {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.attach_editor(parent, window),
             Plugin::Clap(p) => p.attach_editor(parent, window),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.attach_editor(parent, window),
             Plugin::Sandbox(_) => Err(
                 "this plugin runs in a separate process, so its editor cannot be embedded".into(),
@@ -94,14 +112,15 @@ impl Plugin {
         }
     }
 
-    /// Tell the plugin how big the window content is, so it can lay out.
     /// The parameters a plugin exposes to the app, for a plugin whose own editor
     /// cannot be embedded. Audio Units, VST3 controllers, CLAP's `clap.params`
     /// extension and a sandboxed CLAP child's handshake all use this one shape.
-    pub fn parameters(&self) -> Vec<crate::au::AuParameter> {
+    pub fn parameters(&self) -> Vec<crate::info::AuParameter> {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.parameters(),
             Plugin::Clap(p) => p.parameters(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.parameters(),
             Plugin::Sandbox(p) => p.parameters(),
         }
@@ -112,8 +131,10 @@ impl Plugin {
     /// for the next block. The sheet's next list shows the processed value.
     pub fn set_parameter(&mut self, id: u32, value: f32) -> Result<f32, String> {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.set_parameter(id, value),
             Plugin::Clap(p) => p.set_parameter(id, value),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.set_parameter(id, value),
             Plugin::Sandbox(p) => p.set_parameter(id, value),
         }
@@ -127,8 +148,10 @@ impl Plugin {
 
     pub fn resize_editor(&mut self, w: u32, h: u32) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.resize_editor(w, h),
             Plugin::Clap(p) => p.resize_editor(w, h),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.resize_editor(w, h),
             Plugin::Sandbox(_) => {}
         }
@@ -136,8 +159,10 @@ impl Plugin {
 
     pub fn detach_editor(&mut self) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.detach_editor(),
             Plugin::Clap(p) => p.detach_editor(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.detach_editor(),
             Plugin::Sandbox(_) => {}
         }
@@ -146,8 +171,10 @@ impl Plugin {
     /// True when this plugin can sit in a chain: an effect takes audio in.
     pub fn takes_input(&self) -> bool {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.takes_input(),
             Plugin::Clap(p) => p.takes_input(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.takes_input(),
             Plugin::Sandbox(_) => false,
         }
@@ -157,8 +184,10 @@ impl Plugin {
     /// False when it is not an effect, which the chain never does.
     pub fn process_insert(&mut self, l: &mut [f32], r: &mut [f32]) -> bool {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.process_insert(l, r),
             Plugin::Clap(p) => p.process_insert(l, r),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.process_insert(l, r),
             Plugin::Sandbox(_) => false,
         }
@@ -168,11 +197,13 @@ impl Plugin {
     /// MIDI default we announce to both formats.
     pub fn bend_cents(&mut self, ch: u8, cents: f32) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.bend_cents(ch, cents),
             Plugin::Clap(p) => {
                 let v = (8192.0 + (cents / 200.0).clamp(-1.0, 1.0) * 8191.0) as u16;
                 p.midi([0xE0 | (ch & 0x0f), (v & 0x7f) as u8, (v >> 7) as u8]);
             }
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.bend_cents(ch, cents),
             Plugin::Sandbox(p) => p.bend_cents(ch, cents),
         }
@@ -180,6 +211,7 @@ impl Plugin {
 
     pub fn prepare_channel(&mut self, ch: u8) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.prepare_channel(ch),
             Plugin::Clap(p) => {
                 // RPN 0 = bend range of ±2 semitones, matching the cents math in
@@ -192,6 +224,7 @@ impl Plugin {
                 p.midi([c, 7, 100]);
                 p.midi([c, 10, 64]);
             }
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
             Plugin::Sandbox(p) => p.prepare_channel(ch),
         }
@@ -203,8 +236,10 @@ impl Plugin {
     /// ignore it, and VST3 gets per-note tuning instead of channels.
     pub fn enter_mpe(&mut self, members: u8) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.mpe_start(0, members),
             Plugin::Clap(p) => p.mpe_start(0, members),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
             Plugin::Sandbox(p) => p.enter_mpe(0, members),
         }
@@ -255,16 +290,20 @@ impl Plugin {
         match self {
             Plugin::Clap(p) => p.latency(),
             Plugin::Sandbox(p) => p.latency_frames() as u32,
+            // The remaining formats report no latency.
+            #[cfg(target_os = "macos")]
             _ => 0,
         }
     }
 
     pub fn note_on(&mut self, ch: u8, note: u8, vel: u8) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.note_on(ch, note, vel),
             Plugin::Clap(p) => p.note_on(ch, note, vel as f32 / 127.0),
             // VST3 has one mapped pitch-bend parameter per channel and no host
             // MIDI, so every note goes to channel 0 and the bend applies to all.
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.note_on(0, note, vel),
             Plugin::Sandbox(p) => p.note_on(ch, note, vel as f32 / 127.0),
         }
@@ -272,8 +311,10 @@ impl Plugin {
 
     pub fn note_off(&mut self, ch: u8, note: u8) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.note_off(ch, note),
             Plugin::Clap(p) => p.note_off(ch, note),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.note_off(0, note),
             Plugin::Sandbox(p) => p.note_off(ch, note),
         }
@@ -282,8 +323,10 @@ impl Plugin {
     pub fn channel_volume(&mut self, ch: u8, v: f32) {
         let val = (v.clamp(0.0, 1.0) * 127.0) as u8;
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.channel_volume(ch, v),
             Plugin::Clap(p) => p.midi([0xB0 | (ch & 0x0f), 7, val]),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.channel_volume(ch, v),
             Plugin::Sandbox(p) => p.channel_volume(ch, v),
         }
@@ -291,11 +334,13 @@ impl Plugin {
 
     pub fn all_notes_off(&mut self, ch: u8) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.midi_all_notes_off(ch),
             Plugin::Clap(p) => {
                 p.midi([0xB0 | (ch & 0x0f), 123, 0]);
                 p.midi([0xB0 | (ch & 0x0f), 120, 0]);
             }
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.all_notes_off(),
             Plugin::Sandbox(p) => p.all_notes_off(ch),
         }
@@ -303,8 +348,10 @@ impl Plugin {
 
     pub fn reset(&mut self) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.reset(),
             Plugin::Clap(p) => p.reset(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.reset(),
             Plugin::Sandbox(p) => p.reset(),
         }
@@ -314,8 +361,10 @@ impl Plugin {
     /// reproduce its current sound. Empty when the format cannot serialise.
     pub fn save_state(&mut self) -> Vec<u8> {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.save_state(),
             Plugin::Clap(p) => p.save_state(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.save_state(),
             // The child owns the patch; nothing is carried across yet, so a
             // sandboxed plugin saves as an empty blob rather than a wrong one.
@@ -325,8 +374,10 @@ impl Plugin {
 
     pub fn load_state(&mut self, data: &[u8]) -> bool {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.load_state(data),
             Plugin::Clap(p) => p.load_state(data),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.load_state(data),
             Plugin::Sandbox(_) => false,
         }
@@ -334,8 +385,10 @@ impl Plugin {
 
     pub fn render(&mut self, frames: usize) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.render(frames),
             Plugin::Clap(p) => p.render(frames),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.render(frames),
             Plugin::Sandbox(p) => p.render(frames),
         }
@@ -349,14 +402,17 @@ impl Plugin {
         match self {
             Plugin::Clap(p) => p.has_pending_parameters(),
             Plugin::Sandbox(p) => p.has_pending_parameters(),
+            #[cfg(target_os = "macos")]
             _ => false,
         }
     }
 
     pub fn buffers(&self) -> (&[f32], &[f32]) {
         match self {
+            #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.buffers(),
             Plugin::Clap(p) => p.buffers(),
+            #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.buffers(),
             Plugin::Sandbox(p) => p.buffers(),
         }

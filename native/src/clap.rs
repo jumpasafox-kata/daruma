@@ -4,61 +4,15 @@
 //! The layout structs below mirror the C headers field for field: plugin code
 //! reads them through raw pointers, so fields Rust never touches must stay.
 
-use crate::au::PluginInfo;
+use crate::info::PluginInfo;
+use daruma_platform::clap_paths;
+use daruma_platform::dylib::Dso;
+use daruma_platform::gui;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::os::raw::c_int;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-
-const RTLD_NOW: i32 = 0x2;
-const RTLD_LOCAL: i32 = 0x4;
-
-extern "C" {
-    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> i32;
-    fn dlerror() -> *mut c_char;
-}
-
-/// Minimal dynamic-library handle: CLAP plugins export `clap_entry` as a struct
-/// symbol, which dlopen/dlsym handles directly.
-pub struct Dso(*mut c_void);
-
-impl Dso {
-    pub fn open(path: &Path) -> Result<Dso, String> {
-        let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
-        let h = unsafe { dlopen(c.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
-        if h.is_null() {
-            let msg = unsafe {
-                let e = dlerror();
-                if e.is_null() {
-                    "dlopen failed".to_string()
-                } else {
-                    CStr::from_ptr(e).to_string_lossy().into_owned()
-                }
-            };
-            Err(msg)
-        } else {
-            Ok(Dso(h))
-        }
-    }
-
-    pub fn sym(&self, name: &str) -> *mut c_void {
-        let Ok(c) = CString::new(name) else {
-            return std::ptr::null_mut();
-        };
-        unsafe { dlsym(self.0, c.as_ptr()) }
-    }
-}
-
-impl Drop for Dso {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { dlclose(self.0) };
-        }
-    }
-}
 
 /* ------------------------------------------------------------------- layouts */
 
@@ -387,49 +341,19 @@ const FACTORY_ID: &[u8] = b"clap.plugin-factory\0";
 
 /* ------------------------------------------------------------------ scanning */
 
-fn candidate_paths() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut roots: Vec<PathBuf> = vec![
-        PathBuf::from("/Library/Audio/Plug-Ins/CLAP"),
-        PathBuf::from("/usr/local/lib/clap"),
-    ];
-    if let Some(home) = std::env::var_os("HOME") {
-        roots.push(PathBuf::from(home).join("Library/Audio/Plug-Ins/CLAP"));
-    }
-    // Tests and portable installs can point the scanner somewhere else.
+/// Every directory the scan looks at: the platform's CLAP roots, `CLAP_PATH`,
+/// and the test/portable override. `--clap-paths` prints this same list, so a
+/// missing plugin is debugged against what the scan really reads.
+pub fn scan_roots() -> Vec<PathBuf> {
+    let mut roots = clap_paths::roots();
     if let Some(dirs) = std::env::var_os("EDO_CLAP_DIRS") {
         roots.extend(std::env::split_paths(&dirs));
     }
-    for root in roots {
-        let Ok(entries) = std::fs::read_dir(&root) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let path = e.path();
-            let is_clap = |p: &Path| p.extension().map(|x| x == "clap").unwrap_or(false);
-            if is_clap(&path) {
-                out.push(path);
-            } else if path.is_dir() {
-                // Vendors such as u-he nest bundles one level down.
-                if let Ok(inner) = std::fs::read_dir(&path) {
-                    out.extend(inner.flatten().map(|c| c.path()).filter(|p| is_clap(p)));
-                }
-            }
-        }
-    }
-    out
+    roots
 }
 
-/// Resolve the loadable dylib inside a .clap bundle (or a bare file).
-fn binary_in(path: &Path) -> Option<PathBuf> {
-    if path.is_file() {
-        return Some(path.to_path_buf());
-    }
-    std::fs::read_dir(path.join("Contents").join("MacOS"))
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.is_file())
+fn candidate_paths() -> Vec<PathBuf> {
+    clap_paths::bundles(&scan_roots())
 }
 
 /// A bundle opened and initialised as far as its plugin factory.
@@ -441,8 +365,8 @@ struct ClapEntry {
 
 impl ClapEntry {
     fn open(bundle: &Path) -> Result<ClapEntry, String> {
-        let bin = binary_in(bundle).ok_or("no binary in bundle")?;
-        let lib = Dso::open(&bin).map_err(|e| format!("dlopen: {e}"))?;
+        let bin = clap_paths::binary_in(bundle).ok_or("no binary in bundle")?;
+        let lib = Dso::open(&bin).map_err(|e| format!("load failed: {e}"))?;
         let sym = lib.sym("clap_entry");
         if sym.is_null() {
             return Err("clap_entry symbol missing".into());
@@ -1199,7 +1123,7 @@ impl ClapInstance {
     /// Parameters the plugin exposes through `clap.params`, in the same shape
     /// the AU and VST3 controllers use. The list is empty, not an error, when a
     /// plugin publishes no parameter extension.
-    pub fn parameters(&self) -> Vec<crate::au::AuParameter> {
+    pub fn parameters(&self) -> Vec<crate::info::AuParameter> {
         // A plugin can rescan its parameters after a preset or state change.
         // Enumerate on every list request, not once per instance, so the matrix
         // and the sheet never keep ids or ranges the plugin has retired.
@@ -1226,7 +1150,7 @@ impl ClapInstance {
                     value = now.clamp(meta.min, meta.max);
                 }
             }
-            out.push(crate::au::AuParameter {
+            out.push(crate::info::AuParameter {
                 id: meta.id,
                 name: meta.name,
                 min: clamp_f32(meta.min),
@@ -1569,8 +1493,11 @@ impl Drop for ClapInstance {
 #[repr(C)]
 pub struct ClapWindow {
     pub api: *const c_char,
-    /// Union of platform handles; all members are pointers, so cocoa lands here.
-    pub cocoa: *mut c_void,
+    /// The union member for this platform's window API: an `NSView` on macOS,
+    /// an `HWND` on Windows. Both are one pointer, so one field holds either.
+    /// x11 needs the display as well as the window; the Linux window host adds
+    /// that variant when it lands.
+    pub handle: *mut c_void,
 }
 
 #[repr(C)]
@@ -1594,7 +1521,20 @@ pub struct ClapPluginGui {
 }
 
 impl ClapInstance {
-    /// Create the plugin's GUI and parent it to an NSView.
+    /// Linux has no window host yet. Refuse before `gui.create` is called, so
+    /// a Linux build cannot hand a plugin the wrong `clap_window` layout.
+    #[cfg(target_os = "linux")]
+    pub fn attach_editor(
+        &mut self,
+        _parent: *mut c_void,
+        _window: *mut c_void,
+    ) -> Result<(u32, u32), crate::plugin::EditorError> {
+        Err("the Linux editor host is not built yet; use the parameter sheet".into())
+    }
+
+    /// Create the plugin's GUI and parent it to this platform's window: an
+    /// NSView on macOS, an HWND on Windows.
+    #[cfg(not(target_os = "linux"))]
     pub fn attach_editor(
         &mut self,
         parent: *mut c_void,
@@ -1607,11 +1547,11 @@ impl ClapInstance {
         }
         let gui = ext as *const ClapPluginGui;
         let create = unsafe { (*gui).create }.ok_or("gui.create missing")?;
-        let api = b"cocoa\0".as_ptr() as *const c_char;
+        let api = gui::api_ptr();
         if !create(self.plugin, api, false) {
-            return Err("plugin refused a cocoa GUI".into());
+            return Err(format!("plugin refused the {} GUI", gui::API).into());
         }
-        let win = ClapWindow { api, cocoa: parent };
+        let win = ClapWindow { api, handle: parent };
         if let Some(set_parent) = unsafe { (*gui).set_parent } {
             if !set_parent(self.plugin, &win) {
                 return Err("gui.set_parent failed".into());
@@ -2061,6 +2001,34 @@ mod tests {
         }
     }
 
+    /// The editor API name is not a guess: ask a real plugin. Gated on
+    /// `CLAP_LIVE_ID` like the other live tests.
+    #[test]
+    fn the_live_plugin_accepts_the_editor_api_name() {
+        let Ok(id) = std::env::var("CLAP_LIVE_ID") else {
+            return;
+        };
+        let p = ClapInstance::load(&id, 48_000.0, 512).expect("the live CLAP plugin loaded");
+        let get_extension =
+            unsafe { (*p.plugin).get_extension }.expect("a plugin has get_extension");
+        let ext = get_extension(p.plugin, b"clap.gui\0".as_ptr() as *const c_char);
+        if ext.is_null() {
+            eprintln!("{id}: no clap.gui, nothing to check");
+            return;
+        }
+        let vtable = ext as *const ClapPluginGui;
+        let Some(is_api_supported) = (unsafe { (*vtable).is_api_supported }) else {
+            return;
+        };
+        assert!(
+            is_api_supported(p.plugin, gui::api_ptr(), false),
+            "{id} refused the {} GUI, which is the name attach_editor asks for",
+            gui::API
+        );
+    }
+
+    /// The stand-in host is a shell script, so this check runs where one exists.
+    #[cfg(unix)]
     #[test]
     fn a_probe_that_never_answers_is_killed() {
         // A stand-in host that hangs on load: the deadline has to end it, or one

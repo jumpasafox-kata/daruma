@@ -9,6 +9,7 @@ Writes, relative to brand/:
   daruma-menu-mono.svg
   png/daruma-*.png
   Daruma.icns
+  Daruma.ico
   daruma-preview.html   (self-contained: images inlined as base64)
 
 Daruma tradition: the doll is bought with two blank eyes, one is painted when the goal
@@ -385,6 +386,14 @@ def resize(src, size, dest):
     run(["sips", "-z", str(size), str(size), src, "--out", dest])
 
 
+def write_ico(src, dest, sizes=(16, 24, 32, 48, 64, 128, 256)):
+    """Windows' icon is the same one-eyed art as the .icns: Explorer, the
+    taskbar and Alt-Tab pick the size they want out of one file. Pillow packs
+    the frames, so the .ico is generated here like every other output."""
+    art = Image.open(src).convert("RGBA")
+    art.save(dest, format="ICO", sizes=[(size, size) for size in sizes])
+
+
 STATES = ("closed", "idle", "playing", "achieved")
 
 # The bundle icon is the one-eyed mascot: first eye painted, empty socket opposite.
@@ -441,10 +450,12 @@ def main():
         shutil.copy(os.path.join(png, f"daruma-icon-{APP_ICON_STATE}-{size}.png"),
                     os.path.join(iconset, name))
     run(["iconutil", "-c", "icns", iconset, "-o", os.path.join(BRAND, "Daruma.icns")])
+    write_ico(os.path.join(png, f"daruma-icon-{APP_ICON_STATE}-1024.png"),
+              os.path.join(BRAND, "Daruma.ico"))
     shutil.rmtree(tmp, ignore_errors=True)
 
     write_preview(png)
-    print("built:", len(os.listdir(png)), "png files, Daruma.icns, daruma-preview.html")
+    print("built:", len(os.listdir(png)), "png files, Daruma.icns, Daruma.ico, daruma-preview.html")
 
 
 def write_preview(png):
@@ -467,9 +478,18 @@ def write_preview(png):
             ("playing", "Playing", "One eye painted, the empty socket opposite; eye glow widens, tick runs full width."),
             ("achieved", "Achieved", "Both eyes painted. Export and save dialogs."),
         ))
-    refs = "".join(
-        f'<figure><img src="{d(os.path.join(AMORA, n + ".png"))}" alt="{n}"><figcaption>{n}</figcaption></figure>'
-        for n in ("Audio Application", "Computer Red", "Trash Full"))
+    def reference(name):
+        path = os.path.join(AMORA, name + ".png")
+        if not os.path.isfile(path):
+            # `inspiration/` is reference-only and not in the repository, so a
+            # fresh clone builds without these figures instead of failing at
+            # the last step.
+            return ""
+        return (f'<figure><img src="{d(path)}" alt="{name}">'
+                f'<figcaption>{name}</figcaption></figure>')
+
+    refs = "".join(reference(n)
+                   for n in ("Audio Application", "Computer Red", "Trash Full"))
 
     html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

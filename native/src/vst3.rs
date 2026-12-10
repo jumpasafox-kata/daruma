@@ -10,8 +10,8 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
-use crate::au::AuParameter;
-use crate::clap::Dso;
+use crate::info::AuParameter;
+use daruma_platform::dylib::Dso;
 
 const K_RESULT_OK: i32 = 0;
 

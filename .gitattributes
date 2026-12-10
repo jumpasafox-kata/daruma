@@ -1,0 +1,5 @@
+# One checkout for every platform. The frontend check scripts compare text and
+# snapshots byte for byte, and a Windows checkout would otherwise turn every
+# newline into CRLF before `bun run build` reads it. Binary art (png, icns, ico)
+# is detected as binary and left alone.
+* text=auto eol=lf

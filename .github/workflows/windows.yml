@@ -1,0 +1,137 @@
+# The Windows build can be type-checked on a Mac, but only a Windows runner can
+# link it, create a real Win32 window, and compile the shell against WebView2.
+# This job is the gate that keeps the Windows build honest: it links
+# `edo-host.exe`, runs the platform tests (one opens a real window), compiles the
+# sidecar's own test targets, and builds the Tauri shell with its sidecar in the
+# name Tauri requires.
+
+name: Windows
+
+on:
+  push:
+    paths:
+      - "native/**"
+      - "src-tauri/**"
+      - "src/**"
+      - "brand/**"
+      - "scripts/**"
+      - "index.html"
+      - "tsconfig.json"
+      - "package.json"
+      - "bun.lock"
+      - ".gitattributes"
+      - ".gitmodules"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths:
+      - "native/**"
+      - "src-tauri/**"
+      - "src/**"
+      - "brand/**"
+      - "scripts/**"
+      - "index.html"
+      - "tsconfig.json"
+      - "package.json"
+      - "bun.lock"
+      - ".gitattributes"
+      - ".gitmodules"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sidecar:
+    name: Audio host on windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          # `native/vendor/mi-plaits-dsp` is a submodule and a path dependency:
+          # without it the build cannot even read its manifest.
+          submodules: recursive
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      # The release build is the deliverable: this is where ole32, user32,
+      # avrt and the CLAP loader are linked into edo-host.exe for the first time.
+      - name: Build the sidecar
+        run: cargo build --release --locked
+
+      # The platform crate's tests include a real Win32 window and the posted
+      # job queue, which no other machine can run.
+      - name: Run the platform tests
+        run: cargo test --release --locked -p daruma-platform
+
+      # The binary's tests run on macOS; here they only have to link, which is
+      # what puts the `cfg(windows)` half of the test code through the compiler
+      # and the linker for the first time.
+      - name: Compile the sidecar tests
+        run: cargo test --release --locked -p edo-host --no-run
+
+  shell:
+    name: App shell on windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+            src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # The whole Windows deliverable in one step: it builds the sidecar under
+      # the name Tauri requires (`binaries/edo-host-<triple>.exe`, which Tauri
+      # refuses to compile the shell without), builds the frontend, compiles
+      # the shell against WebView2, and writes the NSIS installer.
+      - name: Build the installer
+        run: bun run app:build:windows
+
+      # A green run should leave something to install and try, not just a log.
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: daruma-windows-installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      # The shell's tests include the Windows save path (remove, then rename)
+      # and the baked Dock art, and the test harness links all of tauri.
+      - name: Test the shell
+        working-directory: src-tauri
+        run: cargo test --release --locked

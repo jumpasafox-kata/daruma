@@ -10,6 +10,10 @@
 //! below notices that, restarts the host and records why, so the UI can rebuild
 //! its session instead of going silent.
 
+// A release build is a windowed app on Windows: without this the sidecar spawn
+// and the window would sit behind a console that stays open for the session.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -20,14 +24,19 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const HOST_PORT: u16 = 8767;
+/// The signal that asks the host to tear its plugins down. Windows has no
+/// SIGTERM; there the host is ended through its process handle instead.
+#[cfg(unix)]
 const SIGTERM: i32 = 15;
 /// How long the host gets to run its plugin teardown before being forced.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_millis(1500);
 /// A host that dies more often than this within the window is not restarted:
 /// a plugin that crashes on load would otherwise loop forever.
 const MAX_RESTARTS: u32 = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(60);
 
+#[cfg(unix)]
 extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
 }
@@ -42,13 +51,16 @@ struct HostState {
     /// would otherwise come up blank.
     intel: AtomicBool,
     /// Set while `host_arch` is replacing the host, so a second request cannot
-    /// stop the replacement and start it again.
+    /// stop the replacement and start it again. Only macOS has the switch.
+    #[cfg(target_os = "macos")]
     relaunching: AtomicBool,
 }
 
 /// Clears the switch flag however `host_arch` returns, errors included.
+#[cfg(target_os = "macos")]
 struct RelaunchFlag<'a>(&'a AtomicBool);
 
+#[cfg(target_os = "macos")]
 impl Drop for RelaunchFlag<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
@@ -57,14 +69,20 @@ impl Drop for RelaunchFlag<'_> {
 
 /// Ask the host to stop (it tears its plugins down on SIGTERM), and only force
 /// it if it overstays the grace period.
+///
+/// Windows has no SIGTERM to send: `Child::kill` ends the process through its
+/// handle, and the system releases the WASAPI stream when the process goes.
 fn stop_host(child: &mut Child) {
-    unsafe { kill(child.id() as i32, SIGTERM) };
-    let deadline = Instant::now() + STOP_GRACE;
-    while Instant::now() < deadline {
-        match child.try_wait() {
-            Ok(Some(_)) => return,
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => break,
+    #[cfg(unix)]
+    {
+        unsafe { kill(child.id() as i32, SIGTERM) };
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
+            }
         }
     }
     let _ = child.kill();
@@ -79,19 +97,31 @@ fn host_is_listening() -> bool {
 }
 
 fn sidecar_path() -> Option<PathBuf> {
-    // Bundled: Tauri copies external binaries next to the main executable.
+    // The bundler drops the host next to the main executable under its plain
+    // name; on Windows that name ends in `.exe`.
+    let name = format!("edo-host{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().ok()?;
-    let bundled = exe.parent()?.join("edo-host");
+    let bundled = exe.parent()?.join(&name);
     if bundled.is_file() {
         return Some(bundled);
     }
     // `tauri dev`: use the workspace build product.
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../native/target/release/edo-host");
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../native/target/release")
+        .join(name);
     dev.is_file().then_some(dev)
 }
 
+/// macOS keeps logs under `~/Library/Logs`; Windows has no such place, so the
+/// app's own local data folder holds them. Both are per-user and survive a
+/// rebuild, which is what makes a crash report readable afterwards.
 fn log_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
     let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/Daruma");
+    #[cfg(windows)]
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Daruma/logs");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join(".local/state/daruma");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -138,6 +168,8 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
     let log = log_file(append_log);
     let stderr = log.as_ref().and_then(|f| f.try_clone().ok());
     // `arch` execs the host in place, so the parent it watches is still Daruma.
+    // Rosetta is macOS' own, and `intel` can only be set there.
+    #[cfg(target_os = "macos")]
     let mut cmd = if intel {
         let mut cmd = Command::new("/usr/bin/arch");
         cmd.arg("-x86_64").arg(&path);
@@ -145,13 +177,30 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
     } else {
         Command::new(&path)
     };
-    cmd.args(["--serve", "--port"])
+    #[cfg(not(target_os = "macos"))]
+    let mut cmd = {
+        let _ = intel;
+        Command::new(&path)
+    };
+    cmd        .args(["--serve", "--port"])
         .arg(HOST_PORT.to_string())
-        // The host exits by itself if this app is force-killed.
+        // The host exits by itself if this app is force-killed. Windows has no
+        // getppid, so it gets this process's id and waits on the handle.
         .arg("--watch-parent")
+        .arg("--parent-pid")
+        .arg(std::process::id().to_string())
         .stdin(Stdio::null())
         .stdout(log.map(Stdio::from).unwrap_or_else(Stdio::null))
         .stderr(stderr.map(Stdio::from).unwrap_or_else(Stdio::null));
+    // The host is a console program. Without this flag Windows gives it a
+    // console window of its own, which would blink up at every launch and
+    // restart behind the app.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     match cmd.spawn() {
         Ok(child) => Some(child),
         Err(e) => {
@@ -164,6 +213,7 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
 /// Whether this installation can run its host under Rosetta: the sidecar must
 /// carry an Intel slice, and Rosetta itself must be installed. Checked before
 /// an old host is stopped, so a refusal leaves the working one alone.
+#[cfg(target_os = "macos")]
 fn intel_ready(path: &Path) -> Result<(), String> {
     let out = Command::new("/usr/bin/lipo")
         .arg("-archs")
@@ -201,6 +251,7 @@ fn intel_ready(path: &Path) -> Result<(), String> {
 /// with no Intel slice, so one Reason window must not put every later launch on
 /// Rosetta; a fresh launch starts native, and a plugin that needs the other
 /// host asks for it again.
+#[cfg(target_os = "macos")]
 #[tauri::command]
 async fn host_arch(
     state: tauri::State<'_, HostState>,
@@ -254,6 +305,18 @@ async fn host_arch(
         }
         None => Err("the audio host could not be started".into()),
     }
+}
+
+/// The same command on the platforms without Rosetta. The page may ask (it
+/// does when an editor comes up blank); there is nothing to switch, so say so
+/// instead of pretending the host changed.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+async fn host_arch(
+    _state: tauri::State<'_, HostState>,
+    _arch: String,
+) -> Result<String, String> {
+    Err("this build cannot switch the audio host's architecture".into())
 }
 
 fn describe(status: &ExitStatus) -> String {
@@ -384,6 +447,9 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let about = PredefinedMenuItem::about(handle, Some("About Daruma"), None)?;
     let hide = PredefinedMenuItem::hide(handle, None)?;
     let hide_others = PredefinedMenuItem::hide_others(handle, None)?;
+    // `show_all` has no Windows equivalent; asking for it there fails, and a
+    // menu the app cannot build is a window that never opens.
+    #[cfg(target_os = "macos")]
     let show_all = PredefinedMenuItem::show_all(handle, None)?;
     let quit = PredefinedMenuItem::quit(handle, Some("Quit Daruma"))?;
     let app_menu = Submenu::with_items(
@@ -395,6 +461,7 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
             &PredefinedMenuItem::separator(handle)?,
             &hide,
             &hide_others,
+            #[cfg(target_os = "macos")]
             &show_all,
             &PredefinedMenuItem::separator(handle)?,
             &quit,
@@ -1076,11 +1143,19 @@ fn main() {
                 restarts: AtomicU32::new(0),
                 shutting_down: AtomicBool::new(false),
                 intel: AtomicBool::new(false),
+                #[cfg(target_os = "macos")]
                 relaunching: AtomicBool::new(false),
             });
             supervise(app.handle().clone());
+            // Windows hands a file association over as argv, not as an Apple
+            // event; queue real paths the same way so `take_open_files` has one
+            // source on both platforms.
+            let initial: Vec<String> = std::env::args()
+                .skip(1)
+                .filter(|arg| Path::new(arg).is_file())
+                .collect();
             app.manage(OpenQueue {
-                pending: Mutex::new(Vec::new()),
+                pending: Mutex::new(initial),
             });
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
@@ -1133,6 +1208,7 @@ mod tests {
 
     /// The Intel host is only started when the sidecar really has the slice:
     /// `arch` would otherwise fail on launch, and the app would sit mute.
+    #[cfg(target_os = "macos")]
     #[test]
     fn the_intel_check_reads_the_binary() {
         use super::intel_ready;
@@ -1174,6 +1250,24 @@ mod tests {
         assert_eq!(save_end(text.clone()).unwrap(), 5);
         assert_eq!(std::fs::read(&path).unwrap(), b"hello");
         assert!(!part_path(&text).exists(), "the staging file is gone");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Committing over a file that is already there replaces it. The rename
+    /// does that on POSIX; Windows cannot rename onto an existing file, so its
+    /// branch removes the old one first. Both paths land here.
+    #[test]
+    fn save_end_replaces_an_existing_file() {
+        use super::{save_chunk, save_end};
+        let path = std::env::temp_dir().join(format!(
+            "daruma-replace-test-{}.json",
+            std::process::id()
+        ));
+        let text = path.to_string_lossy().into_owned();
+        std::fs::write(&path, b"old project").unwrap();
+        save_chunk(text.clone(), "bmV3IHByb2plY3Q=".into(), false).unwrap();
+        assert_eq!(save_end(text.clone()).unwrap(), 11);
+        assert_eq!(std::fs::read(&path).unwrap(), b"new project");
         let _ = std::fs::remove_file(&path);
     }
 

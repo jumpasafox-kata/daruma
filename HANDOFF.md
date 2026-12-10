@@ -1,16 +1,16 @@
 # Handoff — Daruma brand + distribution
 
 State of the visual identity and shipping layer, for whoever picks this up next.
-Everything below is on disk in this folder. Nothing is committed: **this project has
-no git repository** (`git status` exits 128), so there is no history to consult and
-no diff to review. Read the files.
+Everything below is on disk in this folder. The log records how it arrived; the
+working tree is the current state.
 
 ## What this project is
 
 Tauri v2 desktop app, `productName: Daruma`, identifier `com.roseaudio.daruma`
 (`src-tauri/tauri.conf.json`). Frontend is TypeScript + Vite in `src/`, served on
-127.0.0.1:5177 in dev. A Rust sidecar `native/` (binary `edo-host`) is bundled as
-`src-tauri/binaries/edo-host-<target>`. Vite dev server, `bun run dev`.
+127.0.0.1:5177 in dev. A Rust sidecar `native/` (binary `edo-host`) is named
+`src-tauri/binaries/edo-host-<target-triple><.exe>` by `scripts/sidecar.mjs` and
+bundled next to the app. Vite dev server, `bun run dev`.
 Description: *microtonal tracker sequencer with any-EDO tuning*.
 
 The brand work in `brand/` is independent of the app source and does not import it.
@@ -129,41 +129,189 @@ LAYOUT=0 ./brand/dist/make-dmg.sh brand/dist/demo/Daruma.app 0.1.0
 
 `build.py` must run before `distribution.py` (the volume icon and page embed its PNGs).
 
-## Distribution — two paths, not yet reconciled
+## Distribution — signed and unsigned paths
 
-**1. Tauri's own bundler.** `bundle.active: true`, `targets: ["app", "dmg"]`. This is
-what `bun run app:build` produces, and it is the real shipping path once the app is
-wired.
+**Signed builds.** `bundle.active: true`, `targets: ["app", "dmg"]`. `bun run app:build`
+produces the Tauri DMG. This is the path to use if a Developer ID is ever configured;
+the standalone builder's `SIGN=1` round trip also remains available.
 
-**2. `brand/dist/make-dmg.sh`.** A standalone, brand-controlled image built around any
-`.app`: custom 660×420 backdrop (rendered at @2x because Quick Look letterboxes a
-660×420 sheet inside a square window and squashes it), volume icon, `Applications`
-symlink, custom `Info.plist` carrying the UTIs. Produces `brand/dist/Daruma-0.1.0.dmg`
-(4.4 MB, UDZO, built and mounted — contents verified).
+**Unsigned builds (current release path).** `bun run app:dmg:unsigned` builds only the
+`.app`, then `brand/dist/make-dmg.sh` re-signs the staged app ad hoc, stamps it, and
+wraps it with `Remove Quarantine.app` and `Read Me (Unsigned).txt`. The helper checks
+the bundle ID and the build stamp, so it refuses an older installed Daruma. Tauri
+leaves the app linker-signed; without the staged re-sign, strict `codesign`
+verification fails. The image also gets a `.sha256` sidecar.
 
-These overlap. Decide which one ships; if it's Tauri's, the plist and backdrop need to
-move into Tauri config rather than living in `brand/dist/`.
+The helper is ad-hoc signed and quarantined itself, so it needs one right-click
+Open. It removes only `com.apple.quarantine`; it does not prove the app is safe.
 
-### Decision: Tauri's bundler ships
+**Platform scope.** Windows has both halves now: the sidecar builds and hosts CLAP
+(editor windows included), and the Tauri shell launches it, keeps it alive, quits
+it and packages the app. The Windows installer is unsigned. Linux has the platform
+loader and paths but no output device or window host yet.
 
-Settled once the app was wired. `bun run app:build` (brand icons, then `tauri build`)
-is the shipping path; everything the standalone image existed to supply now lives in
-Tauri config — the UTIs in `bundle.fileAssociations`, the usage string in
-`src-tauri/Info.plist`, the backdrop and icon positions in `bundle.macOS.dmg`.
-`make-dmg.sh` stays in the tree as the brand-controlled fallback and as the only path
-carrying a dedicated volume icon and the full `SIGN=1` notarization round trip, but it
-is no longer the route that ships.
+`native/platform/` (crate `daruma-platform`) holds the shared platform layer, and
+builds for macOS, Linux and Windows:
+
+- `dylib::Dso` — `dlopen` on Unix, `LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)`
+  on Windows. The Unix flags are per-OS: macOS `RTLD_LOCAL` is `0x4`, and on glibc
+  that value means `RTLD_NOLOAD`, so one shared constant would make every Linux load
+  fail. `clap.rs` and `vst3.rs` both load through this type.
+- `clap_paths` — the `clap/entry.h` directories per platform (`%COMMONPROGRAMFILES%\CLAP`
+  and `%LOCALAPPDATA%\Programs\Common\CLAP` on Windows, `~/.clap`, `/usr/lib/clap`,
+  `/usr/local/lib/clap`, `/usr/lib64/clap` on Linux, the two `Library` roots on
+  macOS), plus `CLAP_PATH` split with the platform separator. Roots are walked four
+  levels deep; a `.clap` entry is a plugin, not a folder to search. The platform is
+  an argument, so tests on one OS check all three rule sets. `binary_in` resolves a
+  macOS bundle's `Contents/MacOS` binary or a bare file on Windows/Linux.
+- `gui::API` — `cocoa`, `win32` or `x11`, the name `clap.gui` is asked for. The
+  sidecar no longer hard-codes `cocoa` in `attach_editor`.
+- `win32::Window` — the Windows editor window host: a real `HWND` with the plugin
+  sized client area, the `run` message loop, and a red-button close the host can see
+  through `is_open`. The open flag is cleared in `WM_DESTROY`, not read from
+  `IsWindow` alone, because Windows reuses handle values. Untested at runtime so far:
+  it is type-checked, not run.
+
+`native/` is a cargo workspace with `platform` as a member, so `cargo test` there
+runs both suites (the platform tests, then the sidecar's) with one lock file and one
+target directory. `edo-host --clap-paths` prints the roots the scan reads, including
+`EDO_CLAP_DIRS`; `--clap-scan` prints them to stderr before the list.
+
+On Linux, `attach_editor` refuses with a message until a window host exists. That is
+deliberate: `gui::API` is `x11`, and an x11 `clap_window` carries a display and a
+window, which the one-pointer struct cannot supply. Better a clear message than a
+malformed pointer handed to a plugin.
+
+### The Windows sidecar
+
+Three modules finish the port, and all are `cfg(windows)`:
+
+- `native/src/wasapi.rs` — shared-mode, event-driven WASAPI output. The stream asks
+  for 48 kHz stereo float and sets `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, so Windows
+  resamples to the device and the engine keeps one rate. The buffer is 20 ms and the
+  render thread is its own MTA apartment: it creates the interfaces, renders, and
+  releases them when `Stream::stop` joins it. A start that times out is stopped and
+  joined, not left detached with the device open.
+- `native/src/shell.rs` — the window shell. On macOS it re-exports `cocoa` and
+  `editor`; on Windows it runs `daruma_platform::win32::run` on the main thread with
+  a posted-job queue (an event wakes the loop, so `on_main` has no polling delay),
+  sets per-monitor DPI awareness, and re-exports `editor_win`.
+- `native/src/editor_win.rs` — one Win32 window per editor: created at the plugin's
+  size, parented with `clap.gui`'s `win32` API, closed by its red button, and
+  reported through `win32::is_alive`, whose flag is cleared in `WM_DESTROY`.
+
+Windows hosts CLAP **in process** by default. A sandboxed plugin's editor cannot be
+embedded, and an editor is the point of the port; `DARUMA_SANDBOX=1` opts back into
+the out-of-process host, at the cost of the plugin window (the parameter sheet still
+works). macOS keeps its sandbox-by-default rule and `DARUMA_INPROC=1`.
+
+`main.rs` is one file for both platforms now: the CoreAudio callback and the WASAPI
+thread call the same `render_block`, `scan_all` adds Audio Units and VST3 only on
+macOS, and `instantiate_plugin` refuses anything but CLAP elsewhere. Audio Units and
+VST3 are `cfg`-gated out of the Windows build, and the `Plugin` enum has no variants
+for them there, so no match can accidentally reach one. The shared scan and parameter
+types moved to `native/src/info.rs`.
+
+Build it on Windows with `cargo build --release` in `native/`; the binary is
+`edo-host.exe`. `.github/workflows/windows.yml` does this on `windows-latest` for
+every change under `native/` once the repo is on a GitHub remote: it checks out the
+`mi-plaits-dsp` submodule, links the sidecar, runs the platform tests (one opens a
+real window), compiles the sidecar's test targets, and builds the Tauri shell. From
+this Mac the whole sidecar can be type-checked but not linked (there is no MSVC
+linker):
+
+```
+cd native
+RUSTC="$(rustup which rustc)" cargo check --target x86_64-pc-windows-msvc
+```
+
+### The Windows app shell
+
+`src-tauri` is one shell for both desktops, with the macOS-only parts behind `cfg`:
+
+- Sidecar lookup follows the executable suffix, so the bundled host is
+  `edo-host.exe` beside `daruma.exe`, and a `tauri dev` run falls back to
+  `native/target/release/edo-host.exe`.
+- The host is spawned with `CREATE_NO_WINDOW` (its console would otherwise sit
+  behind the window) and logs to `%LOCALAPPDATA%\Daruma\logs\host.log` instead of
+  `~/Library/Logs/Daruma`.
+- `Child::kill` replaces SIGTERM on quit: Windows has no signal to send, and the
+  system releases the WASAPI stream when the process ends.
+- A crash does not leave the host behind. The shell passes its own process id
+  (`--watch-parent --parent-pid`), the host opens that process with `SYNCHRONIZE`
+  and waits on the handle, and a dead app signals it just like a clean exit. The
+  IPC loop checks the flag every 40 ms and unwinds through the normal shutdown,
+  so the stream and the plugins are released. Type-checked only so far: the
+  first Windows run should end Daruma from Task Manager with an editor open and
+  confirm `edo-host.exe` exits and 127.0.0.1:8767 is free.
+- The Rosetta switch (`host_arch`) is macOS-only. The command still exists on
+  Windows and returns an error, so the page needs no platform test to call it.
+- The menu is one function for both; `show_all` is the only item Windows cannot
+  create, so it is `cfg`'d out rather than failing the whole menu.
+- File associations arrive as argv on Windows; real paths are queued in the same
+  `OpenQueue` that macOS fills from Apple events.
+- The window keeps native decorations. The page's custom traffic lights were
+  always the macOS overlay's, and stay off on Windows.
+
+`bun scripts/sidecar.mjs` builds the host and writes the name Tauri requires:
+`src-tauri/binaries/edo-host-x86_64-pc-windows-msvc.exe` on an x64 host, with the
+`.exe` the bundler also expects beside the app. Tauri's build script checks that
+file at shell compile time, so a missing or misnamed sidecar fails the build, not
+the first launch. The same script keeps the macOS universal build.
+
+`src-tauri/tauri.windows.conf.json` overrides the bundle targets (`nsis`) and the
+icon list (adding `icon.ico`), because the shared config's `dmg` target and `.icns`
+are macOS-only. `icon.ico` comes from `brand/Daruma.ico`, which `build.py` packs
+from the same one-eyed 1024 px art as the `.icns`; `sync-icons.sh` copies it.
+
+The Windows window opens **maximized** with a 1480×920 restore size and a 1100×640
+minimum. The shared window is Mac-sized, and 1480×920 does not fit a 1366×768
+laptop; maximizing uses the work area whatever the screen is.
+
+Build the installer on Windows with `bun run app:build:windows` (NSIS, unsigned).
+It runs the sidecar sync, then `tauri build`, which reads the `nsis` target from the
+Windows config. CI runs the same command and then the shell tests, so the installer
+is built on every change.
+
+Run `bun run app:sync-sidecar` before any `cargo` command in `src-tauri`: Tauri's
+build script checks that the triple-suffixed sidecar for the target exists, and
+refuses to compile the shell without it. `bun run app:dev:windows` does that sync
+first; plain `bun run app:dev` works once the sidecar exists.
+
+Still missing on Windows: signing, device selection and change handling,
+single-instance file opens (a second launch starts a second app), VST3, and all of
+Linux beyond the loader. Audio Units stay macOS-only.
+
+Type-check the Windows half without a Windows machine:
+
+```
+rustup target add x86_64-pc-windows-msvc
+cd native/platform
+RUSTC="$(rustup which rustc)" cargo check --all-targets --target x86_64-pc-windows-msvc
+```
+
+A real plugin can confirm the editor API name without opening a window:
+
+```
+cd native
+CLAP_LIVE_ID="clap:$HOME/Library/Audio/Plug-Ins/CLAP/Cathode.clap|com.roseaudio.cathode" \
+  cargo test --release the_live_plugin_accepts_the_editor_api_name -- --nocapture
+```
+
+`RUSTC` is not optional when Homebrew's cargo is first on `PATH`: Homebrew's rustc and
+the rustup toolchain that owns the target's `std` are different builds, and cargo then
+reports “can't find crate for `std`”.
 
 Measured with the real app, 0.1.0, arm64, unsigned:
 
 | | Tauri DMG | `brand/dist` image |
 |---|---|---|
-| size | 6.10 MB | 4.4 MB (placeholder app) |
-| contents | real 9.1 MB bundle + `edo-host` sidecar | stub app |
+| size | 9.3 MB | 8.2 MB |
+| contents | real app + `edo-host` sidecar | real app + sidecar + helper + read me |
 | backdrop | `.background/dmg-background.tiff`, 660×420 @72 dpi + 1320×840 @144 dpi | 660×420 + @2x png pair |
-| window | 660×420; app at 165·190, Applications at 495·190 | same numbers |
+| window | 660×420; app at 165·190, Applications at 495·190 | same numbers; icon size 96; helper at 70·80, read me at 540·80 |
 | volume icon | derived from the app icon (`.VolumeIcon.icns`) | dedicated `DarumaVolume.icns` |
-| `.drmi`/`.drma`/`.drbi` | the app's own `Info.plist`, doc icons via `bundle.resources` | the image's `Info.plist`, icons from `brand/dist` |
+| `.drmi`/`.drma`/`.drbi` | the app's own `Info.plist`, doc icons via `bundle.resources` | the app's own `Info.plist` |
 
 **Retina backdrop.** Finder draws a DMG background at its natural *point* size and
 never scales it, so a lone 660×420 sheet is soft on Retina and a lone 1320×840 one is
@@ -176,8 +324,28 @@ dmg-background@2x.png -out dmg-background.tiff` (72 dpi for 1x, 144 dpi for 2x) 
 `NSImage` reading it back as **660×420 points with 2 representations** — which is what
 makes Finder pick the 1320 px rendition on a Retina screen.
 
-The image's plist is now redundant for registration: the app registers its own types
-wherever it is copied.
+The image's plist is now redundant for registration: the app registers its own types wherever it is copied.
+
+### Unsigned macOS releases
+
+There is no Apple Developer ID. Signed releases still use Tauri's bundler, but the
+unsigned release path is:
+
+```
+bun run app:dmg:unsigned
+```
+
+That builds only the `.app`, then wraps it with `brand/dist/make-dmg.sh`. The staged
+app is re-signed ad hoc and stamped with a per-build identifier. The image adds
+`Remove Quarantine.app` and `Read Me (Unsigned).txt`. The helper is ad-hoc signed
+and accepts only a `com.roseaudio.daruma` bundle carrying that build stamp, so it
+refuses an older installed copy. It removes `com.apple.quarantine` from that app,
+then opens it. It does not verify the source or make the app trustworthy; compare
+the `.sha256` beside the image when sharing it.
+
+The helper is itself unsigned and quarantined, so the user has to right-click it
+and choose Open once (or use System Settings → Privacy & Security → Open Anyway).
+That approval is unavoidable without a Developer ID. The image is not notarized.
 
 ### Signing and notarization (implemented, never run)
 

@@ -1,3 +1,9 @@
+# The platform layer is a member so one lock file and one target directory cover
+# both, and `cargo test` runs its tests beside the sidecar's.
+[workspace]
+members = ["platform"]
+default-members = [".", "platform"]
+
 [package]
 name = "edo-host"
 version = "0.1.0"
@@ -8,12 +14,17 @@ name = "edo-host"
 path = "src/main.rs"
 
 [dependencies]
-libc = "0.2"
+daruma-platform = { path = "platform" }
 mi-plaits-dsp = { path = "vendor/mi-plaits-dsp" }
 midir = "0.11.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tungstenite = "0.21"
+
+# libc is only used by the Unix signal and socket code, so a Windows build does
+# not pull it in.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 opt-level = 3

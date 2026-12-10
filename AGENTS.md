@@ -96,7 +96,8 @@ never brown. `compare.py` reprints these numbers.
   what keeps the window sharp on Retina without changing its point size.
 - Signing/notarization in `make-dmg.sh` (`SIGN=1`) is implemented but has never been
   executed; no certificate has been used.
-- **No git repository.** Nothing here is versioned and there is no history.
+- **Git.** The history starts at the initial import and now includes the Windows
+  port checkpoint; `HANDOFF.md` carries the current state.
 
 ## Gotchas
 

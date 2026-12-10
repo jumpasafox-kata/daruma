@@ -1,0 +1,9 @@
+[package]
+name = "daruma-platform"
+version = "0.1.0"
+edition = "2021"
+description = "Platform plumbing for Daruma's plugin hosts: loader, CLAP search paths, window host"
+
+# No dependencies: this crate is the part of the host that has to compile for
+# every target, so it stays plain std plus the OS's own C ABI.
+[dependencies]

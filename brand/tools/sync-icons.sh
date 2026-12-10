@@ -7,7 +7,8 @@
 #
 #   src-tauri/icons   the bundle icon: the one-eyed doll, no plate behind him. The
 #                     same face the window shows, so Finder, Launchpad and the DMG
-#                     carry the mascot rather than a silkscreen of it.
+#                     carry the mascot rather than a silkscreen of it. The Windows
+#                     build reads icon.ico, so that copy must be right too.
 #   src/assets        the marks the window draws, as SVG
 #   public            the same marks as 128 px PNG, tile-free, for the export and
 #                     save sheets; the idle and closed SVGs also feed the launch
@@ -36,11 +37,16 @@ if [ ! -f "$BRAND/Daruma.icns" ]; then
   echo "sync-icons: brand/Daruma.icns is missing — run brand/tools/build.py first" >&2
   exit 1
 fi
+if [ ! -f "$BRAND/Daruma.ico" ]; then
+  echo "sync-icons: brand/Daruma.ico is missing — run brand/tools/build.py first" >&2
+  exit 1
+fi
 
 cp "$SRC/daruma-icon-idle-32.png" "$DST/32x32.png"
 cp "$SRC/daruma-icon-idle-128.png" "$DST/128x128.png"
 cp "$SRC/daruma-icon-idle-256.png" "$DST/128x128@2x.png"
 cp "$BRAND/Daruma.icns" "$DST/icon.icns"
+cp "$BRAND/Daruma.ico" "$DST/icon.ico"
 
 # The window's mascot and the sheets: marks, no icon plate behind them.
 cp "$BRAND/daruma-idle.svg" "$BRAND/daruma-playing.svg" "$BRAND/daruma-achieved.svg" "$ROOT/src/assets/"

@@ -29,8 +29,9 @@ node_modules/
 /research/
 brand/.inspect/
 
-# Release images are rebuilt, not versioned
+# Release images are rebuilt, not versioned; a checksum names a local path
 *.dmg
+brand/dist/*.dmg.sha256
 /brand/dist/demo/
 
 # Profiling output

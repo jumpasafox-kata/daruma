@@ -42,7 +42,8 @@ fn host_exe() -> Result<std::path::PathBuf, String> {
     let mut dir = exe.parent();
     for _ in 0..6 {
         let Some(here) = dir else { break };
-        let candidate = here.join("edo-host");
+        // `.exe` on Windows, nothing on macOS: the child is this same binary.
+        let candidate = here.join(format!("edo-host{}", std::env::consts::EXE_SUFFIX));
         if candidate.is_file() {
             return Ok(candidate);
         }
@@ -51,11 +52,23 @@ fn host_exe() -> Result<std::path::PathBuf, String> {
     Ok(exe)
 }
 
-/// Whether CLAP plugins should be hosted out of process. On unless the user
-/// asks for the old in-process behaviour with `DARUMA_INPROC=1`, or unless the
-/// child cannot be started at all.
+/// Whether CLAP plugins should be hosted out of process.
+///
+/// macOS: on, unless `DARUMA_INPROC=1`. The crash isolation is worth it, and
+/// an editor is only offered for a plugin that loads in process.
+///
+/// Windows: off by default, because a sandboxed plugin's editor cannot be
+/// embedded and the port's point is that editors open. Opt in with
+/// `DARUMA_SANDBOX=1` when isolation matters more than the window.
 pub fn wanted() -> bool {
-    std::env::var_os("DARUMA_INPROC").is_none()
+    #[cfg(windows)]
+    {
+        std::env::var_os("DARUMA_SANDBOX").is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("DARUMA_INPROC").is_none()
+    }
 }
 
 /// Frames the child renders per round trip. Small, because every block of
@@ -141,7 +154,7 @@ pub struct Sandbox {
     /// Parameters reported by the child at load. The sandbox cannot be asked
     /// synchronously from the audio path, so this is the parent-side cache the
     /// matrix enumerates and validates against.
-    params: Vec<crate::au::AuParameter>,
+    params: Vec<crate::info::AuParameter>,
     /// Values the child acknowledged after applying a write, keyed by id. The
     /// control thread updates this; `parameters()` folds it into the cache so a
     /// readback shows what the child accepted, not only what the parent queued.
@@ -206,7 +219,7 @@ impl Sandbox {
                 continue;
             }
             if let Some(json) = text.strip_prefix("params ") {
-                if let Ok(list) = serde_json::from_str::<Vec<crate::au::AuParameter>>(json) {
+                if let Ok(list) = serde_json::from_str::<Vec<crate::info::AuParameter>>(json) {
                     params = list;
                 }
                 continue;
@@ -268,7 +281,7 @@ impl Sandbox {
         mut child: Child,
         name: String,
         max_block: usize,
-        params: Vec<crate::au::AuParameter>,
+        params: Vec<crate::info::AuParameter>,
         acks: Arc<Mutex<HashMap<u32, (u64, f32)>>>,
     ) -> Sandbox {
         let stdin = child.stdin.take().expect("stdin piped");
@@ -440,7 +453,7 @@ impl Sandbox {
 
     /// The parameter list the child reported at load, in the same shape as an
     /// in-process AU, VST3 or CLAP plugin.
-    pub fn parameters(&self) -> Vec<crate::au::AuParameter> {
+    pub fn parameters(&self) -> Vec<crate::info::AuParameter> {
         let mut params = self.params.clone();
         if let Ok(acks) = self.acks.lock() {
             for param in &mut params {

@@ -712,10 +712,10 @@ DMG, and release publish all passed. All eight release assets were downloaded
 without login on 2026-12-22: each returned HTTP 200, every line in `SHA256SUMS`
 matched, and `daruma-0.1.0-source.tar.gz` contains `LICENSE`, `CREDITS.md`, and
 `native/vendor/mi-plaits-dsp/Cargo.toml`. The release notes match
-`brand/dist/github/RELEASE_NOTES.md` and link the Yandex Disk mirror. Earlier
-local checks (Python syntax, source archive, artifact assembly, and
-`actionlint`) still apply. Not checked: running the freshly built installers by
-hand.
+`brand/dist/github/RELEASE_NOTES.md`, link the public source repository, and
+link the Yandex Disk mirror. Earlier local checks (Python syntax, source
+archive, artifact assembly, and `actionlint`) still apply. Not checked: running
+the freshly built installers by hand.
 
 ### Gitee account
 

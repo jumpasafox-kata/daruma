@@ -106,7 +106,8 @@ Each line must end with `OK`. If a line fails, do not open the file. Download it
 
 - Official release page: <https://daruma-releases.vercel.app/>
 - Gumroad (macOS): <https://strangeloops.gumroad.com/l/daruma>
-- Source: `daruma-0.1.0-source.tar.gz` in this release
+- Source code repository: <https://github.com/jumpasafox-kata/daruma>
+- Source archive: `daruma-0.1.0-source.tar.gz` in this release
 - License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`); see `LICENSE` in the source archive and <https://daruma-releases.vercel.app/LICENSE>
 - Credits and notices: `CREDITS.md` in the source archive and <https://daruma-releases.vercel.app/CREDITS.md>
 

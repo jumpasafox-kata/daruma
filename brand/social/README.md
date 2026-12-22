@@ -23,7 +23,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 - Learning content: four tutorials, including **Techno 01**, and a **31-EDO demo song**.
 - The macOS build is **unsigned and not notarized**, and the Windows installer is **unsigned**. Users must follow the install notes. Never hide this or call either build signed.
 - Official pages:
-  - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. Not public yet; link it after the release workflow succeeds.
+  - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. The 0.1.0 release is live and checked.
   - Project release page: <https://daruma-releases.vercel.app/>. Add the GitHub Releases link there before launch.
   - Gumroad (macOS DMG and install notes only): <https://strangeloops.gumroad.com/l/daruma>
   - Gitee mirror (optional China copy, no Windows file): **not public yet** because the Gitee account needs a bound phone number. Do not link it in posts until the repository is public and the files are checked without login.

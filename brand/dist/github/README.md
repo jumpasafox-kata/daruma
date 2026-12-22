@@ -33,8 +33,9 @@ workflow. This avoids duplicate builds and a concurrency clash.
 
 ## One-time GitHub sign-in (browser)
 
-The local `gh` login was expired for `jumpasafox-kata` on 2026-12-22. Sign in
-again before creating the repository or pushing the tag.
+The local `gh` login for `jumpasafox-kata` was expired on 2026-12-22 and was
+refreshed with the `workflow` scope. If it expires again, sign in before
+creating a repository or pushing a tag.
 
 1. Open <https://github.com/login> in the browser and sign in to
    `jumpasafox-kata`. Complete 2FA or a passkey in the browser if GitHub asks.
@@ -67,12 +68,12 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 `https://github.com/jumpasafox-kata/daruma/releases`. If the repository lands
 under a different owner, update those links before launch.
 
-Release checks: the Gumroad listing is published. The Gitee mirror stays
-private until the Gitee account binds a phone number; do not link it until the
-repository is public and the files download without login. Before social posts
-go live, verify that the GitHub Release is live, every asset downloads without
-login, and `SHA256SUMS` checks pass. Update the main download link on
-<https://daruma-releases.vercel.app/> before social posts go live.
+Release status: the 0.1.0 GitHub Release is live and all assets were checked
+without login. The Gumroad listing is published. The Gitee mirror stays private
+until the Gitee account binds a phone number; do not link it until the
+repository is public and the files download without login. The project page at
+<https://daruma-releases.vercel.app/> still has old Catbox links; update it
+before social posts go live.
 
 1. Commit the full release tree first. The tag commit must contain the
    workflows, root `README.md`, `LICENSE`, `CREDITS.md`, and the Linux/Windows

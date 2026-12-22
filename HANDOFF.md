@@ -652,14 +652,14 @@ Gitee link was removed because the Gitee mirror is still private.
 
 ### GitHub Releases (0.1.0)
 
-The GitHub release path is prepared but not published. There is no git remote
-yet, and the stored `gh` login (`jumpasafox-kata`) was invalid (HTTP 401) on
-2026-12-22. Target repository: `StrangeLoopsAudio/daruma` (public), suggested
-from the existing `StrangeLoopsAudio` organization; the fallback is a public
-repository on the signed-in personal account. `brand/dist/github/README.md` has
-the runbook and the browser sign-in steps. Sign-in must request the `workflow`
-scope (`gh auth login --hostname github.com --git-protocol https --web --scopes
-workflow`); the default login rejects a push that adds workflow files.
+The GitHub release is live at
+<https://github.com/jumpasafox-kata/daruma/releases/tag/v0.1.0> (tag `v0.1.0`,
+published 2026-12-22T21:48:16Z, not a draft or prerelease). The public
+repository is `jumpasafox-kata/daruma` on the signed-in personal account because
+that account is not a member of the `StrangeLoopsAudio` organization.
+`brand/dist/github/README.md` has the runbook. The `gh` login was refreshed on
+2026-12-22 with scopes `gist`, `read:org`, `repo`, and `workflow`; the
+repository's `origin` remote uses the GitHub HTTPS URL.
 
 - `.github/workflows/release.yml` runs on a `v*` tag, checks the release tree
   and version consistency with `scripts/check-release-tree.py`, checks that the
@@ -688,30 +688,34 @@ workflow`); the default login rejects a push that adds workflow files.
 - Launch and release copy in `brand/social/README.md`,
   `brand/social/calendar-and-posts.md`, `brand/dist/gumroad/`,
   `brand/dist/github/README.md`, root `README.md`, and the local
-  `brand/dist/gitee/` README and notes now name GitHub Releases as the place
-  for all builds. Gumroad is described as an optional macOS-only listing; the
-  Gitee mirror is an optional China copy with no Windows file. The copy is
-  written for the post-release state: publish the Gumroad listing, make the
-  Gitee mirror public, and link GitHub Releases in posts only after the
-  workflow succeeds, every asset downloads without login, and `SHA256SUMS`
-  checks pass. The project page (`daruma-releases.vercel.app`) is outside this
-  repo; update its main download link to GitHub Releases before social posts go
-  live. All copy uses the URL
-  `https://github.com/jumpasafox-kata/daruma/releases`; if the repository
-  lands under another owner, update those links first.
+  `brand/dist/gitee/` README and notes name GitHub Releases as the place for
+  all builds. Gumroad is a published optional macOS-only listing. The Gitee
+  mirror is a private China copy with no Windows file and has no public link.
+  The Yandex Disk mirror is public and is listed in the release notes, Gumroad,
+  and root README. The project page (`daruma-releases.vercel.app`) is outside
+  this repo and still links old Catbox files; update its main download link to
+  GitHub Releases before social posts go live. All copy uses the URL
+  `https://github.com/jumpasafox-kata/daruma/releases`.
 - `linux.yml` and `windows.yml` now trigger on branch pushes only and expose
   `workflow_call`, so tag pushes do not run duplicate standalone builds. Windows
   pins Rust 1.92.0 like Linux. The macOS job installs Rust 1.92.0 and `stable`
   (`scripts/sidecar.mjs` uses `rustup run stable`) with both Apple targets.
+- `linux.yml` installs `elfutils` so `flatpak-builder` can run `eu-strip`. The
+  first tag run (51171739499) failed on the Flatpak step because `eu-strip` was
+  missing. Commit `0048cda` added `elfutils` to the workflow and the Flatpak
+  script check, and tag `v0.1.0` was moved to that commit.
 
-Verified locally: Python syntax, `check-release-tree.py --worktree`, source
-archive structure at HEAD, artifact assembly and `SHA256SUMS` with the local
-DMG/deb/Flatpak files plus a placeholder Windows `.exe`, negative
-missing/duplicate/wrong-name checks, and `actionlint` on all three workflows.
-**Not verified:** the macOS, Linux and Windows workflow runs, the real Windows
-installer, `check-release-tree.py` on a committed tag, and any published
-release. These need the GitHub sign-in, a commit of the release tree, and a tag
-push.
+The Release workflow run 51175910135 succeeded on tag `v0.1.0` (commit
+`0048cda`). Preflight, Linux x86_64 and arm64 `.deb` and Flatpak builds and
+smoke tests, Windows installer and sidecar build and tests, the macOS universal
+DMG, and release publish all passed. All eight release assets were downloaded
+without login on 2026-12-22: each returned HTTP 200, every line in `SHA256SUMS`
+matched, and `daruma-0.1.0-source.tar.gz` contains `LICENSE`, `CREDITS.md`, and
+`native/vendor/mi-plaits-dsp/Cargo.toml`. The release notes match
+`brand/dist/github/RELEASE_NOTES.md` and link the Yandex Disk mirror. Earlier
+local checks (Python syntax, source archive, artifact assembly, and
+`actionlint`) still apply. Not checked: running the freshly built installers by
+hand.
 
 ### Gitee account
 
@@ -730,6 +734,14 @@ settings, make the repository public, then verify that all eight files download
 without login and that `SHA256SUMS` passes. Do not link the Gitee mirror in
 public copy until then.
 
+### Yandex Disk mirror (0.1.0)
+
+The public folder <https://disk.yandex.ru/d/FoTy6WKyVnLP1A> holds the eight
+mirror files and `SHA256SUMS` (no Windows installer). On 2026-12-22 all eight
+files were downloaded through the Yandex public API and every SHA-256 matched
+`SHA256SUMS`. The web page can show a captcha. It is listed in the GitHub
+release notes, the Gumroad description, and the root README.
+
 ### Social launch kit (0.1.0)
 
 The international account plan, handles, bios, and four-week calendar live in
@@ -741,8 +753,29 @@ from the one-eyed idle icon by `python3 brand/tools/social_art.py` (or
 plus localized captions; do not use `@darumaaudio` or `daruma.audio`, which
 belong to an audio design studio. The bios, posts, trailer script, reply
 library, and Discord copy now list macOS, Windows and Linux on GitHub Releases,
-with Gumroad kept as the macOS-only option. Accounts have not been created yet —
-sign-up and phone/email verification need Rose in the browser.
+with Gumroad kept as the macOS-only option. Accounts have not been created yet,
+so no social posts were published on 2026-12-22; sign-up and phone/email
+verification need Rose in the browser. `brand/social/README.md` now has an
+African social platforms and groups shortlist (Reddit, Facebook groups, TSA
+Hub, Music In Africa, and others). Join the groups, read their rules, and ask
+admins before posting a download link.
+
+### Tutorial videos (0.1.0)
+
+The social tutorial videos are built by the motion-graphics engine in
+`brand/tools/video/` (Pillow + ffmpeg; `bun run video:build` or
+`python3 brand/tools/video/build.py all`). It renders four caption-driven episodes
+(01 Hear the tuning, 02 Chord wheel, 03 Spiral keyboard, 04 Techno 01), each in
+1080x1920 (9:16, for RedNote, Instagram Reels, YouTube Shorts) and 1920x1080
+(16:9, for YouTube), plus a title-card cover per format, into `brand/dist/video/`
+(ignored). Inputs live beside the engine: `stills/` (13 stills of the real 0.1.0 UI
+at 2880x1800), `frames/` (31-EDO and 53-EDO playback loops, Spiral walk), and
+`audio/` (four lossless FLAC beds cut from renders of the built-in demo songs,
+about -16 LUFS, true peak <= -1.5 dBFS). Copy, crops and timings are in
+`episodes.py`; the mascot is `brand/png/daruma-idle-512.png`. `capture.mjs`
+re-captures stills and frames from the running frontend (needs `playwright-core`,
+`bun run dev` and the audio host). Specs, posting copy and the history are in
+`brand/tools/video/README.md`.
 
 ### Signing and notarization (implemented, never run)
 

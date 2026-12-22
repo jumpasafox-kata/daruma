@@ -6,9 +6,9 @@
 # with `bun run app:build:linux`; this script only reuses it.
 #
 # Run from anywhere with `bun run app:build:flatpak` (or `sh scripts/build-flatpak.sh`).
-# It needs flatpak, flatpak-builder, dpkg-deb and the Flathub remotes. The first
-# build installs org.gnome.Platform//51 and org.gnome.Sdk//51 for the user if
-# they are missing.
+# It needs flatpak, flatpak-builder, eu-strip (elfutils), dpkg-deb and the
+# Flathub remotes. The first build installs org.gnome.Platform//51 and
+# org.gnome.Sdk//51 for the user if they are missing.
 #
 # The architecture is the host's (`flatpak --default-arch`). Set FLATPAK_ARCH
 # to name it explicitly, and FLATPAK_DEB to use a specific Tauri .deb. The .deb
@@ -29,7 +29,7 @@ repo=${FLATPAK_REPO:-flatpak/repo}
 build=${FLATPAK_BUILD_DIR:-flatpak/build}
 state=${FLATPAK_STATE_DIR:-.flatpak-builder}
 
-for tool in flatpak flatpak-builder dpkg-deb; do
+for tool in flatpak flatpak-builder dpkg-deb eu-strip; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "flatpak: $tool is required" >&2
     exit 1

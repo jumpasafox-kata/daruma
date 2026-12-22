@@ -36,10 +36,8 @@ workflow. This avoids duplicate builds and a concurrency clash.
 The local `gh` login was expired for `jumpasafox-kata` on 2026-12-22. Sign in
 again before creating the repository or pushing the tag.
 
-1. Open <https://github.com/login> in the browser and sign in to the account
-   that can create a repository in `StrangeLoopsAudio` (or your personal
-   account if the repository will live there). Complete 2FA or a passkey in the
-   browser if GitHub asks.
+1. Open <https://github.com/login> in the browser and sign in to
+   `jumpasafox-kata`. Complete 2FA or a passkey in the browser if GitHub asks.
 2. Run this in the terminal when ready:
 
    ```sh
@@ -52,9 +50,9 @@ again before creating the repository or pushing the tag.
    has only `repo`, `read:org`, and `gist`; the `workflow` scope is required
    because the first push adds `.github/workflows/*.yml`. Do not paste the
    code, password, or token into chat.
-3. If GitHub asks about organization access or SSO for `StrangeLoopsAudio`,
-   approve it for the GitHub CLI. If `gh` already has a login without the scope,
-   run `gh auth refresh --hostname github.com --scopes workflow` instead.
+3. If GitHub asks for organization access, skip it. This account publishes
+   under `jumpasafox-kata`. If `gh` already has a login without the scope, run
+   `gh auth refresh --hostname github.com --scopes workflow` instead.
 4. Wait for the terminal to say `Logged in as <username>`, then run
    `gh auth status`. It must not say the token is invalid. The repository can
    then be created and the release pushed.
@@ -69,9 +67,11 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 `https://github.com/jumpasafox-kata/daruma/releases`. If the repository lands
 under a different owner, update those links before launch.
 
-Launch gate: publish the Gumroad listing, make the Gitee mirror public, and link
-GitHub Releases in posts only after the release is live, every asset downloads
-without login, and `SHA256SUMS` checks pass. Update the main download link on
+Release checks: the Gumroad listing is published. The Gitee mirror stays
+private until the Gitee account binds a phone number; do not link it until the
+repository is public and the files download without login. Before social posts
+go live, verify that the GitHub Release is live, every asset downloads without
+login, and `SHA256SUMS` checks pass. Update the main download link on
 <https://daruma-releases.vercel.app/> before social posts go live.
 
 1. Commit the full release tree first. The tag commit must contain the
@@ -96,8 +96,8 @@ without login, and `SHA256SUMS` checks pass. Update the main download link on
    gh repo create jumpasafox-kata/daruma --public --source=. --remote=origin --push
    ```
 
-   If the signed-in account cannot create repositories in the organization,
-   use a personal repository or ask an organization owner to grant access.
+   The release uses the personal account because `jumpasafox-kata` is not a
+   member of the `StrangeLoopsAudio` organization.
 
 3. Tag and push the release:
 
@@ -125,12 +125,13 @@ Open the public repository in a private browser window and check:
 4. The source archive opens and contains `LICENSE`, `CREDITS.md`, and
    `native/vendor/mi-plaits-dsp/Cargo.toml`.
 
-The launch copy already names GitHub Releases as the place for all builds, with
-Gumroad as an optional macOS-only listing and Gitee as an optional China mirror
-without Windows. It is written for the post-release state: do not post or link
-it until the workflow succeeds and every asset downloads without login. The
-project page at <https://daruma-releases.vercel.app/> lives outside this
-repository; after the release is public, add the GitHub Releases link there.
+The launch copy names GitHub Releases as the place for all builds, with Gumroad
+as a published macOS-only listing and Gitee as a private China mirror without
+Windows. Do not post or link the launch copy until the workflow succeeds and
+every asset downloads without login. Do not link Gitee until the account binds
+a phone number and the mirror is public. The project page at
+<https://daruma-releases.vercel.app/> lives outside this repository; it still
+has old Catbox links. Add the GitHub Releases link there before social posts.
 
 ## Re-running and fixing failures
 

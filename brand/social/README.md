@@ -7,7 +7,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 
 - **One handle everywhere:** `@darumasequencer`.
 - **One display name:** `Daruma — Microtonal Tracker`.
-- **One link in bio:** <https://daruma-releases.vercel.app/>. This project page must link to GitHub Releases for all builds before launch; posts that show a download link use GitHub Releases directly.
+- **One link in bio:** <https://github.com/jumpasafox-kata/daruma/releases> until the project page <https://daruma-releases.vercel.app/> links to GitHub Releases for all builds. Posts that show a download link use GitHub Releases directly.
 - **All builds:** GitHub Releases at <https://github.com/jumpasafox-kata/daruma/releases> carries the macOS, Windows and Linux builds, source, and checksums.
 - **Launch with 7 places:** YouTube, X, Instagram, TikTok, Bluesky, Mastodon, and a Discord server.
 - **Do not run a separate account per country.** Use one account per platform, then add translated captions, subtitles, and bios. Add separate regional platforms (for example Bilibili or Weibo) only after the core accounts run well for two to four weeks.
@@ -17,8 +17,8 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 
 - Daruma is a **free, open-source microtonal tracker sequencer** with **any-EDO tuning**.
 - Version: **0.1.0**. License: **GPL-3.0-or-later**.
-- Downloads after the GitHub Release is public: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries only the macOS DMG. The Gitee mirror is an optional China copy with no Windows file and stays private for now.
-- **Wait for the release.** Do not post or link GitHub Releases as live until the release workflow succeeds and every asset downloads without login. Do not promise a one-click Linux installer or list on Flathub.
+- Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries only the macOS DMG. The Gitee mirror is an optional China copy with no Windows file; it is not public yet because the Gitee account needs a bound phone number.
+- **Verify the release before you post.** Open the GitHub Release in a private window, confirm every asset downloads without login, and check `SHA256SUMS`. Do not promise a one-click Linux installer or list on Flathub.
 - Features: any-EDO tuning, maqam, Scala `.scl` files, keyboard maps, pattern tracker, piano roll, chord wheel, spiral keyboard, built-in synth/samples/FX, CLAP plugin hosting (Audio Unit and VST3 on macOS), `.drmi` projects, Standard MIDI, WAV bounce, and stems.
 - Learning content: four tutorials, including **Techno 01**, and a **31-EDO demo song**.
 - The macOS build is **unsigned and not notarized**, and the Windows installer is **unsigned**. Users must follow the install notes. Never hide this or call either build signed.
@@ -26,7 +26,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
   - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. Not public yet; link it after the release workflow succeeds.
   - Project release page: <https://daruma-releases.vercel.app/>. Add the GitHub Releases link there before launch.
   - Gumroad (macOS DMG and install notes only): <https://strangeloops.gumroad.com/l/daruma>
-  - Gitee mirror (optional China copy, no Windows file): **not public yet**. Do not link it in posts until the repository is public and the files are checked without login.
+  - Gitee mirror (optional China copy, no Windows file): **not public yet** because the Gitee account needs a bound phone number. Do not link it in posts until the repository is public and the files are checked without login.
 - Credits: Rose directs the project; Buffy (an AI coding agent) wrote most of the implementation. The release page says this openly. Keep that honesty in posts.
 
 ## Brand guardrails
@@ -72,7 +72,7 @@ Pick only the channels that fit the audience you see in Wave 1.
 | Telegram | `@darumasequencer` channel | Release notes and clips | Optional. Good for drop notifications. |
 | Facebook page | `Daruma Sequencer` | Reels and music groups | Optional. Ask group moderators before posting links. |
 | Reddit | Use a founder account, not a brand account | Honest feedback and launch discussion | Read each subreddit's rules first. Start with r/microtonal. No link drops without context. |
-| GitHub | Existing `StrangeLoopsAudio` organisation | Source, issues, releases | Use for the repository, not as a daily social feed. |
+| GitHub | `jumpasafox-kata/daruma` | Source, issues, releases | Use for the repository, not as a daily social feed. |
 
 ### Regional and language layer
 
@@ -86,6 +86,28 @@ Keep one global account per platform. Add language to the content, not new accou
 | Chinese | Open Bilibili, Weibo, or Xiaohongshu later | Point to GitHub Releases for all builds. Share the Gitee mirror only after it is public. Use localized captions. |
 | German and French | Subtitles and captions on YouTube and Mastodon | Use plain language; avoid idioms. |
 | CIS | Optional Telegram and YouTube posts | Avoid confusion with the Daruma Audio studio. |
+
+## African social platforms and groups
+
+No Daruma social accounts exist yet. These are target communities for after the accounts are created. Join first, read the group rules, and ask an admin before posting a download link. Post once per group. Lead with a short 31-EDO clip or screenshot, not a bare link. Reply to comments. Do not send unsolicited DMs. Say clearly that the macOS and Windows builds are unsigned.
+
+| Community | Platform / region | Access | Notes |
+| --- | --- | --- | --- |
+| [r/afrobeatmakers](https://www.reddit.com/r/afrobeatmakers/about) | Reddit / Afrobeats producers | Public to read; Reddit account to post | Free resources are allowed if directly accessible. Describe the tool and message the moderators if unsure. |
+| [Best music producers in KENYA](https://www.facebook.com/groups/453136253417575) | Facebook / Kenya (~31.7K members) | Facebook login; join request | Ask admins about software links before posting. |
+| [Nairobi Ableton User Group (NAUG)](https://nairobi-ableton.com/) | Community site / Nairobi, Kenya | Public site; meetups | Offer a demo of the tuning workflow. |
+| [Nigeria Artistes & Music Producers Network](https://www.facebook.com/groups/1865511777009085) | Facebook / Nigeria (~15.1K members) | Facebook login; public group | Ask admins about software links before posting. |
+| [SA Amapiano Producers](https://www.facebook.com/groups/361604882101334) | Facebook / South Africa (~59K members) | Facebook login; join request | Ask admins about software links before posting. |
+| [Afro House DJs, artists, producers and composers](https://www.facebook.com/groups/1969407879838401) | Facebook / Afro house and afro-tech | Facebook login; join request | The description welcomes tools. Ask admins before posting a standalone app link. |
+| [TSA Hub](https://tsahub.online/) | Web community / pan-African | Free account; login | Use [Independent Artist Resources](https://tsahub.online/group/22/) or [Find a Collaborator](https://tsahub.online/group/23/). Share a demo, not a bare link. |
+| [Music In Africa](https://musicinafrica.net/) | Portal and social pages / pan-African | Public pages | Share useful tuning and music content. Follow the [community guidelines](https://musicinafrica.net/legal/community-guidelines/). No hosted group was verified. |
+| [Santuri East Africa](https://santuri.org/) | Hub / Nairobi | Public site; workshops | Approach as a partner or offer a demo, not an open posting board. |
+
+Skip the South African Music Producers Forum for link posts: its indexed rules allow only SoundCloud download links.
+
+Suggested post (use only after joining and reading the rules):
+
+`Daruma is a free, open-source microtonal tracker with any-EDO tuning. Rose made it with Buffy, an AI coding agent. It runs on macOS, Windows and Linux. Here is a 20-second 31-EDO demo. Builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases. GPL-3.0-or-later. The macOS and Windows builds are unsigned; read the install notes first. Feedback welcome.`
 
 ## Handle check
 

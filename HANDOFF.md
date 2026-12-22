@@ -473,7 +473,7 @@ Flatpak's own tools. The builder from Debian 12 (1.2.3) stops on GNOME 51's
 missing `appstream-compose`; `flatpak build-finish` and `flatpak build-export`
 do not need it, so `flatpak info` shows no Name or Summary. Build the `.deb`
 first with `bun run app:build:linux`; the Flatpak script needs `flatpak`,
-`flatpak-builder` and `dpkg-deb`. The outputs are
+`flatpak-builder`, `eu-strip` (from `elfutils`) and `dpkg-deb`. The outputs are
 `flatpak/Daruma-0.1.0-aarch64.flatpak` and
 `flatpak/Daruma-0.1.0-x86_64.flatpak` (4.4 MiB each; 13.2 MiB and 12.5 MiB
 installed). The x86_64 bundle's sha256 is
@@ -631,10 +631,12 @@ bun scripts/gumroad-release.ts              # creates a draft if no saved id
 
 `GUMROAD_ACCESS_TOKEN` comes from Gumroad Settings → Advanced → Applications and
 lives in `.env` (ignored). The listing was found already published on 2026-12-22
-(0 sales) with old copy. It is now an unpublished draft so it stays private
-until the GitHub Release is live. `--sync` updates the description, summary and $0 price
-from `brand/dist/gumroad/` and checks visible text and links, because Gumroad
-reformats some HTML. `--publish` refuses when the DMG, cover or thumbnail is
+(0 sales) with old copy. It was set to draft, then published again on 2026-12-22
+at the user's request before the GitHub Release went live. The public page is
+<https://strangeloops.gumroad.com/l/daruma>; the API reports `published: true`,
+price 0, one cover, a thumbnail, and one 14,134,826-byte file. `--sync` updates
+the description, summary and $0 price from `brand/dist/gumroad/` and checks
+visible text and links, because Gumroad reformats some HTML. `--publish` refuses when the DMG, cover or thumbnail is
 missing, syncs the copy, then enables the product. Cover and thumbnail are
 attached in the Gumroad editor (or through the covers/thumbnail API with public
 URLs). The attached cover is pixel-identical to `cover-1280x720.png` at
@@ -643,8 +645,10 @@ is Gumroad's 600x600 version of `thumbnail-1024.png`, and the attached DMG
 matches the local SHA-256. Gumroad turns on pay-what-you-want with a $0 minimum
 for a free product with no paid variants; buyers can enter $0. The listing
 repeats the unsigned install steps and the SHA-256. It points Windows, Linux,
-source and checksums to GitHub Releases; Gumroad carries the macOS DMG only.
-Publish it only after the GitHub Release is live.
+source and checksums to GitHub Releases at
+<https://github.com/jumpasafox-kata/daruma/releases> and lists the Yandex Disk
+mirror; Gumroad carries the macOS DMG only. The copy was re-synced after the
+Gitee link was removed because the Gitee mirror is still private.
 
 ### GitHub Releases (0.1.0)
 
@@ -714,6 +718,17 @@ push.
 The Gitee account `jumpasafox` has two-factor authentication (2FA) enabled with
 an authenticator app (TOTP). HTTPS Git push and pull no longer accept the
 account password; use a Gitee Personal Access Token in place of the password.
+
+The mirror repository is `jumpasafox/daruma-releases` with release `v0.1.0`.
+It holds the eight mirror files and `SHA256SUMS` (no Windows installer). Local
+checksums in `brand/dist/gitee/SHA256SUMS` pass. On 2026-12-22 the repository
+README, release notes, and release body were updated to point to GitHub
+Releases for all builds and to list the Yandex Disk mirror. The repository is
+still private: Gitee rejected the public switch with HTTP 422 because the
+account has no bound phone number. Bind a phone number in the Gitee account
+settings, make the repository public, then verify that all eight files download
+without login and that `SHA256SUMS` passes. Do not link the Gitee mirror in
+public copy until then.
 
 ### Social launch kit (0.1.0)
 

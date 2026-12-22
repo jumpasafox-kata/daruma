@@ -1,0 +1,83 @@
+<p><strong>Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning.</strong> The tuning is the instrument, not an add-on. Use any equal division of the octave (any EDO), a maqam, a Scala <code>.scl</code> file, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.</p>
+<p>Version 0.1.0 is the first public release. It runs on macOS 12 or later (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or aarch64. The app opens on a 31-EDO demo song, so you can hear the tuning before you change anything. Daruma is free under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>).</p>
+<h2>Install (unsigned builds)</h2>
+<p><strong>Important: the 0.1.0 builds are unsigned.</strong> The macOS build is not signed with an Apple Developer ID and is not notarized. macOS blocks the first open. The Windows installer is unsigned, so Windows SmartScreen may warn you. The Linux packages are not signed either. Follow the steps for your system. Compare the SHA-256 checksum before you open a file. Download Daruma only from this page or the official links at the end.</p>
+<p><strong>macOS 12 or later (Apple silicon and Intel)</strong></p>
+<p>The file is <code>Daruma-0.1.0.dmg</code>. It is a universal build and includes <code>Remove Quarantine.app</code> and <code>Read Me (Unsigned).txt</code>.</p>
+<ol>
+  <li>Open the DMG.</li>
+  <li>Drag <strong>Daruma</strong> to <strong>Applications</strong>. Replace any older copy.</li>
+  <li>Right-click <strong>Remove Quarantine.app</strong> and choose <strong>Open</strong>.</li>
+  <li>Choose <strong>Remove and Open</strong>. If macOS asks again, choose <strong>Open</strong>.</li>
+</ol>
+<p>The helper is also unsigned and quarantined, so it needs its own right-click Open. If you do not see <strong>Open</strong> for <strong>Remove Quarantine.app</strong>, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for <strong>Remove Quarantine</strong>. If you installed Daruma in another folder, drag that Daruma.app onto the helper.</p>
+<p>The helper removes the download flag from the stamped Daruma copy only. It does not prove that the app is safe. If you do not want to use the helper, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for Daruma. In Terminal, you can also run:</p>
+<pre><code>xattr -dr com.apple.quarantine /Applications/Daruma.app
+open /Applications/Daruma.app</code></pre>
+<p><strong>Windows x86_64</strong></p>
+<p>The file is <code>Daruma_0.1.0_x64-setup.exe</code>, an NSIS installer.</p>
+<ol>
+  <li>Run <code>Daruma_0.1.0_x64-setup.exe</code>.</li>
+  <li>If Windows SmartScreen shows a warning, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+  <li>Follow the installer, then open Daruma.</li>
+</ol>
+<p><strong>Debian or Ubuntu (x86_64 or arm64)</strong></p>
+<p>Use <code>Daruma_0.1.0_amd64.deb</code> for Intel or AMD, or <code>Daruma_0.1.0_arm64.deb</code> for ARM.</p>
+<pre><code>sudo apt install ./Daruma_0.1.0_amd64.deb</code></pre>
+<p>Start Daruma from the application menu, or run <code>daruma</code>.</p>
+<p><strong>Linux Flatpak (x86_64 or aarch64)</strong></p>
+<p>Use <code>Daruma-0.1.0-x86_64.flatpak</code> for Intel or AMD, or <code>Daruma-0.1.0-aarch64.flatpak</code> for ARM.</p>
+<pre><code>flatpak install --user ./Daruma-0.1.0-x86_64.flatpak
+flatpak run com.roseaudio.daruma</code></pre>
+<p>The Flatpak is a direct file. It is not on Flathub.</p>
+<h2>What's in 0.1.0</h2>
+<ul>
+  <li><strong>Tuning is the instrument.</strong> Any EDO, a maqam, a Scala <code>.scl</code> file, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same degrees.</li>
+  <li><strong>A tracker, not a piano roll with extra steps.</strong> Patterns, order list, automation, clips, and the block editor share one song. Write with the computer keyboard, a MIDI controller, the spiral keyboard, or the chord wheel.</li>
+  <li><strong>Built-in sound and your plugins.</strong> Drums, bass, plucks, pads, bells, sample banks, and effect chains. Host CLAP plugins on macOS, Linux, and Windows. Audio Unit and VST3 hosting are available on macOS.</li>
+  <li><strong>Finish the track.</strong> Export a <code>.drmi</code> project, a Standard MIDI file, a WAV bounce, and stems.</li>
+  <li><strong>Learn by taking one apart.</strong> Four tutorials, including <strong>Techno 01</strong>: a 132 BPM track from a four-bar loop to a 112-bar arrangement. A 31-EDO demo song opens with the app.</li>
+</ul>
+<h2>Requirements</h2>
+<ul>
+  <li>macOS 12 or later, Apple silicon or Intel (universal DMG)</li>
+  <li>Windows x86_64</li>
+  <li>Linux x86_64 or aarch64</li>
+  <li>An audio output device</li>
+  <li>Plugins that match your platform and plugin format</li>
+</ul>
+<h2>Verify the download</h2>
+<p>Download <code>SHA256SUMS</code> from the download list. Keep it in the same folder as the files you downloaded. On macOS, or on Linux with <code>shasum</code>:</p>
+<pre><code>shasum -a 256 -c SHA256SUMS</code></pre>
+<p>On Linux, you can also use:</p>
+<pre><code>sha256sum -c SHA256SUMS</code></pre>
+<p>Each line must end with <code>OK</code>. If a line fails, do not open the file. Download it again. These SHA-256 values are for the files on this page (the GitHub Release v0.1.0 assets):</p>
+<pre><code>fadbd37ab6a25ab6f83b38445042aa8bac917925775b69f1afdf2cf6906f14b4  Daruma-0.1.0-aarch64.flatpak
+fad596f4fb83abcff53f17a829fed0d3cc5419dc5bf8273214cc67e25c5bba13  Daruma-0.1.0-x86_64.flatpak
+bd1684bf260197bc330bacf1209fb814e9833371d5d30425a8ab58b89fb9b234  Daruma-0.1.0.dmg
+2984ad0dff0eb64710289e7073ba637d3ea55e2f848756d88216016aebce8a78  Daruma_0.1.0_amd64.deb
+16a4037b78540a471fd02ad98dae064a33bd24454acc273038dcac2507b3ec9e  Daruma_0.1.0_arm64.deb
+3d87b89fa6a9f6fd44c7f93ffc343afa14bacaba942f8663262e28b8acaa0874  Daruma_0.1.0_x64-setup.exe
+91ef31b40631d3f9067f08dbcf29725a040f76236a20be7b1b7db62dd6e4329f  daruma-0.1.0-source.tar.gz</code></pre>
+<h2>Known limits in 0.1.0</h2>
+<ul>
+  <li>The macOS build is unsigned and not notarized. macOS blocks the first open until you use <code>Remove Quarantine.app</code> or approve the app in System Settings.</li>
+  <li>The Windows installer is unsigned.</li>
+  <li>The Linux packages are not signed.</li>
+  <li>There is no auto-update. Return to this page or GitHub Releases for new versions.</li>
+  <li>Audio Unit and VST3 hosting are macOS-only. Windows and Linux host CLAP.</li>
+  <li>Linux has no AppImage package. Plugin windows on Wayland use XWayland. The Flatpak is not on Flathub.</li>
+  <li>Windows is new in this release. If you find a problem, leave a comment or open an issue in the repository.</li>
+</ul>
+<h2>Source, license, and credits</h2>
+<p>Daruma 0.1.0 is free and open source under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>). The source archive <code>daruma-0.1.0-source.tar.gz</code> is in the download list. It includes <code>LICENSE</code>, <code>CREDITS.md</code>, and the <code>mi-plaits-dsp</code> submodule source. Third-party components keep their own terms, as listed in <code>CREDITS.md</code>.</p>
+<p>Daruma is made by Rose and Buffy (an AI coding agent). Rose directs the project, design, and product decisions. Buffy wrote most of the implementation. AI systems make mistakes, so review the code and test the app before you rely on it.</p>
+<ul>
+  <li>Official release page: <a href="https://daruma-releases.vercel.app/">daruma-releases.vercel.app</a></li>
+  <li>GitHub Releases (all builds, source, and checksums): <a href="https://github.com/jumpasafox-kata/daruma/releases">github.com/jumpasafox-kata/daruma/releases</a></li>
+  <li>Source code repository: <a href="https://github.com/jumpasafox-kata/daruma">github.com/jumpasafox-kata/daruma</a></li>
+  <li>Yandex Disk mirror (macOS, Linux, and source; no Windows installer; different builds with its own <code>SHA256SUMS</code>): <a href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A">disk.yandex.ru/d/FoTy6WKyVnLP1A</a></li>
+  <li>License: <a href="https://daruma-releases.vercel.app/LICENSE">GNU GPL v3 or later</a></li>
+  <li>Credits and notices: <a href="https://daruma-releases.vercel.app/CREDITS.md">CREDITS.md</a></li>
+</ul>
+<p>Questions or a problem opening the app? Leave a comment on this page, or open an issue in the repository. No warranty.</p>

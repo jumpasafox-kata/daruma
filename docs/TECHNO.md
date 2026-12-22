@@ -346,7 +346,7 @@ Daruma's point is any-EDO tuning. The same track works in 31-EDO with a differen
 6. Write a lead with adjacent degrees. The small steps create a slow drift that is hard to get in 12-EDO. Leave space between the notes so the tuning is heard.
 7. Use the same arrangement and mix. The 31-EDO version can be a B-side or a break section.
 
-The app opens on the 31-EDO demo **Thirty-One Steps**. **Tutorial 02 · 31 Steps of Color** is in the Tutorial row. Listen to both to hear how the chords and melodic runs use the finer grid.
+The app opens on the 31-EDO demo **Harmonics**. **Tutorial 02 · 31 Steps of Color** is in the Tutorial row. Listen to both to hear how the chords and melodic runs use the finer grid.
 
 ## 11. Troubleshooting
 

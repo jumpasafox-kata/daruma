@@ -19,6 +19,8 @@ node_modules/
 .idea/
 *.log
 *.swp
+__pycache__/
+*.pyc
 
 # Local secrets; keep committed examples only
 .env
@@ -50,6 +52,9 @@ brand/dist/gumroad/product.json
 # GitHub release scratch output (the workflow builds these on a tag)
 /release-assets/
 /brand/dist/github/*.tar.gz
+
+# Tutorial video render output (rebuild with bun run video:build)
+/brand/dist/video/
 
 # Profiling output
 *.profraw

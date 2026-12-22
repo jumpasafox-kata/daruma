@@ -768,13 +768,13 @@ The social tutorial videos are built by the motion-graphics engine in
 (01 Hear the tuning, 02 Chord wheel, 03 Spiral keyboard, 04 Techno 01), each in
 1080x1920 (9:16, for RedNote, Instagram Reels, YouTube Shorts) and 1920x1080
 (16:9, for YouTube), plus a title-card cover per format, into `brand/dist/video/`
-(ignored). Inputs live beside the engine: `stills/` (13 stills of the real 0.1.0 UI
+(ignored). Inputs live beside the engine: `stills/` (12 stills of the real 0.1.0 UI
 at 2880x1800), `frames/` (31-EDO and 53-EDO playback loops, Spiral walk), and
 `audio/` (four lossless FLAC beds cut from renders of the built-in demo songs,
 about -16 LUFS, true peak <= -1.5 dBFS). Copy, crops and timings are in
 `episodes.py`; the mascot is `brand/png/daruma-idle-512.png`. `capture.mjs`
 re-captures stills and frames from the running frontend (needs `playwright-core`,
-`bun run dev` and the audio host). Specs, posting copy and the history are in
+`bun run dev` and the audio host). Specs, commands and capture notes are in
 `brand/tools/video/README.md`.
 
 ### Signing and notarization (implemented, never run)

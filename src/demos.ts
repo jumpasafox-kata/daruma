@@ -89,11 +89,11 @@ function drumsAndBass(p: Pattern, roots: readonly number[]): void {
 /**
  * 31-EDO: 38.7 cent steps, so 5/4 lands on degree 10 (387.1¢) and 3/2 on 18
  * (696.8¢). An eight-bar minor loop in C with a pentatonic lead over it, and a
- * pad voiced on those near-just thirds.
+ * pad voiced on those near-just thirds. The title names those harmonic ratios.
  */
 export function demo31(): Song {
   const s = blank(64);
-  s.title = 'Thirty-One Steps';
+  s.title = 'Harmonics';
   s.bpm = 96;
   s.speed = 6;
   s.tuning = edoTuning(31);

@@ -4793,7 +4793,7 @@ code {
   opacity: 0.55;
 }
 
-/* A long "Save As Thirty-One Steps" keeps one line here; the export sheet's
+/* A long "Save As <song>" title keeps one line here; the export sheet's
    own headings are shorter, so this only narrows the sheet's title. */
 .saveas-box .export-titles h2 {
   font-size: 16px;

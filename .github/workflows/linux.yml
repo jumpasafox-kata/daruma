@@ -1,0 +1,191 @@
+# Build and test the Linux packages on both architectures. Each native runner
+# builds its own .deb and Flatpak, verifies the package, then proves the shell
+# reaches its sidecar, opens the 48 kHz output, and loads the pinned CLAP
+# fixture through the plugin browser into a 420x280 editor. A green run leaves
+# installable packages, not just a compile log. GitHub's arm64 runner uses the
+# ubuntu-24.04-arm label.
+
+name: Linux
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "native/**"
+      - "src-tauri/**"
+      - "src/**"
+      - "brand/**"
+      - "scripts/**"
+      - "flatpak/**"
+      - "index.html"
+      - "tsconfig.json"
+      - "package.json"
+      - "bun.lock"
+      - "rust-toolchain.toml"
+      - ".gitmodules"
+      - ".github/workflows/linux.yml"
+  pull_request:
+    paths:
+      - "native/**"
+      - "src-tauri/**"
+      - "src/**"
+      - "brand/**"
+      - "scripts/**"
+      - "flatpak/**"
+      - "index.html"
+      - "tsconfig.json"
+      - "package.json"
+      - "bun.lock"
+      - "rust-toolchain.toml"
+      - ".gitmodules"
+      - ".github/workflows/linux.yml"
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            deb: amd64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            deb: arm64
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Require an ${{ matrix.arch }} runner
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
+
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          # `native/vendor/mi-plaits-dsp` is a path dependency; cargo cannot
+          # read its manifest without the submodule.
+          submodules: recursive
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libpulse-dev \
+            libx11-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            dpkg-dev \
+            binutils \
+            desktop-file-utils \
+            flatpak \
+            flatpak-builder \
+            xvfb \
+            x11-utils \
+            openbox \
+            pulseaudio \
+            pulseaudio-utils \
+            dbus-x11 \
+            xdotool
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+            src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # This builds the frontend, links the native sidecar under the name Tauri
+      # requires, compiles the shell against WebKitGTK, and writes the .deb.
+      - name: Build the package
+        run: bun run app:build:linux
+
+      # Checks the architecture, both binaries, Tauri and WebKit linkage, the
+      # desktop entry, icons and the sidecar's own startup.
+      - name: Check the package
+        run: bun run app:check:linux
+
+      # Installing catches dependency and post-install failures that inspecting
+      # the archive cannot. The smoke run then proves the shell reaches its
+      # sidecar, creates its window and opens the PulseAudio output, then loads
+      # the CLAP fixture through the plugin browser and opens its 420x280
+      # editor. The fixture compiles against pinned CLAP headers; this cache
+      # keeps the download out of the run after the first one.
+      - name: Cache the pinned CLAP headers
+        uses: actions/cache@v4
+        with:
+          path: native/target/clap-headers
+          key: clap-1.2.10-195b42a0
+
+      - name: Install the package
+        run: sudo apt-get install -y ./src-tauri/target/release/bundle/deb/Daruma_*_${{ matrix.deb }}.deb
+
+      - name: Smoke test the installed app
+        run: bun run app:smoke:linux
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor;
+      # Flatpak's bwrap needs one. Lift it for this disposable runner.
+      - name: Allow Flatpak user namespaces
+        run: |
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # The Flatpak uses the same .deb payload, but its runtime, permissions
+      # and PulseAudio path are different. Build it for this runner, install
+      # the bundle, and run the same window, host, sink and plugin-editor
+      # checks inside the sandbox, with the fixture on CLAP_PATH through
+      # flatpak run --env.
+      - name: Build the Flatpak
+        run: bun run app:build:flatpak
+
+      - name: Smoke test the Flatpak
+        run: bun run app:smoke:flatpak
+
+      # The workspace tests include the 178 sidecar tests and the X11 window
+      # test. It skips the X11 test when DISPLAY is unset, as it is here.
+      - name: Test the sidecar and platform layer
+        working-directory: native
+        run: cargo test --release --locked
+
+      - name: Test the shell
+        working-directory: src-tauri
+        run: cargo test --release --locked
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: daruma-linux-${{ matrix.arch }}
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            flatpak/*.flatpak
+          if-no-files-found: error

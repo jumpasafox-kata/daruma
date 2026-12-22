@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Daruma
+Comment=Microtonal tracker with native plugin hosting
+Exec=daruma %F
+Icon=com.roseaudio.daruma
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+MimeType=application/x-daruma-project;application/x-daruma-bank;
+StartupWMClass=daruma

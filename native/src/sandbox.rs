@@ -57,15 +57,16 @@ fn host_exe() -> Result<std::path::PathBuf, String> {
 /// macOS: on, unless `DARUMA_INPROC=1`. The crash isolation is worth it, and
 /// an editor is only offered for a plugin that loads in process.
 ///
-/// Windows: off by default, because a sandboxed plugin's editor cannot be
-/// embedded and the port's point is that editors open. Opt in with
+/// Windows and Linux: off by default, because a sandboxed plugin's editor
+/// cannot be embedded and the port's point is that editors open. Opt in with
 /// `DARUMA_SANDBOX=1` when isolation matters more than the window.
+/// macOS keeps sandboxing on by default; `DARUMA_INPROC=1` opts out.
 pub fn wanted() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         std::env::var_os("DARUMA_SANDBOX").is_some()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         std::env::var_os("DARUMA_INPROC").is_none()
     }

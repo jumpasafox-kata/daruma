@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Daruma Roto — rotoscope video</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body data-mode="overlay">
+    <header id="bar">
+      <div class="brand">DARUMA <span>ROTO</span></div>
+
+      <button id="btn-open" class="primary">Open video…</button>
+      <input id="file-video" type="file" accept="video/*" hidden />
+
+      <label class="field">FPS
+        <input id="in-fps" type="number" min="1" max="120" step="1" value="24"
+               title="Frames are sampled at this rate, whatever the video's own rate is" />
+      </label>
+      <label class="check"><input id="in-audio" type="checkbox" /> Audio</label>
+      <span class="grow"></span>
+
+      <button id="btn-undo" disabled title="Undo (⌘Z)">↶</button>
+      <button id="btn-redo" disabled title="Redo (⇧⌘Z)">↷</button>
+      <button id="btn-save" title="Save the shapes as a .roto file; the video is not copied">Save</button>
+      <button id="btn-load" title="Load a .roto project">Load</button>
+      <input id="file-project" type="file" accept=".roto,application/json" hidden />
+
+      <label class="field">View
+        <select id="sel-mode" title="What the canvas shows and what the export writes">
+          <option value="overlay">Over video</option>
+          <option value="matte">Matte (white on black)</option>
+          <option value="alpha">Alpha (transparent)</option>
+        </select>
+      </label>
+
+      <button id="btn-export" class="primary">Export PNGs…</button>
+    </header>
+
+    <main>
+      <section id="stage-wrap">
+        <canvas id="stage" width="1280" height="720"></canvas>
+        <div id="hud">no video</div>
+        <div id="empty">
+          <strong>Drop a video here</strong>
+          <span>or press “Open video…”.</span>
+          <small>Trace a closed shape, then key it over time. PNGs export as a matte or over the picture.</small>
+        </div>
+      </section>
+
+      <aside id="side">
+        <div class="side-head">
+          <h2>Shapes</h2>
+          <span class="grow"></span>
+          <button id="btn-pen" title="Pen (P): click around the subject, Enter closes">Pen</button>
+        </div>
+        <div id="shape-list"></div>
+        <div id="shape-props"></div>
+        <p class="hint">
+          Drag a point to move it — a new key lands on this frame. Drag inside the shape to move the
+          whole shape. Double-click an edge adds a point. Alt-click a point removes it.
+        </p>
+      </aside>
+    </main>
+
+    <footer id="timeline">
+      <div class="transport">
+        <button id="btn-first" title="First frame (Home)">⏮</button>
+        <button id="btn-prev" title="Previous frame (←)">◀</button>
+        <button id="btn-play" class="play" title="Play / pause (Space)">▶</button>
+        <button id="btn-next" title="Next frame (→)">▶</button>
+        <button id="btn-last" title="Last frame (End)">⏭</button>
+
+        <label class="field">Frame
+          <input id="in-frame" type="number" min="0" step="1" value="0" />
+        </label>
+        <span id="frame-read" class="read">no clip</span>
+        <span id="duration" class="read dim"></span>
+
+        <span class="grow"></span>
+
+        <button id="btn-key" title="Add a keyframe here (K)">◆ Key</button>
+        <label class="field">In
+          <input id="in-in" type="number" min="0" step="1" value="0" />
+        </label>
+        <label class="field">Out
+          <input id="in-out" type="number" min="0" step="1" value="0" />
+        </label>
+        <label class="check"><input id="in-onion" type="checkbox" checked /> Onion</label>
+      </div>
+
+      <canvas id="key-strip" title="Click or drag to scrub. Diamonds are the selected shape's keys."></canvas>
+
+      <p id="status">Ready. Load a video to begin.</p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

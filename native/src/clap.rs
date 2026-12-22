@@ -1490,13 +1490,12 @@ impl Drop for ClapInstance {
 
 /* ------------------------------------------------------------ editor window */
 
+/// `clap_window` is an API name followed by a one-word union: an `NSView`, an
+/// `HWND`, or an X11 window id (`unsigned long`). All three fit in one pointer,
+/// and CLAP 1.2's X11 member is the id alone; the plugin opens its own display.
 #[repr(C)]
 pub struct ClapWindow {
     pub api: *const c_char,
-    /// The union member for this platform's window API: an `NSView` on macOS,
-    /// an `HWND` on Windows. Both are one pointer, so one field holds either.
-    /// x11 needs the display as well as the window; the Linux window host adds
-    /// that variant when it lands.
     pub handle: *mut c_void,
 }
 
@@ -1521,20 +1520,8 @@ pub struct ClapPluginGui {
 }
 
 impl ClapInstance {
-    /// Linux has no window host yet. Refuse before `gui.create` is called, so
-    /// a Linux build cannot hand a plugin the wrong `clap_window` layout.
-    #[cfg(target_os = "linux")]
-    pub fn attach_editor(
-        &mut self,
-        _parent: *mut c_void,
-        _window: *mut c_void,
-    ) -> Result<(u32, u32), crate::plugin::EditorError> {
-        Err("the Linux editor host is not built yet; use the parameter sheet".into())
-    }
-
     /// Create the plugin's GUI and parent it to this platform's window: an
-    /// NSView on macOS, an HWND on Windows.
-    #[cfg(not(target_os = "linux"))]
+    /// NSView on macOS, an HWND on Windows, or an X11 window on Linux.
     pub fn attach_editor(
         &mut self,
         parent: *mut c_void,

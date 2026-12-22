@@ -164,8 +164,15 @@ Open. It removes only `com.apple.quarantine`; it does not prove the app is safe.
 
 **Platform scope.** Windows has both halves now: the sidecar builds and hosts CLAP
 (editor windows included), and the Tauri shell launches it, keeps it alive, quits
-it and packages the app. The Windows installer is unsigned. Linux has the platform
-loader and paths but no output device or window host yet.
+it and packages the app. The Windows installer is unsigned. Linux now has the
+sidecar's two missing pieces (PulseAudio output, which PipeWire serves through
+`pipewire-pulse`, and an X11 editor-window host), plus a Tauri app and a tested
+`.deb`. The Linux app was launched under Xvfb with a PulseAudio null sink on arm64:
+it started its bundled host, and the test plugin opened a 420x280 editor. The
+x86_64 package and sidecar are built and checked; the installed app also opened
+a window and connected its sidecar headlessly, and its x86_64 test plugin opened
+a 420x280 editor. The x86_64 Flatpak is built and passed the same window, sidecar,
+48 kHz output and 420x280 plugin-editor smoke. Audio Units and VST3 remain macOS-only.
 
 `native/platform/` (crate `daruma-platform`) holds the shared platform layer, and
 builds for macOS, Linux and Windows:
@@ -188,16 +195,26 @@ builds for macOS, Linux and Windows:
   through `is_open`. The open flag is cleared in `WM_DESTROY`, not read from
   `IsWindow` alone, because Windows reuses handle values. Untested at runtime so far:
   it is type-checked, not run.
+- `x11::Window` — the Linux editor window host. It creates one top-level X11 window
+  per editor, serves events and posted jobs on the main thread, and clears the open
+  flag on `WM_DELETE_WINDOW`/`DestroyNotify`. The client message is a `WM_PROTOCOLS`
+  message with `WM_DELETE_WINDOW` in `data[0]`; the frame also carries min/max size
+  hints so the window manager cannot resize it away from the plugin's pixels. On
+  Wayland it runs through XWayland. The X11 unit test opens, resizes, sends a real
+  window-manager close message and checks that the frame is gone when `DISPLAY` is
+  set.
 
 `native/` is a cargo workspace with `platform` as a member, so `cargo test` there
 runs both suites (the platform tests, then the sidecar's) with one lock file and one
 target directory. `edo-host --clap-paths` prints the roots the scan reads, including
 `EDO_CLAP_DIRS`; `--clap-scan` prints them to stderr before the list.
 
-On Linux, `attach_editor` refuses with a message until a window host exists. That is
-deliberate: `gui::API` is `x11`, and an x11 `clap_window` carries a display and a
-window, which the one-pointer struct cannot supply. Better a clear message than a
-malformed pointer handed to a plugin.
+On Linux, `attach_editor` hands `clap.gui` the host window's XID. CLAP 1.2's x11
+member of `clap_window` is a one-word `unsigned long` window id, not a display and
+window pair; the plugin opens its own display. The host window comes from
+`native/platform/src/x11.rs`, and the editor wrapper is
+`native/src/editor_linux.rs`. X11 is the plugin window API even on Wayland: the
+session's XWayland server supplies the display.
 
 ### The Windows sidecar
 
@@ -217,17 +234,56 @@ Three modules finish the port, and all are `cfg(windows)`:
   size, parented with `clap.gui`'s `win32` API, closed by its red button, and
   reported through `win32::is_alive`, whose flag is cleared in `WM_DESTROY`.
 
-Windows hosts CLAP **in process** by default. A sandboxed plugin's editor cannot be
-embedded, and an editor is the point of the port; `DARUMA_SANDBOX=1` opts back into
-the out-of-process host, at the cost of the plugin window (the parameter sheet still
-works). macOS keeps its sandbox-by-default rule and `DARUMA_INPROC=1`.
+Windows and Linux host CLAP **in process** by default. A sandboxed plugin's editor
+cannot be embedded, and an editor is the point of the port; `DARUMA_SANDBOX=1` opts
+back into the out-of-process host, at the cost of the plugin window (the parameter
+sheet still works). macOS keeps its sandbox-by-default rule and `DARUMA_INPROC=1`.
 
-`main.rs` is one file for both platforms now: the CoreAudio callback and the WASAPI
-thread call the same `render_block`, `scan_all` adds Audio Units and VST3 only on
-macOS, and `instantiate_plugin` refuses anything but CLAP elsewhere. Audio Units and
-VST3 are `cfg`-gated out of the Windows build, and the `Plugin` enum has no variants
-for them there, so no match can accidentally reach one. The shared scan and parameter
-types moved to `native/src/info.rs`.
+`main.rs` is one file for all three platforms now: the CoreAudio callback, the
+WASAPI thread and the PulseAudio thread call the same `render_block`, `scan_all`
+adds Audio Units and VST3 only on macOS, and `instantiate_plugin` refuses anything
+but CLAP elsewhere. Audio Units and VST3 are `cfg`-gated out of the Windows and
+Linux builds, and the `Plugin` enum has no variants for them there, so no match can
+accidentally reach one. The shared scan and parameter types moved to
+`native/src/info.rs`.
+
+### The Linux sidecar
+
+- `native/src/pulse.rs` — PulseAudio output through `libpulse-simple`, loaded at
+  runtime so a missing library gives a message rather than a linker failure. It asks
+  for 48 kHz stereo float in 20 ms blocks; the server resamples to the device. A
+  PipeWire desktop serves the same socket through `pipewire-pulse`; a Flatpak must
+  expose it with `--socket=pulseaudio`.
+- `native/src/editor_linux.rs` + `native/platform/src/x11.rs` — one X11 window per
+  editor, parented through `clap.gui`'s `x11` API. The X11 loop owns the display and
+  runs on the process main thread, so plugin GUI calls are on the thread CLAP calls
+  main. A user close sets the liveness flag on `WM_DELETE_WINDOW`; the IPC thread
+  detaches the GUI and then destroys the frame.
+- `native/tests/fixtures/daruma-test-plugin.c` — a minimal CLAP instrument with an
+  X11 editor, used for the end-to-end test. It is not built by Cargo and is not
+  shipped; build it with `scripts/clap-fixture.sh`, which pins the CLAP 1.2.10
+  headers.
+
+The Linux host was tested in an aarch64 container with Rust 1.92, Xvfb and a
+PulseAudio null sink. `cargo test` passed all 178 tests. The live run produced a
+48 kHz float32 sink input and a 1.55 s 440 Hz note in the `--record` WAV. The test
+plugin opened a 420x280 host window with a 420x280 X11 child, and both disappeared
+on close. The container had no `/dev/snd`, so MIDI was unavailable, as expected.
+
+The x86_64 sidecar was cross-built and run in an amd64 Debian 12 container. It
+printed its help and CLAP roots and exited 0. The installed x86_64 app was also
+launched under Xvfb with a PulseAudio null sink: it opened a window, connected
+its sidecar and opened the 48 kHz output.
+
+Reproduce the window half on a Linux machine with a display. The sidecar needs
+`libx11-dev` and `libasound2-dev` at build time (midir uses ALSA for MIDI), and
+`libpulse-simple` at runtime:
+
+```
+cc -shared -fPIC -I<clap>/include -o /tmp/plugins/daruma-test.clap \
+  native/tests/fixtures/daruma-test-plugin.c -lX11
+cd native && DISPLAY=:98 cargo test
+```
 
 Build it on Windows with `cargo build --release` in `native/`; the binary is
 `edo-host.exe`. `.github/workflows/windows.yml` does this on `windows-latest` for
@@ -296,8 +352,184 @@ refuses to compile the shell without it. `bun run app:dev:windows` does that syn
 first; plain `bun run app:dev` works once the sidecar exists.
 
 Still missing on Windows: signing, device selection and change handling,
-single-instance file opens (a second launch starts a second app), VST3, and all of
-Linux beyond the loader. Audio Units stay macOS-only.
+single-instance file opens (a second launch starts a second app), and VST3. Audio
+Units stay macOS-only.
+
+### The Linux app shell
+
+`src-tauri/tauri.linux.conf.json` gives Linux a native decorated, maximized window;
+the shared macOS overlay titlebar is not used there. It replaces the macOS bundle
+target with `deb`, uses the PNG icon set, drops the macOS `.icns` resources, sets
+the Debian section to `sound`, and declares the sidecar's runtime libraries
+(`libpulse0`, `libx11-6`, `libasound2`). Tauri adds the WebKit and GTK dependencies.
+The Linux menu omits Hide and Hide Others, which have no Linux equivalent.
+
+`rust-toolchain.toml` pins Rust 1.92, the version the current Tauri 2.13 crates
+require, and installs rustfmt and clippy. `bun run app:build:linux` syncs the icons
+and sidecar and builds the `.deb`. The AppImage is not configured until it has a
+tested build.
+
+`bun run app:build:linux` completed the full frontend build, sidecar sync and
+`.deb` build (6.22 MiB, no `.icns`). The extracted app launched its own `edo-host`;
+the host reported `audio running: 48000 Hz (CLAP hosting, PulseAudio/PipeWire
+output)`. Its plugin loader listed the test plugin; selecting it loaded the plugin,
+and the instrument's **Plugin window** button opened a 420x280 X11 editor (parent
+and child both 420x280). The `.deb` contains `usr/bin/daruma`, `usr/bin/edo-host`,
+the desktop file and the icon set. Shell tests: 7 passed. Native tests: 178 passed.
+
+`.github/workflows/linux.yml` builds and tests both architectures in one matrix:
+the `ubuntu-24.04` job builds and smokes the x86_64 `.deb` and Flatpak, and the
+`ubuntu-24.04-arm` job does the same for arm64. Each job builds with
+`bun run app:build:linux`, then runs `bun run app:check:linux`. The check
+(`scripts/check-linux-package.sh`) verifies the Debian fields, both ELF binaries,
+Tauri/WebKit and ALSA/X11 linkage, the asset plugin, the desktop entry, the
+icons, and the sidecar's `--help` and `--clap-paths`. The workflow then installs
+the `.deb` and runs `bun run app:smoke:linux`, which starts Xvfb, openbox and a
+PulseAudio null sink, launches `daruma`, and requires a Daruma window, `client
+connected` in the host log, a 48 kHz sink input, and the fixture's 420x280
+plugin editor. It next builds the Flatpak for the runner's architecture,
+installs the bundle and runs `bun run app:smoke:flatpak` with the same checks
+inside the sandbox. On Ubuntu 24.04 the workflow first lifts AppArmor's
+unprivileged-user-namespace restriction so Flatpak's `bwrap` can start. Shell
+and native tests run after it. The upload includes the `.deb` and the
+`.flatpak`.
+
+Both smokes now automate the plugin editor. `scripts/clap-fixture.sh` builds
+`native/tests/fixtures/daruma-test-plugin.c` against CLAP 1.2.10's headers,
+pinned to commit `195b42a004144fab0b3cf95e9c067187d15365b7` with a recorded
+sha256 (`30f68830…b179cca`); the archive is cached in
+`native/target/clap-headers` and by `actions/cache` on CI. The fixture is put on
+`CLAP_PATH` for the `.deb`, and in `~/.cache/daruma-smoke/plugins` named with
+`flatpak run --env=CLAP_PATH=` for the Flatpak, so neither test writes `~/.clap`.
+`scripts/plugin-editor-smoke.sh` then takes the user's path: it waits out the
+launch splash and the welcome sheet, opens the plugin browser with Ctrl+P, types
+the exact name and presses Enter to load the row (the attempt repeats up to
+three times, because a sandboxed first run can deliver the browser late), and
+clicks the dock's **Plugin window** button. It requires `loaded 'Daruma Linux Test' into
+instrument 0`, reads the frame id from `editor view: x11 window …`, and polls
+`xwininfo` until the frame is 420x280 and `IsViewable`; the 48 kHz sink input
+must still exist with the editor up. It closes the editor with the openbox
+title-bar button and requires `editor closed by user`. Both smokes start openbox
+for that title bar and close path, and CI installs it. The click points (the
+dock button at 344,552 and the loader's search field at 690,458 on the
+1600x1000 screen) are the points the x86_64 and arm64 runs measured. Measured
+in the x86_64 container: `smoke-linux-app: PASS (window
+4194307, sidecar connected, 48 kHz output, 420x280 plugin editor)` and
+`smoke-flatpak-app: PASS (window 4194308, sidecar connected, 48 kHz output,
+420x280 plugin editor)`. Measured in the native arm64 container:
+`smoke-linux-app: PASS (window 4194307, sidecar connected, 48 kHz output,
+420x280 plugin editor)` against `Daruma_0.1.0_arm64.deb`, and
+`smoke-flatpak-app: PASS (window 4194308, sidecar connected, 48 kHz output,
+420x280 plugin editor)` against `Daruma-0.1.0-aarch64.flatpak`. Each passed on
+two consecutive runs. The arm64 container runs as root without
+`CAP_SYS_ADMIN`, so its Flatpak run needs `podman exec --privileged` for bwrap
+to create namespaces; that is a container limit, not an app requirement. The
+Flatpak smoke now starts a command in the sandbox first, so that failure names
+bwrap and CAP_SYS_ADMIN instead of an empty app log.
+
+The x86_64 package was also cross-built on this arm64 Mac (Zig 0.13 and a
+Debian 12 amd64 sysroot, with `--runner cargo-zigbuild`) to
+`src-tauri/target/release/bundle/deb/Daruma_0.1.0_amd64.deb` (6.1 MiB, sha256
+`2bfd9d74ad10225f633d161d0414a55bf6e7a080c9cb53bb9eedb1d220e9b6bc`). The check
+passed on it inside an amd64 Debian 12 container, including the sidecar run.
+The installed app opened a window, connected its sidecar and opened the 48 kHz
+output there. In the same container I built the fixture plugin for x86_64 with
+the official CLAP headers, put it in `~/.clap`, and ran the app under Xvfb with
+openbox and a PulseAudio null sink. The **Plugins…** browser loaded “Daruma Linux
+Test”, and the **Plugin window** button requested its editor. The host first
+reported a 760x520 client while the frame settled, then its 3-second report and
+`xwininfo` showed a 420x280 frame with a 420x280 child; the status line read
+“Daruma Linux Test window open (420×280)”. No persistent application defect was exposed.
+The workflow has not run in this checkout because there is no GitHub remote; the
+local x86_64 and arm64 `.deb` and Flatpak smokes are the measured app results.
+
+### The Linux Flatpak
+
+`flatpak/com.roseaudio.daruma.yml` packs the same `.deb` binaries as a Flatpak
+against `org.gnome.Platform//51`, which supplies GTK 3, WebKitGTK 4.1, X11,
+PulseAudio and ALSA. The app gets `--share=ipc`, `--share=network`,
+`--socket=x11`, `--socket=pulseaudio`, `--device=dri` and `--filesystem=home`.
+X11 is deliberate because CLAP editors are X11 windows; Wayland desktops use
+XWayland. A clean install without `--share=network` cannot connect the page to
+the sidecar: the plugin loader says “No plugins scanned yet — the native host
+is not connected” while the host logs `ws://127.0.0.1:8767` and listens. With
+the permission the page connects and scans. The Flatpak sees CLAP plugins under
+`~/.clap` only; the host's `/usr/lib/clap` paths are the runtime's directories,
+so plugins installed for the desktop must be copied into the home folder.
+
+`bun run app:build:flatpak` (`scripts/build-flatpak.sh`) stages `daruma`,
+`edo-host`, `libgsttauriasset.so` and the 512 px icon from the `.deb` and
+`src-tauri/icons/icon.png`. It chooses the Flatpak architecture with
+`FLATPAK_ARCH` or `flatpak --default-arch`, maps it to the Debian name (`amd64`
+for `x86_64`, `arm64` for `aarch64`), and requires the matching `.deb` version
+and architecture. `flatpak-builder` only builds for a host-compatible
+architecture, so the x86_64 bundle is built on x86_64 (the CI runner), not
+cross-built on this arm64 Mac. `FLATPAK_DEB` names a specific `.deb`;
+`FLATPAK_BUILD_DIR`, `FLATPAK_STATE_DIR` and `FLATPAK_REPO` move the scratch
+directories, and the state and build directories must share a filesystem.
+
+The script builds with `flatpak-builder`, then finishes and exports with
+Flatpak's own tools. The builder from Debian 12 (1.2.3) stops on GNOME 51's
+missing `appstream-compose`; `flatpak build-finish` and `flatpak build-export`
+do not need it, so `flatpak info` shows no Name or Summary. Build the `.deb`
+first with `bun run app:build:linux`; the Flatpak script needs `flatpak`,
+`flatpak-builder` and `dpkg-deb`. The outputs are
+`flatpak/Daruma-0.1.0-aarch64.flatpak` and
+`flatpak/Daruma-0.1.0-x86_64.flatpak` (4.4 MiB each; 13.2 MiB and 12.5 MiB
+installed). The x86_64 bundle's sha256 is
+`434e1c4710abd55eb9b16f5a5854fbab30e37f50971232c7334037654647ffbb`.
+
+Tested in the aarch64 container with Xvfb and a PulseAudio null sink: the
+installed bundle started `/app/bin/edo-host`, the host reported 48 kHz stereo,
+and PulseAudio showed a float32 48 kHz sink input. The UI listed “Daruma Linux
+Test” from `~/.clap`, loaded it, and **Plugin window** opened a 420x280 X11
+parent with a 420x280 child. The final bundle was reinstalled from the
+`.flatpak` file and the path repeated. `flatpak info --show-permissions`
+reports `shared=network;ipc` and the expected sockets, DRI device and home
+access.
+
+The x86_64 bundle was built and smoke-tested in an amd64 Debian 12 container:
+window `2097153`, `client connected` in the host log, and a float32 48 kHz sink
+input; the installed ref is `app/com.roseaudio.daruma/x86_64/stable` at 12.5 MiB.
+The same installed bundle then ran under Xvfb with openbox and a temporary
+sandbox home containing the x86_64 fixture in `~/.clap`. The **Plugins…** browser
+loaded “Daruma Linux Test”; **Plugin window** opened a 420x280 frame with a
+420x280 child. The host first reported a 760x520 client while openbox applied
+the size, then `editor view 3s on ... client 420x280`; the status line read
+“Daruma Linux Test window open (420×280)”. PulseAudio had a float32 48 kHz sink
+input, and closing the frame logged `editor closed by user`. No persistent application
+defect was exposed. That container runs under qemu-user on this arm64 Mac, which
+cannot create user namespaces, so the local sandbox test used an arm64-native
+`bwrap` and dropped the x86 seccomp filter to start the emulated app. The bundle
+and app are x86_64; the CI runner is native x86_64 and uses the normal
+bwrap/seccomp path. A first interrupted runtime
+install left a zeroed `/sbin/ldconfig`; a clean reinstall fixed it before the
+final pass.
+
+Build and run the bundle with:
+
+```
+bun run app:build:linux
+bun run app:build:flatpak
+flatpak install --user flatpak/Daruma-0.1.0-x86_64.flatpak
+flatpak run com.roseaudio.daruma
+```
+
+Use the architecture that matches the host; `app:build:flatpak` selects it. The
+arm64 bundle has the same commands with `aarch64`.
+
+The arm64 smokes use the same Xvfb `:98` screen and PulseAudio null sink as the
+x86_64 ones, put the pinned fixture on `CLAP_PATH`, and set
+`WEBKIT_DISABLE_COMPOSITING_MODE=1` plus `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+because there is no GPU. They load the fixture through the UI like the x86_64
+runs; nothing writes `~/.clap`.
+
+Still missing on Linux: the AppImage package, signing,
+native Wayland editor embedding (XWayland is the supported path), native
+PipeWire API (the PulseAudio protocol covers PipeWire), and audio-device
+hotplug and reconnect.
+VST3 stays macOS-only for now. The Flatpak is built locally but is not Flathub-ready: the
+project license is proprietary, and the script skips AppStream composition.
 
 Type-check the Windows half without a Windows machine:
 
@@ -380,6 +612,122 @@ the `.sha256` beside the image when sharing it.
 The helper is itself unsigned and quarantined, so the user has to right-click it
 and choose Open once (or use System Settings → Privacy & Security → Open Anyway).
 That approval is unavoidable without a Developer ID. The image is not notarized.
+
+### Free Gumroad listing (0.1.0)
+
+The 0.1.0 release has a free Gumroad listing, product ID
+`DX-SJOoTZgxFqtEwWcPtDQ==`, saved in `brand/dist/gumroad/product.json` (ignored).
+The build is unsigned (no Developer ID). The storefront art and copy live beside
+the DMG:
+
+```
+python3 brand/tools/gumroad_art.py          # cover 1280x720 + square thumbnail 1024
+bun run gumroad:dry                         # checks the DMG hash, size, art and copy
+bun scripts/gumroad-release.ts --sync       # sync description, summary and $0 price
+bun scripts/gumroad-release.ts --publish    # sync, check assets, and publish
+bun scripts/gumroad-release.ts --unpublish  # set the saved product back to draft
+bun scripts/gumroad-release.ts              # creates a draft if no saved id
+```
+
+`GUMROAD_ACCESS_TOKEN` comes from Gumroad Settings → Advanced → Applications and
+lives in `.env` (ignored). The listing was found already published on 2026-12-22
+(0 sales) with old copy. It is now an unpublished draft so it stays private
+until the GitHub Release is live. `--sync` updates the description, summary and $0 price
+from `brand/dist/gumroad/` and checks visible text and links, because Gumroad
+reformats some HTML. `--publish` refuses when the DMG, cover or thumbnail is
+missing, syncs the copy, then enables the product. Cover and thumbnail are
+attached in the Gumroad editor (or through the covers/thumbnail API with public
+URLs). The attached cover is pixel-identical to `cover-1280x720.png` at
+1280x720, the thumbnail
+is Gumroad's 600x600 version of `thumbnail-1024.png`, and the attached DMG
+matches the local SHA-256. Gumroad turns on pay-what-you-want with a $0 minimum
+for a free product with no paid variants; buyers can enter $0. The listing
+repeats the unsigned install steps and the SHA-256. It points Windows, Linux,
+source and checksums to GitHub Releases; Gumroad carries the macOS DMG only.
+Publish it only after the GitHub Release is live.
+
+### GitHub Releases (0.1.0)
+
+The GitHub release path is prepared but not published. There is no git remote
+yet, and the stored `gh` login (`jumpasafox-kata`) was invalid (HTTP 401) on
+2026-12-22. Target repository: `StrangeLoopsAudio/daruma` (public), suggested
+from the existing `StrangeLoopsAudio` organization; the fallback is a public
+repository on the signed-in personal account. `brand/dist/github/README.md` has
+the runbook and the browser sign-in steps. Sign-in must request the `workflow`
+scope (`gh auth login --hostname github.com --git-protocol https --web --scopes
+workflow`); the default login rejects a push that adds workflow files.
+
+- `.github/workflows/release.yml` runs on a `v*` tag, checks the release tree
+  and version consistency with `scripts/check-release-tree.py`, checks that the
+  tag equals `v` + `package.json` version, calls `linux.yml` and `windows.yml`
+  through `workflow_call`, builds the universal DMG on `macos-15`, collects
+  every artifact, and publishes with `GITHUB_TOKEN` (`actions: read` and
+  `contents: write` on the release job). The release body is
+  `brand/dist/github/RELEASE_NOTES.md`.
+- `scripts/check-release-tree.py` requires the root docs, workflows, release
+  scripts, platform configs and submodule file to be committed and rejects
+  tracked `.env`, reference folders, build output, `brand/dist/gitee/` upload
+  files and `roto-preview.png`. `.gitignore` also excludes the Gitee mirror
+  uploads and scratch screenshot from `git add -A`.
+- The 0.1.0 assets are `Daruma-0.1.0.dmg`, `Daruma_0.1.0_x64-setup.exe`,
+  `Daruma_0.1.0_{amd64,arm64}.deb`,
+  `Daruma-0.1.0-{x86_64,aarch64}.flatpak`, `daruma-0.1.0-source.tar.gz`, and
+  `SHA256SUMS`.
+- `scripts/make-source-archive.py` builds the clean source tarball from `git
+  archive` plus the checked-out `mi-plaits-dsp` submodule.
+  `scripts/assemble-github-release.py` flattens downloaded artifacts, checks the
+  asset set, builds the source archive, and writes `SHA256SUMS`.
+- Root `README.md`, `LICENSE`, and `CREDITS.md` were restored from the Gitee
+  0.1.0 source archive so GitHub archives are complete; `README.md` now names
+  [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) as the
+  place for all builds. `package.json` records `GPL-3.0-or-later` and the author.
+- Launch and release copy in `brand/social/README.md`,
+  `brand/social/calendar-and-posts.md`, `brand/dist/gumroad/`,
+  `brand/dist/github/README.md`, root `README.md`, and the local
+  `brand/dist/gitee/` README and notes now name GitHub Releases as the place
+  for all builds. Gumroad is described as an optional macOS-only listing; the
+  Gitee mirror is an optional China copy with no Windows file. The copy is
+  written for the post-release state: publish the Gumroad listing, make the
+  Gitee mirror public, and link GitHub Releases in posts only after the
+  workflow succeeds, every asset downloads without login, and `SHA256SUMS`
+  checks pass. The project page (`daruma-releases.vercel.app`) is outside this
+  repo; update its main download link to GitHub Releases before social posts go
+  live. All copy uses the URL
+  `https://github.com/jumpasafox-kata/daruma/releases`; if the repository
+  lands under another owner, update those links first.
+- `linux.yml` and `windows.yml` now trigger on branch pushes only and expose
+  `workflow_call`, so tag pushes do not run duplicate standalone builds. Windows
+  pins Rust 1.92.0 like Linux. The macOS job installs Rust 1.92.0 and `stable`
+  (`scripts/sidecar.mjs` uses `rustup run stable`) with both Apple targets.
+
+Verified locally: Python syntax, `check-release-tree.py --worktree`, source
+archive structure at HEAD, artifact assembly and `SHA256SUMS` with the local
+DMG/deb/Flatpak files plus a placeholder Windows `.exe`, negative
+missing/duplicate/wrong-name checks, and `actionlint` on all three workflows.
+**Not verified:** the macOS, Linux and Windows workflow runs, the real Windows
+installer, `check-release-tree.py` on a committed tag, and any published
+release. These need the GitHub sign-in, a commit of the release tree, and a tag
+push.
+
+### Gitee account
+
+The Gitee account `jumpasafox` has two-factor authentication (2FA) enabled with
+an authenticator app (TOTP). HTTPS Git push and pull no longer accept the
+account password; use a Gitee Personal Access Token in place of the password.
+
+### Social launch kit (0.1.0)
+
+The international account plan, handles, bios, and four-week calendar live in
+`brand/social/README.md` and `brand/social/calendar-and-posts.md`. The profile
+pictures, X/Bluesky/Mastodon banner, YouTube banner, and launch card are built
+from the one-eyed idle icon by `python3 brand/tools/social_art.py` (or
+`bun run social:art`) into `brand/dist/social/`. The kit uses
+`@darumasequencer` on every platform and keeps one global account per platform
+plus localized captions; do not use `@darumaaudio` or `daruma.audio`, which
+belong to an audio design studio. The bios, posts, trailer script, reply
+library, and Discord copy now list macOS, Windows and Linux on GitHub Releases,
+with Gumroad kept as the macOS-only option. Accounts have not been created yet —
+sign-up and phone/email verification need Rose in the browser.
 
 ### Signing and notarization (implemented, never run)
 

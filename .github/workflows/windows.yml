@@ -9,6 +9,7 @@ name: Windows
 
 on:
   push:
+    branches: ["**"]
     paths:
       - "native/**"
       - "src-tauri/**"
@@ -37,6 +38,7 @@ on:
       - ".gitmodules"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -65,6 +67,8 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -101,6 +105,8 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2

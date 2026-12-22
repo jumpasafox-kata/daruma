@@ -1,0 +1,5 @@
+[toolchain]
+# Tauri 2.13 and its Linux GTK bindings require Rust 1.92.
+channel = "1.92.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

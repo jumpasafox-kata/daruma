@@ -11,6 +11,8 @@ mod clap;
 mod cocoa;
 #[cfg(target_os = "macos")]
 mod editor;
+#[cfg(target_os = "linux")]
+mod editor_linux;
 #[cfg(windows)]
 mod editor_win;
 mod engine;
@@ -30,6 +32,8 @@ mod vector;
 mod vst3;
 #[cfg(windows)]
 mod wasapi;
+#[cfg(target_os = "linux")]
+mod pulse;
 mod wav;
 
 use engine::{Cmd, Engine, Ev, EvKind, MAX_INST, PREROLL_FRAMES};
@@ -487,6 +491,16 @@ fn start_output(host: *mut Host, sr: f64) -> Result<wasapi::Stream, String> {
         unsafe { render_block(ctx as *mut Host, l, Some(r)) }
     }
     wasapi::start(sr as u32, callback, host as *mut c_void)
+}
+
+/// PulseAudio output on Linux. PipeWire's `pipewire-pulse` serves the same
+/// protocol, so this one path covers both sound servers a Linux desktop uses.
+#[cfg(target_os = "linux")]
+fn start_output(host: *mut Host, sr: f64) -> Result<pulse::Stream, String> {
+    fn callback(ctx: *mut c_void, l: &mut [f32], r: &mut [f32]) {
+        unsafe { render_block(ctx as *mut Host, l, Some(r)) }
+    }
+    pulse::start(sr as u32, callback, host as *mut c_void)
 }
 
 /// Instantiate one plugin for real. The probe child runs this same code, so a
@@ -1353,6 +1367,13 @@ unsafe fn shutdown(host: *mut Host, mut stream: wasapi::Stream) {
     drop(unsafe { Box::from_raw(host) });
 }
 
+#[cfg(target_os = "linux")]
+unsafe fn shutdown(host: *mut Host, mut stream: pulse::Stream) {
+    stream.stop();
+    // The PulseAudio thread has joined, so nothing renders into the engine now.
+    drop(unsafe { Box::from_raw(host) });
+}
+
 /// Listen on the loopback port with `SO_REUSEADDR`.
 ///
 /// The app restarts the host in place when it switches between this build and
@@ -1496,6 +1517,8 @@ fn serve(
     println!("[edo-host] audio running: {sr} Hz (AU + CLAP + VST3 hosting)");
     #[cfg(windows)]
     println!("[edo-host] audio running: {sr} Hz (CLAP hosting, WASAPI output)");
+    #[cfg(target_os = "linux")]
+    println!("[edo-host] audio running: {sr} Hz (CLAP hosting, PulseAudio/PipeWire output)");
     println!("[edo-host] ws://127.0.0.1:{port}");
     install_stop_handlers();
 
@@ -2680,6 +2703,8 @@ fn usage() {
     #[cfg(target_os = "macos")]
     println!("edo-host — native audio + plugin host (AU, CLAP, VST3) for Daruma");
     #[cfg(windows)]
+    println!("edo-host — native audio + plugin host (CLAP) for Daruma");
+    #[cfg(target_os = "linux")]
     println!("edo-host — native audio + plugin host (CLAP) for Daruma");
     println!();
     println!("  edo-host --serve [--port 8766] [--watch-parent [--parent-pid PID]]");

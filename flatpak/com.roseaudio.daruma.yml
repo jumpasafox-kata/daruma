@@ -1,0 +1,42 @@
+# Local Flatpak for the Linux build. Tauri has no Flatpak target, so the .deb
+# is built first and its binaries are packed here by scripts/build-flatpak.sh.
+#
+# org.gnome.Platform supplies GTK 3 and WebKitGTK 4.1, the two libraries Tauri
+# links on Linux. The CLAP editor host uses X11, so Wayland desktops run Daruma
+# through XWayland (`--socket=x11`).
+id: com.roseaudio.daruma
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: daruma
+
+finish-args:
+  - --share=ipc
+  # Without the host network the page never connects to the sidecar on
+  # 127.0.0.1:8767, even while the host is listening.
+  - --share=network
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Projects, samples and CLAP plugins live in the home folder.
+  - --filesystem=home
+  ## The Tauri asset protocol plugin is installed beside the app, not in the runtime.
+  - --env=GST_PLUGIN_PATH=/app/lib/Daruma/gstreamer-1.0
+
+modules:
+  - name: daruma
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 daruma /app/bin/daruma
+      - install -Dm755 edo-host /app/bin/edo-host
+      - install -Dm644 libgsttauriasset.so /app/lib/Daruma/gstreamer-1.0/libgsttauriasset.so
+      - install -Dm644 com.roseaudio.daruma.desktop /app/share/applications/com.roseaudio.daruma.desktop
+      - install -Dm644 com.roseaudio.daruma.metainfo.xml /app/share/metainfo/com.roseaudio.daruma.metainfo.xml
+      - install -Dm644 com.roseaudio.daruma.png /app/share/icons/hicolor/512x512/apps/com.roseaudio.daruma.png
+    sources:
+      - type: archive
+        path: staging/daruma.tar.gz
+      - type: file
+        path: com.roseaudio.daruma.desktop
+      - type: file
+        path: com.roseaudio.daruma.metainfo.xml

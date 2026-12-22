@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.roseaudio.daruma</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Daruma</name>
+  <summary>Microtonal tracker with native plugin hosting</summary>
+  <developer id="com.roseaudio">
+    <name>Rose Audio</name>
+  </developer>
+  <description>
+    <p>
+      Daruma is a microtonal tracker with any-EDO tuning. It has a pattern-based
+      sequencer, a piano roll, a chord library and native CLAP plugin hosting.
+    </p>
+    <p>
+      Plugins run in a separate host process. Their X11 editors open in their own
+      window on X11 and on Wayland through XWayland.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.roseaudio.daruma.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Music</category>
+  </categories>
+  <keywords>
+    <keyword>tracker</keyword>
+    <keyword>microtonal</keyword>
+    <keyword>MIDI</keyword>
+    <keyword>CLAP</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-10"/>
+  </releases>
+</component>

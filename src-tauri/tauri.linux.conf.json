@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "Daruma",
+        "url": "index.html?host=127.0.0.1:8767",
+        "width": 1480,
+        "height": 920,
+        "minWidth": 1100,
+        "minHeight": 720,
+        "maximized": true
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "deb"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Music",
+    "shortDescription": "Microtonal tracker with native plugin hosting",
+    "longDescription": "Daruma is a microtonal tracker with any-EDO tuning, native CLAP plugin hosting and a pattern-based sequencer.",
+    "resources": [],
+    "linux": {
+      "deb": {
+        "section": "sound",
+        "depends": [
+          "libpulse0",
+          "libx11-6",
+          "libasound2"
+        ]
+      }
+    }
+  }
+}

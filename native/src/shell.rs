@@ -24,6 +24,75 @@ mod imp {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::Window;
+
+    /// Xlib opens its display in `run_main`; nothing has to be initialised
+    /// before the socket starts, so this is deliberately empty.
+    pub fn ensure_app() {}
+
+    /// The X11 event loop. It runs on the process main thread, which is also
+    /// the thread plugin GUI calls must use.
+    pub fn run_main() {
+        daruma_platform::x11::run();
+    }
+
+    pub fn stop_main() {
+        daruma_platform::x11::stop();
+    }
+
+    /// Same as `stop_main`, from a thread that may already be unwinding.
+    pub fn post_stop() {
+        daruma_platform::x11::stop();
+    }
+
+    /// Run `f` on the X11 thread and wait for its result.
+    pub fn on_main<T, F>(f: F) -> T
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        daruma_platform::x11::on_main(f)
+    }
+
+    pub fn on_main_async<F>(f: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        daruma_platform::x11::on_main_async(f)
+    }
+
+    pub fn is_visible(window: Window) -> bool {
+        daruma_platform::x11::is_alive(window)
+    }
+
+    pub fn close_window(window: Window) {
+        daruma_platform::x11::destroy(window);
+    }
+
+    pub fn content_summary(window: Window) -> String {
+        if !daruma_platform::x11::is_alive(window) {
+            return "no window".into();
+        }
+        let (w, h) = daruma_platform::x11::client_size_of(window);
+        format!("x11 client {w}x{h}")
+    }
+
+    pub fn window_report(window: Window) -> String {
+        crate::editor_linux::report(window)
+    }
+
+    pub mod editors {
+        pub use crate::editor_linux::{close, open, settle, still_open, EditorWindow};
+
+        /// Destroy the frame after the plugin GUI has been detached.
+        pub fn release_handle(window: *mut std::ffi::c_void) {
+            daruma_platform::x11::destroy(window);
+        }
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Window;

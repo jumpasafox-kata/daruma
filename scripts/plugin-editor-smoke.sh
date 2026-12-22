@@ -1,0 +1,173 @@
+# shellcheck shell=sh
+# The plugin-editor half of the Linux app smokes.
+#
+# Sourced by smoke-linux-app.sh and smoke-flatpak-app.sh once the app is up,
+# the sidecar has connected and the 48 kHz sink check has passed. The flow is
+# the one a user takes: dismiss the welcome sheet, open the plugin browser with
+# Ctrl+P, filter to the fixture, press Enter to load it, click the dock's
+# Plugin window button, and close the editor with its title-bar button.
+#
+# The fixture is a 420x280 X11 CLAP built by scripts/clap-fixture.sh onto
+# CLAP_PATH. The dock click position assumes the 1600x1000 Xvfb screen both
+# smokes start; it is the point the x86_64 and arm64 runs measured. The frame
+# is always found through the host log, never by a guessed window id, and its
+# size comes from xwininfo: the host's first report is the settled 760x520
+# frame that the plugin then resizes.
+
+# The largest visible window named Daruma: the Tauri webview. xdotool's search
+# also matches the 10x10 group leader and short-lived helpers, so a name match
+# alone does not prove the app window exists.
+plugin_editor_window() {
+  for w in $(xdotool search --onlyvisible --name '^Daruma$' 2>/dev/null || true); do
+    geometry=$(xdotool getwindowgeometry --shell "$w" 2>/dev/null || true)
+    [ -n "$geometry" ] || continue
+    eval "$geometry"
+    if [ "$WIDTH" -ge 400 ] && [ "$HEIGHT" -ge 400 ]; then
+      echo "$w"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# Screen point, measured on the 1600x1000 Xvfb screen both smokes start with
+# openbox. The dock's Plugin window button sits at a fixed place in the
+# instrument dock head.
+editor_dock_x=344
+editor_dock_y=552
+
+# Wait for one exact host-log line. Seconds are whole steps, so the caller can
+# tell a slow load from a wrong click.
+plugin_editor_wait() {
+  line=$1
+  seconds=$2
+  i=0
+  while [ "$i" -lt "$seconds" ]; do
+    grep -Fq "$line" "$plugin_editor_log" && return 0
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
+
+# Open the fixture's editor and prove it is the plugin's size. Sets
+# plugin_editor_frame for plugin_editor_close.
+plugin_editor_open() {
+  display=$1
+  plugin_editor_log=$2
+  name=$3
+  width=$4
+  height=$5
+  export DISPLAY=$display
+
+  # Boot is two overlays. The launch splash covers the page until 3.33 s after
+  # it is parsed; the welcome sheet is built after an asynchronous recovery
+  # read. A sandboxed first run can take 20 s to parse, so press Escape for
+  # 24 s: it closes the welcome whenever it lands, and the repeats are
+  # harmless once both overlays are gone. Escape only: a header click can hit
+  # the GTK menu bar on hosts with taller title bars, and the next Escape
+  # would only close that menu.
+  i=0
+  while [ "$i" -lt 12 ]; do
+    xdotool key --clearmodifiers Escape 2>/dev/null || true
+    sleep 2
+    i=$((i + 1))
+  done
+  sleep 1
+
+  # The exact name leaves one row in the browser, and Enter loads the row on
+  # top, which is the same handler a click calls. The loader focuses its search
+  # field when it opens, so type straight in: a click would have to guess the
+  # modal's height, which grows with the number of scanned plugins. A sandboxed
+  # first run can still deliver the loader late, so the whole attempt is
+  # repeated; the second attempt is harmless when the first one loaded.
+  attempt=1
+  while :; do
+    xdotool key --clearmodifiers Escape 2>/dev/null || true
+    xdotool key --clearmodifiers ctrl+p
+    sleep 1
+    xdotool type --delay 100 --clearmodifiers "$name"
+    sleep 0.5
+    xdotool key --clearmodifiers Return
+    plugin_editor_wait "loaded '$name' into instrument 0" 20 && break
+    if [ "$attempt" -ge 3 ]; then
+      echo "plugin-editor: the host never loaded '$name'" >&2
+      return 1
+    fi
+    attempt=$((attempt + 1))
+    sleep 2
+  done
+
+  # The dock redraws the loaded plugin's Sound card; its head gains the Plugin
+  # window button in the same row.
+  sleep 2
+  xdotool mousemove "$editor_dock_x" "$editor_dock_y" click 1
+  if ! plugin_editor_wait "editor open: '$name' on instrument 0" 8; then
+    # A first click can be taken by the window manager as the focus click.
+    xdotool mousemove "$editor_dock_x" "$editor_dock_y" click 1
+    if ! plugin_editor_wait "editor open: '$name' on instrument 0" 12; then
+      echo "plugin-editor: the Plugin window button did not open the editor" >&2
+      return 1
+    fi
+  fi
+
+  plugin_editor_frame=$(sed -n \
+    's/.*editor view: x11 window \(0x[0-9a-fA-F]*\), client .*/\1/p' \
+    "$plugin_editor_log" | tail -n 1)
+  if [ -z "$plugin_editor_frame" ]; then
+    echo "plugin-editor: the host log has no editor window id" >&2
+    return 1
+  fi
+
+  # The frame is created at 760x520 and resized once it maps, so poll until it
+  # is the plugin's size and viewable. This is the same check the manual run
+  # made with xwininfo on the parent and the plugin's child.
+  got_w=
+  got_h=
+  mapped=
+  i=0
+  while [ "$i" -lt 15 ]; do
+    geometry=$(xwininfo -id "$plugin_editor_frame" 2>/dev/null || true)
+    got_w=$(printf '%s\n' "$geometry" | sed -n 's/^ *Width: *//p')
+    got_h=$(printf '%s\n' "$geometry" | sed -n 's/^ *Height: *//p')
+    mapped=$(printf '%s\n' "$geometry" | sed -n 's/^ *Map State: *//p')
+    if [ "$got_w" = "$width" ] && [ "$got_h" = "$height" ] && [ "$mapped" = "IsViewable" ]; then
+      break
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  if [ "$got_w" != "$width" ] || [ "$got_h" != "$height" ] || [ "$mapped" != "IsViewable" ]; then
+    echo "plugin-editor: editor is ${got_w:-?}x${got_h:-?} (${mapped:-?}), expected ${width}x${height} viewable" >&2
+    return 1
+  fi
+  echo "plugin-editor: $name open at ${width}x${height} ($plugin_editor_frame)"
+}
+
+# Close the editor with the title-bar button, which is the user's close path and
+# the only one the host reports as "editor closed by user".
+plugin_editor_close() {
+  display=$1
+  plugin_editor_log=$2
+  export DISPLAY=$display
+  geometry=$(xwininfo -id "$plugin_editor_frame")
+  x=$(printf '%s\n' "$geometry" | sed -n 's/^ *Absolute upper-left X: *//p')
+  y=$(printf '%s\n' "$geometry" | sed -n 's/^ *Absolute upper-left Y: *//p')
+  w=$(printf '%s\n' "$geometry" | sed -n 's/^ *Width: *//p')
+  if [ -z "$x" ] || [ -z "$y" ] || [ -z "$w" ]; then
+    echo "plugin-editor: could not read the editor frame geometry" >&2
+    return 1
+  fi
+  if [ "$y" -lt 10 ]; then
+    echo "plugin-editor: the editor has no title bar to close (is openbox running?)" >&2
+    return 1
+  fi
+  # openbox draws the title bar above the client area, with its close button
+  # inset at the right end.
+  xdotool mousemove $((x + w - 15)) $((y - 10)) click 1
+  if ! plugin_editor_wait "editor closed by user: instrument 0" 15; then
+    echo "plugin-editor: the host did not report the editor close" >&2
+    return 1
+  fi
+  echo "plugin-editor: $plugin_editor_frame closed"
+}

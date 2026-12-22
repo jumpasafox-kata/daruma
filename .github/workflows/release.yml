@@ -1,0 +1,174 @@
+# Build Daruma for macOS, Windows and Linux from a version tag and publish one
+# GitHub Release with every download. Push a tag such as v0.1.0 to start it.
+#
+# The Linux and Windows jobs reuse linux.yml and windows.yml through their
+# `workflow_call` trigger, so a release runs the same package checks and tests
+# as CI. The macOS job builds the unsigned universal DMG on an Apple silicon
+# runner and checks that both app binaries carry Intel and Apple silicon slices.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Check tag and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Check release tree and versions
+        run: python3 scripts/check-release-tree.py
+
+      - name: Require tag v<package.json version>
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          echo "package version: $version"
+          echo "tag: ${GITHUB_REF_NAME}"
+          test "${GITHUB_REF_NAME}" = "v${version}"
+
+  linux:
+    name: Linux packages
+    needs: preflight
+    uses: ./.github/workflows/linux.yml
+
+  windows:
+    name: Windows installer
+    needs: preflight
+    uses: ./.github/workflows/windows.yml
+
+  macos:
+    name: macOS universal DMG
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust 1.92.0
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      # scripts/sidecar.mjs names the `stable` toolchain explicitly to build the
+      # universal sidecar, while rust-toolchain.toml selects 1.92.0 for Tauri.
+      - name: Install stable Rust for the sidecar cross build
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+            src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # make-unsigned-dmg.sh builds the universal .app and wraps it in the
+      # brand-controlled DMG. LAYOUT=0 skips the Finder arrangement on the
+      # headless runner. The DMG is unsigned and carries Remove Quarantine.app.
+      - name: Build the universal DMG
+        env:
+          LAYOUT: "0"
+        run: bun run app:dmg:unsigned:universal
+
+      - name: Check both architectures
+        run: |
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Daruma.app"
+          for bin in "$app/Contents/MacOS/daruma" "$app/Contents/MacOS/edo-host"; do
+            test -f "$bin"
+            archs=$(lipo -archs "$bin")
+            echo "$bin: $archs"
+            case " $archs " in
+              *" x86_64 "*) ;;
+              *) echo "missing x86_64 in $bin" >&2; exit 1 ;;
+            esac
+            case " $archs " in
+              *" arm64 "*) ;;
+              *) echo "missing arm64 in $bin" >&2; exit 1 ;;
+            esac
+          done
+
+      - name: Keep the DMG
+        uses: actions/upload-artifact@v7
+        with:
+          name: daruma-macos-universal
+          path: brand/dist/Daruma-*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [preflight, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Artifacts uploaded by the called workflows and the macOS job belong to
+      # this run. Their job-relative paths are kept, so collect by file type in
+      # scripts/assemble-github-release.py.
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: daruma-*
+          path: release-assets/downloaded
+          merge-multiple: true
+
+      - name: Assemble release files
+        run: python3 scripts/assemble-github-release.py release-assets/downloaded release-assets/upload
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          tag="${GITHUB_REF_NAME}"
+          title="Daruma ${version}"
+          notes="brand/dist/github/RELEASE_NOTES.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/upload/* --clobber
+            gh release edit "$tag" --title "$title" --notes-file "$notes" --latest
+          else
+            gh release create "$tag" release-assets/upload/* --title "$title" --notes-file "$notes" --latest
+          fi
+
+      - name: Show release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" --json url,isDraft,assets --jq '{url, isDraft, assets: [.assets[].name]}'

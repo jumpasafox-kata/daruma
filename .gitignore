@@ -3,6 +3,7 @@ node_modules/
 
 # Vite build output
 /dist/
+/roto/dist/
 
 # Rust / Tauri build output; the brand tree has its own dist/ of shipping assets
 /native/target/
@@ -29,10 +30,26 @@ node_modules/
 /research/
 brand/.inspect/
 
+# Flatpak build output; the manifest and its assets are versioned
+/.flatpak-builder/
+/flatpak/build/
+/flatpak/repo/
+/flatpak/staging/
+/flatpak/*.flatpak
+
+# Local-only distribution uploads and scratch screenshots
+/brand/dist/gitee/
+/roto-preview.png
+
 # Release images are rebuilt, not versioned; a checksum names a local path
 *.dmg
 brand/dist/*.dmg.sha256
+brand/dist/gumroad/product.json
 /brand/dist/demo/
+
+# GitHub release scratch output (the workflow builds these on a tag)
+/release-assets/
+/brand/dist/github/*.tar.gz
 
 # Profiling output
 *.profraw

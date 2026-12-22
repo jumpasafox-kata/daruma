@@ -1,0 +1,1 @@
+A microtonal tracker sequencer with any-EDO tuning. Free 0.1.0 for macOS 12+ (Apple silicon and Intel), Windows and Linux. All builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases

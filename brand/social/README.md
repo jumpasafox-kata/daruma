@@ -1,0 +1,234 @@
+# Daruma social launch kit
+
+Plan for launching an international set of social accounts for Daruma 0.1.0.
+Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
+
+## The short version
+
+- **One handle everywhere:** `@darumasequencer`.
+- **One display name:** `Daruma — Microtonal Tracker`.
+- **One link in bio:** <https://daruma-releases.vercel.app/>. This project page must link to GitHub Releases for all builds before launch; posts that show a download link use GitHub Releases directly.
+- **All builds:** GitHub Releases at <https://github.com/jumpasafox-kata/daruma/releases> carries the macOS, Windows and Linux builds, source, and checksums.
+- **Launch with 7 places:** YouTube, X, Instagram, TikTok, Bluesky, Mastodon, and a Discord server.
+- **Do not run a separate account per country.** Use one account per platform, then add translated captions, subtitles, and bios. Add separate regional platforms (for example Bilibili or Weibo) only after the core accounts run well for two to four weeks.
+- **Reserve the handle on Threads, Telegram, and SoundCloud too** so nobody takes them, even if you post there later.
+
+## Product facts to use in posts
+
+- Daruma is a **free, open-source microtonal tracker sequencer** with **any-EDO tuning**.
+- Version: **0.1.0**. License: **GPL-3.0-or-later**.
+- Downloads after the GitHub Release is public: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries only the macOS DMG. The Gitee mirror is an optional China copy with no Windows file and stays private for now.
+- **Wait for the release.** Do not post or link GitHub Releases as live until the release workflow succeeds and every asset downloads without login. Do not promise a one-click Linux installer or list on Flathub.
+- Features: any-EDO tuning, maqam, Scala `.scl` files, keyboard maps, pattern tracker, piano roll, chord wheel, spiral keyboard, built-in synth/samples/FX, CLAP plugin hosting (Audio Unit and VST3 on macOS), `.drmi` projects, Standard MIDI, WAV bounce, and stems.
+- Learning content: four tutorials, including **Techno 01**, and a **31-EDO demo song**.
+- The macOS build is **unsigned and not notarized**, and the Windows installer is **unsigned**. Users must follow the install notes. Never hide this or call either build signed.
+- Official pages:
+  - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. Not public yet; link it after the release workflow succeeds.
+  - Project release page: <https://daruma-releases.vercel.app/>. Add the GitHub Releases link there before launch.
+  - Gumroad (macOS DMG and install notes only): <https://strangeloops.gumroad.com/l/daruma>
+  - Gitee mirror (optional China copy, no Windows file): **not public yet**. Do not link it in posts until the repository is public and the files are checked without login.
+- Credits: Rose directs the project; Buffy (an AI coding agent) wrote most of the implementation. The release page says this openly. Keep that honesty in posts.
+
+## Brand guardrails
+
+| Item | Use | Avoid |
+| --- | --- | --- |
+| Name | `Daruma` in display copy; `Daruma Sequencer` when the name needs context | `Daruma Audio` |
+| Handle | `darumasequencer` | `daruma`, `darumaaudio`, `getdaruma` |
+| Mascot | The one-eyed idle doll from `brand/png/daruma-icon-idle-1024.png` | The two-eyed achieved art as a brand logo; any plate or rounded tile behind the doll |
+| Colors | Ink `#171512`, warm `#F3EFE6`, muted `#A69D8E`, red `#D0342C` | New brand colors |
+| Voice | Plain, curious, musician-to-musician. Show the sound. | Hype words, fake scarcity, "revolutionary", "game-changing" |
+| Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", "available now" before the release is public |
+
+Say that all builds are on GitHub Releases only after the 0.1.0 GitHub Release is public.
+
+`daruma.audio` is the website of an audio design studio, and `@darumaaudio` is that studio's handle on several platforms. `Daruma` is also used by bands and games. Always pair the name with the tracker tagline so people can tell which Daruma this is.
+
+## Account array
+
+### Wave 1: launch day
+
+Create these accounts in this order, and reserve `@darumasequencer` on **Threads, Telegram, and SoundCloud** at the same time so the handle is safe:
+**X → Instagram → TikTok → YouTube → Bluesky → Mastodon → Discord.**
+
+| Platform | Handle | Job | Format and cadence | Notes |
+| --- | --- | --- | --- | --- |
+| X | `@darumasequencer` | Fast updates, clips, replies, music-tech conversation | 5–7 posts a week; pin launch thread | Use short clips and plain text. Reply to microtonal and tracker discussions without spamming. |
+| Instagram | `@darumasequencer` | Visual demos, saved posts, Reels | 3 Reels + 1 carousel a week; Stories 2–3 times a week | Creator/business account. Put one link in bio. Use the launch card as post 1. |
+| TikTok | `@darumasequencer` | Reach new producers through short tuning demos | 4–5 vertical clips a week; 15–30 s | Same clips can go to Reels and Shorts. Use original demo audio. Keep a 3-second hook. |
+| YouTube | `@darumasequencer` | Home for demos, tutorials, search traffic | 1 long video every 1–2 weeks; 2 Shorts a week | Channel description with keywords. Playlists: Start here, 31-EDO demos, Techno 01 tutorials. |
+| Bluesky | `@darumasequencer.bsky.social` | Open-source and music-tech audience | 4–5 posts a week | Mirror X text, but write native replies. |
+| Mastodon | `@darumasequencer@mastodon.social` | FOSS and Linux music audience | 3–4 posts a week | Add alt text to every image. Use 2–3 hashtags per post. |
+| Discord | Server name: `Daruma` | Help, feedback, track sharing, release notes | Announcements and daily replies | Channels: welcome, announcements, general, tracks, help, plugins, dev-log, feedback. Link from the release page after it is ready. |
+
+### Wave 2: add after two to four weeks of steady posting
+
+Pick only the channels that fit the audience you see in Wave 1.
+
+| Platform | Name/handle | Job | Notes |
+| --- | --- | --- | --- |
+| Threads | `@darumasequencer` | Text posts and Reels | Reserve the handle at launch. Cross-post from Instagram. |
+| SoundCloud | `@darumasequencer` | Demo tracks and tuning examples | Reserve the handle at launch. Upload original Daruma demos only. |
+| Telegram | `@darumasequencer` channel | Release notes and clips | Optional. Good for drop notifications. |
+| Facebook page | `Daruma Sequencer` | Reels and music groups | Optional. Ask group moderators before posting links. |
+| Reddit | Use a founder account, not a brand account | Honest feedback and launch discussion | Read each subreddit's rules first. Start with r/microtonal. No link drops without context. |
+| GitHub | Existing `StrangeLoopsAudio` organisation | Source, issues, releases | Use for the repository, not as a daily social feed. |
+
+### Regional and language layer
+
+Keep one global account per platform. Add language to the content, not new accounts for every country.
+
+| Region or language | What to do | Notes |
+| --- | --- | --- |
+| English | Primary language for all accounts | Keep captions short and easy to translate. |
+| Spanish and Portuguese | Add translated captions and subtitles | Test 3 videos with Spanish captions and 3 with Brazilian Portuguese captions. |
+| Japanese | Japanese bio and captions on X and YouTube | Always write `Daruma — 微分音トラッカー`; "Daruma" alone is crowded in Japan. |
+| Chinese | Open Bilibili, Weibo, or Xiaohongshu later | Point to GitHub Releases for all builds. Share the Gitee mirror only after it is public. Use localized captions. |
+| German and French | Subtitles and captions on YouTube and Mastodon | Use plain language; avoid idioms. |
+| CIS | Optional Telegram and YouTube posts | Avoid confusion with the Daruma Audio studio. |
+
+## Handle check
+
+Checked on 2026-12-22:
+
+| Handle | YouTube | GitHub | Mastodon (`mastodon.social`) | Bluesky (`darumasequencer.bsky.social`) | Telegram | SoundCloud |
+| --- | --- | --- | --- | --- | --- | --- |
+| `darumasequencer` | No channel found | No account found | No account found | Profile not found | No public channel preview found | Not verified (check at sign-up) |
+
+X, Instagram, TikTok, and Threads could not be verified without signing in. The TikTok test was inconclusive: it showed the same "couldn't find" page for known handles. SoundCloud returned 404 for known handles too, so treat it as unverified. Web search found no `darumasequencer` profile. **Confirm every handle at sign-up and reserve them before announcing anything.**
+
+Do not use:
+- `@darumaaudio` or `daruma.audio` — Daruma Audio, an audio design studio.
+- `@daruma` — many unrelated accounts use this.
+- `@daruma_games`, `@DarumaMusic`, `@darumatheband` — other brands and bands.
+
+## Profile copy
+
+### Display name
+
+`Daruma — Microtonal Tracker`
+
+### English bios
+
+| Platform | Bio | Characters |
+| --- | --- | --- |
+| X (limit 160) | Free, open-source microtonal tracker sequencer. Any-EDO tuning. Pattern tracker, chord wheel, spiral keyboard. macOS, Windows + Linux. GPL-3.0. | 143 |
+| Instagram (limit 150) | Free, open-source microtonal tracker. Any-EDO tuning, chord wheel, spiral keyboard. macOS, Windows + Linux. GPL-3.0. | 116 |
+| TikTok (limit 80) | Any-EDO microtonal tracker. Free + open source. macOS, Windows & Linux. | 71 |
+| Bluesky (limit 256) | Free, open-source microtonal tracker sequencer for macOS, Windows and Linux. Any-EDO tuning, pattern tracker, chord wheel, spiral keyboard. GPL-3.0-or-later. Made by Rose and Buffy (AI). | 186 |
+| Mastodon (limit 500) | Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning: maqam, Scala .scl files, and keyboard maps. Pattern tracker, piano roll, chord wheel, and spiral keyboard all read the same scale degrees. Host CLAP plugins (AU/VST3 on macOS). Export MIDI, WAV, and stems. macOS 12+, Windows x86_64 and Linux. GPL-3.0-or-later. #microtonal #xenharmonic #FOSS #tracker #LinuxAudio | 392 |
+| Threads (limit 500) | Free, open-source microtonal tracker sequencer. Any-EDO tuning, pattern tracker, chord wheel, spiral keyboard. macOS, Windows + Linux. GPL-3.0-or-later. | 152 |
+
+### YouTube channel description
+
+```text
+Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.
+
+Built-in drums, bass, plucks, pads, bells, and samples. Host CLAP plugins; Audio Unit and VST3 on macOS. Export .drmi, MIDI, WAV, and stems.
+
+Free 0.1.0 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or arm64. GPL-3.0-or-later. Made by Rose and Buffy (AI).
+
+All builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases
+Project page: https://daruma-releases.vercel.app/
+Gumroad (macOS DMG only): https://strangeloops.gumroad.com/l/daruma
+```
+
+### Short bio in other languages
+
+Use these in the bio field or in localized posts. They are all short enough for Instagram and X.
+
+| Language | Bio |
+| --- | --- |
+| Spanish | Secuenciador tracker microtonal gratis y de código abierto. Afinación en cualquier EDO. macOS, Windows y Linux. GPL-3.0. |
+| Portuguese (Brazil) | Sequenciador tracker microtonal gratuito e de código aberto. Afinação em qualquer EDO. macOS, Windows e Linux. GPL-3.0. |
+| Japanese | 無料・オープンソースの微分音トラッカー。任意のEDOに対応。macOS / Windows / Linux。GPL-3.0。 |
+| Chinese (Simplified) | 免费开源的微分音 Tracker 音序器。支持任意 EDO 调律。macOS、Windows 与 Linux。GPL-3.0。 |
+| German | Kostenloser Open-Source-Tracker für Mikrotonalität. Beliebiges EDO. macOS, Windows und Linux. GPL-3.0. |
+| French | Séquenceur tracker microtonal libre et open source. Accord en tout EDO. macOS, Windows et Linux. GPL-3.0. |
+
+Suggested localized display names:
+- Spanish / Portuguese / French: `Daruma — Tracker Microtonal`
+- Japanese: `Daruma — 微分音トラッカー`
+- Chinese: `Daruma — 微分音 Tracker`
+- German: `Daruma — Mikrotonaler Tracker`
+
+## Ready-to-upload assets
+
+Run `python3 brand/tools/social_art.py` to rebuild them. They use only the one-eyed app icon and the existing cover palette.
+
+| File | Size | Use |
+| --- | --- | --- |
+| `brand/dist/social/avatar-1024.png` | 1024×1024 | Profile picture on every platform |
+| `brand/dist/social/avatar-512.png` | 512×512 | Smaller upload limits |
+| `brand/dist/social/banner-1500x500.png` | 1500×500 | X, Bluesky, and Mastodon header |
+| `brand/dist/social/banner-youtube-2048x1152.png` | 2048×1152 | YouTube channel art; key text sits in the safe area |
+| `brand/dist/social/launch-card-1080x1350.png` | 1080×1350 | First Instagram/Threads post, pin image, and link card |
+| `brand/dist/gumroad/thumbnail-1024.png` | 1024×1024 | Square launch post (already exists) |
+| `brand/dist/gumroad/cover-1280x720.png` | 1280×720 | 16:9 video thumbnail or end card (already exists) |
+
+The avatars and banners are distribution art, not new mascot art. Edit `brand/tools/social_art.py`, not the PNG files.
+
+## Setup checklist
+
+1. **Pick the email and password manager.** Use an email you control for every account. Use a unique password for each account. Turn on two-step verification everywhere. Keep recovery codes offline. Do not send codes or passwords to anyone in chat.
+2. **Reserve handles.** Create X, Instagram, TikTok, YouTube, Bluesky, and Mastodon accounts with `darumasequencer`. Also reserve Threads, Telegram, and SoundCloud with the same handle, even if you post there later. Keep the names in your password manager. If a handle is taken, stop and pick a new name before you post.
+3. **Upload the brand kit.** Avatar on every account. `banner-1500x500.png` on X, Bluesky, and Mastodon. `banner-youtube-2048x1152.png` on YouTube. Add the launch card to Instagram.
+4. **Set names and bios.** Use the display name and bios above. Use the official release page as the single bio link on every platform, and make sure that page links to GitHub Releases for all builds. Do not switch on the bio link until the release is public.
+5. **Set categories and contact details.** YouTube: Music or Science & Technology. Instagram: Software or Musical Instrument. TikTok: Music. Add a contact email you check. Leave your home address and personal phone number out of public fields.
+6. **Prepare YouTube.** Upload the banner, write the description above, create the playlists, and set a channel trailer. Pin a comment on each video with the download link.
+7. **Create the Discord server.** Use the avatar as the server icon. Add the channels listed in Wave 1. Write short rules: be kind, no spam, no piracy, credit other people's work, no unsolicited DMs. Make an invite link and add it to the release page after the server is ready.
+8. **Pin the launch post.** Pin the X thread, the Instagram launch card, and the YouTube trailer.
+9. **Check the release page and GitHub Release.** Add the social links and the GitHub Releases link to <https://daruma-releases.vercel.app/> when the accounts exist. Check on a phone that the GitHub Releases page opens without login, that every asset downloads, and that the Gumroad macOS button works.
+10. **Post the launch, then reply.** For the first 48 hours, reply to every real comment and question. Do not mass-follow or mass-message.
+
+## Launch-day order
+
+The timed launch sequence is the Week 1 table in [calendar-and-posts.md](calendar-and-posts.md#week-1-launch). It is the single schedule; do not keep a second copy here.
+
+- Record the 20-second 31-EDO clip and the 60-second trailer before launch day. Check all bios and links on a phone.
+- Reddit is in the Day 2 row. Post only if the subreddit rules allow it, and do not cross-post the same link to many subreddits on the same day.
+
+## Weekly rhythm
+
+- **Monday:** 20 minutes to pick the week's four short clips and one long video. Check last week's numbers.
+- **Tuesday:** Record the week's screen clips in one sitting. Use the 31-EDO demo and the tutorials. No camera or microphone is required; use on-screen text and the demo audio.
+- **Wednesday:** Publish one clip on TikTok, Reels, and Shorts. Post a text thread on X, Bluesky, and Mastodon.
+- **Thursday:** Publish a second clip and one carousel or explainer.
+- **Friday:** Publish a third clip and reply to the week's comments. Review the scorecard.
+- **Saturday or Sunday:** One longer video or tutorial, plus the next week's plan.
+
+Batch the work. Ten 20-second clips recorded in one session can feed TikTok, Reels, and Shorts for two weeks. Schedule natively where you can: YouTube Studio, TikTok's scheduler, and Meta Business Suite. Avoid paying for a social media manager until the accounts show steady growth.
+
+## What to measure
+
+Choose **downloads** as the main goal for 0.1.0. Track these each Friday:
+
+| Metric | Where to look | Why it matters |
+| --- | --- | --- |
+| Downloads / release views | GitHub release asset counts, Gumroad dashboard, and release page analytics | Shows whether attention turns into downloads |
+| Link clicks | Platform analytics or tagged links | Shows which platform sends people to the release page |
+| 3-second retention | TikTok, Reels, Shorts | Shows whether the first frame stops the scroll |
+| Watch time / average view | YouTube | Shows whether demos and tutorials hold attention |
+| Saves and shares | Instagram, X, Bluesky, Mastodon | Shows whether people find it useful |
+| Followers | Each platform | Useful, but not the main goal |
+| Discord active members and replies | Discord | Shows whether a real community is forming |
+
+Set numerical targets after the first week's baseline. Do not judge a platform on one post. Review after four weeks: keep the two channels with the best saves, replies, or downloads; drop or reduce the rest.
+
+## Rules for a safe launch
+
+- Signs-ups, email checks, and phone checks must happen in your browser. Never paste passwords or codes into this chat.
+- Do not use a VPN to make accounts look like they are in another country. Use your real location and add languages to the content instead.
+- Read subreddit and Facebook group rules before posting. Many ban self-promotion without prior participation. Ask moderators when in doubt.
+- Only use Daruma demo songs, tutorials, and original recordings in videos. Do not use commercial music, other people's plugin presets, or the `inspiration/` art.
+- Label AI-generated content if a platform asks. The project already credits Buffy as an AI coding agent; keep that visible on the release page and About sections.
+- Never describe the macOS build as signed or notarized, or the Windows installer as signed. When you share either build, also share the install steps or link the GitHub Release notes.
+- Publish the Gumroad listing and make the Gitee mirror public only after the 0.1.0 GitHub Release is live, every asset downloads without login, and `SHA256SUMS` checks pass. Do not link GitHub Releases in posts before that, and do not link the Gitee mirror until it is public and all downloads work without login.
+- "Daruma" is a crowded name. Do a trademark search before you sell merchandise or paid products. This is not legal advice.
+
+## Next steps that need you
+
+1. Create the accounts and finish the email/phone/2FA steps in your browser. Share nothing secret with me.
+2. Reserve the `darumasequencer` handle on all core and Wave 2 platforms.
+3. Upload the assets and paste the bios.
+4. Tell me which handles were available and which platforms are live. I can then draft the first two weeks of platform-specific posts, make more carousel slides or video thumbnails, and update the release page with the new social links and the GitHub Releases link.

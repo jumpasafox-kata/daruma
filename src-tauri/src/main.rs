@@ -573,10 +573,14 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let about = PredefinedMenuItem::about(handle, Some("About Daruma"), None)?;
+    // Hide and Hide Others are macOS window-menu items. Linux has no
+    // equivalent, and asking for one there fails the whole menu build.
+    #[cfg(not(target_os = "linux"))]
     let hide = PredefinedMenuItem::hide(handle, None)?;
+    #[cfg(not(target_os = "linux"))]
     let hide_others = PredefinedMenuItem::hide_others(handle, None)?;
-    // `show_all` has no Windows equivalent; asking for it there fails, and a
-    // menu the app cannot build is a window that never opens.
+    // `show_all` has no Windows or Linux equivalent; asking for it there fails,
+    // and a menu the app cannot build is a window that never opens.
     #[cfg(target_os = "macos")]
     let show_all = PredefinedMenuItem::show_all(handle, None)?;
     let quit = PredefinedMenuItem::quit(handle, Some("Quit Daruma"))?;
@@ -587,7 +591,9 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
         &[
             &about,
             &PredefinedMenuItem::separator(handle)?,
+            #[cfg(not(target_os = "linux"))]
             &hide,
+            #[cfg(not(target_os = "linux"))]
             &hide_others,
             #[cfg(target_os = "macos")]
             &show_all,

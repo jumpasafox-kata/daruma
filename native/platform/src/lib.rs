@@ -15,6 +15,8 @@
 pub mod clap_paths;
 pub mod dylib;
 pub mod gui;
+#[cfg(target_os = "linux")]
+pub mod x11;
 #[cfg(windows)]
 pub mod win32;
 

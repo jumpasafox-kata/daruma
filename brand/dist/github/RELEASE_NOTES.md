@@ -20,10 +20,9 @@ Daruma 0.1.0 is the first public release. It is a free, open-source microtonal t
 
 The Linux, macOS, and Windows files are built from tag `v0.1.0` by the release workflow.
 
-## Mirrors
+## Mirror
 
-- Gitee (macOS, Linux, source; no Windows): <https://gitee.com/jumpasafox/daruma-releases/releases/tag/v0.1.0>
-- Yandex Disk (same files as Gitee; no Windows): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
+- Yandex Disk (macOS, Linux, source; no Windows): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
 
 ## Install
 

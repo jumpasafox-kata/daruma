@@ -711,18 +711,21 @@ repository's `origin` remote uses the GitHub HTTPS URL.
   source archive. The Gitee mirror is a private China copy with no Windows file
   and has no public link.
   The Yandex Disk mirror is public and is listed in the release notes, Gumroad,
-  and root README. The live project page (`daruma-releases.vercel.app`) is now
-  deployed from `brand/site/` (Vercel project `strange-loops/daruma-releases`,
-  not Git-connected). It links GitHub Releases for all builds, source and
-  `SHA256SUMS`, lists the earlier Yandex Disk mirror (own `SHA256SUMS`) and the
-  optional Gumroad listing (earlier macOS DMG and source archive), and has no
-  Catbox or old local archive links. After the 2026-12-22 deploy, the live page
-  and assets matched `brand/site/`, all eight GitHub release asset URLs resolved
-  (HTTP 200/206), and `/README.md`, `/.env.local`, the dotfiles and the old
-  local archive URLs returned 404. Redeploy with `cd brand/site && bun x
-  vercel@latest deploy --prod`; Vercel CLI is signed in as `jumpasafox-7233`
-  and the folder is linked in `brand/site/.vercel/` (ignored). See
-  `brand/site/README.md`. All copy uses the URL
+  and root README. The live project page (`daruma-releases.vercel.app`) is
+  deployed from `brand/site/` by the Vercel project
+  `strange-loops/daruma-releases`. That project is Git-connected to
+  `jumpasafox-kata/daruma` (production branch `main`, Root Directory
+  `brand/site`); `brand/site/README.md` owns the deploy rules. It links GitHub
+  Releases for all builds, source and `SHA256SUMS`, lists the earlier Yandex
+  Disk mirror (own `SHA256SUMS`) and the optional Gumroad listing (earlier macOS
+  DMG and source archive), and has no Catbox or old local archive links. On
+  2026-12-23 the first Git deploy built from the repo root and served the app
+  in place of the page; Root Directory was set to `brand/site` and commit
+  `fb5069c` was redeployed, so the live page and assets match `brand/site/`
+  again. All eight GitHub release asset URLs resolved (HTTP 200/206), and
+  `/README.md`, `/.env.local`, the dotfiles and the old local archive URLs
+  returned 404. Vercel CLI is signed in as `jumpasafox-7233` and the folder is
+  linked in `brand/site/.vercel/` (ignored). All copy uses the URL
   `https://github.com/jumpasafox-kata/daruma/releases`.
 - `linux.yml` and `windows.yml` now trigger on branch pushes only and expose
   `workflow_call`, so tag pushes do not run duplicate standalone builds. Windows

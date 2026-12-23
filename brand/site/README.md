@@ -26,30 +26,43 @@ Open <http://127.0.0.1:4173/>.
 
 ## Deploy
 
-The live site is the Vercel project `strange-loops/daruma-releases` (not
-Git-connected). On 2026-12-22 it was deployed from this folder with Vercel CLI
-69.8.0 and matched this source. This folder is linked in `.vercel/` (ignored by
-git).
+The live site is the Vercel project `strange-loops/daruma-releases`. It is
+Git-connected to `jumpasafox-kata/daruma` on the production branch `main`, with
+the Root Directory set to `brand/site`. A push to `main` deploys this folder
+automatically.
 
-To redeploy after a change:
+On 2026-12-22 the page was deployed from this folder with Vercel CLI 69.8.0.
+On 2026-12-23, the first push after the Git connection made Vercel build from
+the repo root (Root Directory `.`) and serve the app in place of this page. The
+Root Directory was then set to `brand/site` and commit `fb5069c` was redeployed,
+which restored this page and its assets. Do not set the Root Directory back to
+`.`.
+
+To redeploy the latest production deployment without a new push, run this from
+the repo root:
 
 ```
-cd brand/site
-bun x vercel@latest deploy --prod
+bun x vercel@latest redeploy <production-deployment-url> --scope strange-loops
 ```
+
+Use a URL from `bun x vercel@latest ls daruma-releases --scope strange-loops`.
+Do not run `vercel deploy` inside `brand/site` while the Root Directory is
+`brand/site`: the CLI reports that the Root Directory does not exist. To publish
+local edits, commit and push them to `main`.
 
 If the CLI session expires, sign in with the account that owns `strange-loops`,
-then link the existing project and deploy again:
+then link the existing project and redeploy:
 
 ```
-cd brand/site
 bun x vercel@latest login
+cd brand/site
 bun x vercel@latest link --yes --scope strange-loops --project daruma-releases
-bun x vercel@latest deploy --prod
+cd ../..
+bun x vercel@latest redeploy <production-deployment-url> --scope strange-loops
 ```
 
-Do not create a new project. Check that `.vercel/project.json` contains
-`"projectName": "daruma-releases"` before you deploy.
+Do not create a new project. Check that `brand/site/.vercel/project.json`
+contains `"projectName": "daruma-releases"` before you deploy.
 
 Check the live page:
 

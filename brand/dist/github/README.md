@@ -135,8 +135,9 @@ private China mirror without Windows. Do not post or link the launch copy until 
 every asset downloads without login. Do not link Gitee until the account binds
 a phone number and the mirror is public. The project page at
 <https://daruma-releases.vercel.app/> is deployed from `brand/site/` through
-the Vercel project `strange-loops/daruma-releases` (not Git-connected).
-Redeploy with `cd brand/site && bun x vercel@latest deploy --prod`.
+the Vercel project `strange-loops/daruma-releases`, which is Git-connected to
+`jumpasafox-kata/daruma` (production branch `main`, Root Directory
+`brand/site`). See `brand/site/README.md` for redeploy steps.
 
 ## Re-running and fixing failures
 

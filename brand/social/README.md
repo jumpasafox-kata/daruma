@@ -7,7 +7,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 
 - **One handle everywhere:** `@darumasequencer`.
 - **One display name:** `Daruma — Microtonal Tracker`.
-- **One link in bio:** <https://github.com/jumpasafox-kata/daruma/releases> until the project page <https://daruma-releases.vercel.app/> links to GitHub Releases for all builds. Posts that show a download link use GitHub Releases directly.
+- **One link in bio:** <https://daruma-releases.vercel.app/>. The project page links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier Yandex Disk mirror, and Gumroad. Posts that show a download link use GitHub Releases directly.
 - **All builds:** GitHub Releases at <https://github.com/jumpasafox-kata/daruma/releases> carries the macOS, Windows and Linux builds, source, and checksums.
 - **Launch with 7 places:** YouTube, X, Instagram, TikTok, Bluesky, Mastodon, and a Discord server.
 - **Do not run a separate account per country.** Use one account per platform, then add translated captions, subtitles, and bios. Add separate regional platforms (for example Bilibili or Weibo) only after the core accounts run well for two to four weeks.
@@ -24,7 +24,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 - The macOS build is **unsigned and not notarized**, and the Windows installer is **unsigned**. Users must follow the install notes. Never hide this or call either build signed.
 - Official pages:
   - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. The 0.1.0 release is live and checked.
-  - Project release page: <https://daruma-releases.vercel.app/>. Add the GitHub Releases link there before launch.
+  - Project release page: <https://daruma-releases.vercel.app/>. It links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier Yandex Disk mirror (different builds with its own `SHA256SUMS`), and Gumroad.
   - Gumroad (macOS DMG and install notes only): <https://strangeloops.gumroad.com/l/daruma>
   - Gitee mirror (optional China copy, no Windows file): **not public yet** because the Gitee account needs a bound phone number. Do not link it in posts until the repository is public and the files are checked without login.
 - Credits: Rose directs the project; Buffy (an AI coding agent) wrote most of the implementation. The release page says this openly. Keep that honesty in posts.
@@ -200,7 +200,7 @@ The avatars and banners are distribution art, not new mascot art. Edit `brand/to
 6. **Prepare YouTube.** Upload the banner, write the description above, create the playlists, and set a channel trailer. Pin a comment on each video with the download link.
 7. **Create the Discord server.** Use the avatar as the server icon. Add the channels listed in Wave 1. Write short rules: be kind, no spam, no piracy, credit other people's work, no unsolicited DMs. Make an invite link and add it to the release page after the server is ready.
 8. **Pin the launch post.** Pin the X thread, the Instagram launch card, and the YouTube trailer.
-9. **Check the release page and GitHub Release.** Add the social links and the GitHub Releases link to <https://daruma-releases.vercel.app/> when the accounts exist. Check on a phone that the GitHub Releases page opens without login, that every asset downloads, and that the Gumroad macOS button works.
+9. **Check the release page and GitHub Release.** Add the social links to <https://daruma-releases.vercel.app/> when the accounts exist. Check on a phone that the project page links to GitHub Releases, that the GitHub Releases page opens without login, that every asset downloads, and that the Gumroad downloads work.
 10. **Post the launch, then reply.** For the first 48 hours, reply to every real comment and question. Do not mass-follow or mass-message.
 
 ## Launch-day order

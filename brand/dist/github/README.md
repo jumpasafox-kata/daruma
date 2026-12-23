@@ -72,8 +72,9 @@ Release status: the 0.1.0 GitHub Release is live and all assets were checked
 without login. The Gumroad listing is published. The Gitee mirror stays private
 until the Gitee account binds a phone number; do not link it until the
 repository is public and the files download without login. The project page at
-<https://daruma-releases.vercel.app/> still has old Catbox links; update it
-before social posts go live.
+<https://daruma-releases.vercel.app/> is deployed from `brand/site/` and links
+GitHub Releases for all builds and source, the earlier Yandex Disk mirror and
+the optional Gumroad listing. It has no old Catbox links.
 
 1. Commit the full release tree first. The tag commit must contain the
    workflows, root `README.md`, `LICENSE`, `CREDITS.md`, and the Linux/Windows
@@ -131,8 +132,9 @@ as a published macOS-only listing and Gitee as a private China mirror without
 Windows. Do not post or link the launch copy until the workflow succeeds and
 every asset downloads without login. Do not link Gitee until the account binds
 a phone number and the mirror is public. The project page at
-<https://daruma-releases.vercel.app/> lives outside this repository; it still
-has old Catbox links. Add the GitHub Releases link there before social posts.
+<https://daruma-releases.vercel.app/> is deployed from `brand/site/` through
+the Vercel project `strange-loops/daruma-releases` (not Git-connected).
+Redeploy with `cd brand/site && bun x vercel@latest deploy --prod`.
 
 ## Re-running and fixing failures
 

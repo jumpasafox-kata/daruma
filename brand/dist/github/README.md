@@ -74,7 +74,9 @@ until the Gitee account binds a phone number; do not link it until the
 repository is public and the files download without login. The project page at
 <https://daruma-releases.vercel.app/> is deployed from `brand/site/` and links
 GitHub Releases for all builds and source, the earlier Yandex Disk mirror and
-the optional Gumroad listing. It has no old Catbox links.
+the optional Gumroad listing. It has no old Catbox links. The mirror inventory
+and the Africa-friendly mirror plan (Bunny.net Johannesburg or Cloudflare R2,
+neither live yet) are in `brand/dist/MIRRORS.md`.
 
 1. Commit the full release tree first. The tag commit must contain the
    workflows, root `README.md`, `LICENSE`, `CREDITS.md`, and the Linux/Windows

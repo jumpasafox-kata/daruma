@@ -68,7 +68,7 @@ Launch-day times (UTC): 14:00 YouTube trailer + Short; 14:05 X/Bluesky/Mastodon 
 | 12 | YouTube | Long video: Techno 01, part 2 (drums, bass, arrangement) | Tutorial capture |
 | 13 | TikTok, Reels, Shorts | "Export stems without leaving the tracker" | Export sheet capture |
 | 14 | All | Recap + one useful tip from the comments | Text and clip |
-| 14 | Localization test | Add Spanish captions to two clips and Japanese captions to one X post | Translated captions |
+| 14 | Localization test | Add `fr-FR`, `fr-SN` (West Africa), `es`, and `ja` captions to short clips; ask a local reviewer for each | Translated captions |
 
 ### Week 3: prove it with sound
 
@@ -142,7 +142,7 @@ Slide 1: `launch-card-1080x1350.png` (the dark card with the one-eyed doll).
 
 Caption:
 
-`Daruma 0.1.0 is out. A free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, or a Scala scale. Pattern grid, piano roll, chord wheel, and spiral keyboard all read the same tuning. Free under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source are on GitHub Releases. The macOS DMG is also on Gumroad. The macOS and Windows builds are unsigned; read the install notes before you open them. Links in bio. Made by Rose and Buffy (AI). #microtonal #xenharmonic #tracker #musicproduction #opensource`
+`Daruma 0.1.0 is out. A free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, or a Scala scale. Pattern grid, piano roll, chord wheel, and spiral keyboard all read the same tuning. Free under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source are on GitHub Releases. The macOS DMG and source archive are also on Gumroad. The macOS and Windows builds are unsigned; read the install notes before you open them. Links in bio. Made by Rose and Buffy (AI). #microtonal #xenharmonic #tracker #musicproduction #opensource`
 
 ### YouTube trailer script (45–60 seconds)
 
@@ -175,7 +175,7 @@ Free 0.1.0: macOS 12+ (Apple silicon and Intel), Windows x86_64, Linux x86_64 an
 
 All builds: https://github.com/jumpasafox-kata/daruma/releases
 Project page: https://daruma-releases.vercel.app/
-macOS DMG and install notes (Gumroad): https://strangeloops.gumroad.com/l/daruma
+macOS DMG, source archive, and install notes (Gumroad): https://strangeloops.gumroad.com/l/daruma
 
 Chapters:
 00:00 [chapter]
@@ -183,6 +183,50 @@ Chapters:
 
 #microtonal #xenharmonic #tracker #musicproduction
 ```
+
+## Localized launch captions (drafts)
+
+Use these as starting points. A native or local speaker must review them before posting. Locale rules, UI language status, and bios are in [languages-and-locales.md](languages-and-locales.md).
+
+### French — France (`fr-FR`)
+
+`Daruma 0.1.0 est disponible. Un séquenceur tracker microtonal libre et open source, avec accord dans n'importe quel EDO. Écrivez en 31-EDO, en maqam ou avec une gamme Scala. macOS, Windows et Linux. GPL-3.0-or-later. Téléchargements, code source et sommes de contrôle : [lien].`
+
+### French — West/Central Africa (example `fr-SN`; adapt for `fr-CI`, `fr-CM`, `fr-CD`)
+
+`Daruma 0.1.0 est disponible. Un tracker microtonal gratuit et libre pour accorder dans tous les EDO. Composez en 31-EDO, en maqam ou avec une gamme Scala. macOS, Windows et Linux. Licence GPL-3.0-or-later. Téléchargements et code source : [lien].`
+
+Plain French works across markets. The bigger change is the example in the clip: use Afrobeats or highlife for West Africa and amapiano for South Africa. Ask a local reviewer about "gratuit et libre" vs "libre et open source".
+
+### French — Maghreb (example `fr-MA`; adapt for `fr-DZ`, `fr-TN`)
+
+`Daruma 0.1.0 est disponible. Un tracker microtonal gratuit et libre. Accordez dans tous les EDO et explorez les modes maqam. macOS, Windows et Linux. GPL-3.0-or-later. Téléchargements et code source : [lien].`
+
+Use maqam or gnawa examples with care. Algerian and Moroccan chaâbi are different traditions.
+
+### Spanish — neutral (`es`; use `es-419` or `es-ES` wording as needed)
+
+`Daruma 0.1.0 ya está disponible. Un secuenciador tracker microtonal gratis y de código abierto. Afina en cualquier EDO, en un maqam o con una escala Scala. macOS, Windows y Linux. GPL-3.0-or-later. Descargas, código fuente y sumas de verificación: [enlace].`
+
+### Portuguese — Portugal (`pt-PT`)
+
+`Daruma 0.1.0 já está disponível. Um sequenciador tracker microtonal gratuito e de código aberto. Afine em qualquer EDO, num maqam ou com uma escala Scala. macOS, Windows e Linux. GPL-3.0-or-later. Downloads, código-fonte e somas de verificação: [ligação].`
+
+Keep Brazil (`pt-BR`) separate. Do not mix in Angola/Mozambique wording without a local reviewer (`pt-AO`, `pt-MZ`).
+
+### Arabic — Modern Standard (`ar`, draft)
+
+`صدر Daruma 0.1.0: تراكر ميكروتوني مجاني ومفتوح المصدر. اضبط النغمة بأي EDO، وجرّب المقامات وسلالم Scala. macOS وWindows وLinux. الترخيص GPL-3.0-or-later. التنزيلات والكود المصدري: [رابط].`
+
+RTL text. Use `ar-EG` or `ar-MA` only for reviewed dialect captions; do not mix MSA and dialect in one short post without a reviewer.
+
+### Kiswahili (`sw`, draft)
+
+`Daruma 0.1.0 imetoka: tracker ya muziki wa microtonal, bure na chanzo huria. Tumia EDO yoyote, maqam au kipimo cha Scala. macOS, Windows na Linux. Leseni GPL-3.0-or-later. Vipakuliwa na msimbo wa chanzo: [kiungo].`
+
+### Afrikaans (`af-ZA`, draft)
+
+`Daruma 0.1.0 is beskikbaar: 'n gratis oopbron-mikrotoniese tracker. Stem in enige EDO, maqam of 'n Scala-toonleer. macOS, Windows en Linux. GPL-3.0-or-later. Laai die boue en bronkode af: [skakel].`
 
 ### Reddit draft (use only where rules allow it)
 
@@ -237,7 +281,7 @@ Keep replies short and send people to the release page for details.
 
 | Question | Reply |
 | --- | --- |
-| Is it free? | Yes. Daruma is free and open source under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source and checksums are on GitHub Releases: https://github.com/jumpasafox-kata/daruma/releases. The macOS DMG is also on Gumroad. |
+| Is it free? | Yes. Daruma is free and open source under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source and checksums are on GitHub Releases: https://github.com/jumpasafox-kata/daruma/releases. The macOS DMG and source archive are also on Gumroad. |
 | macOS says the app is damaged or will not open. | 0.1.0 is unsigned and not notarized. Open the DMG, drag Daruma to Applications, then right-click Remove Quarantine.app and choose Open. Follow the steps. The full guide is in the GitHub Release notes and on the Gumroad page. Check the SHA-256 before you open the file. |
 | Is there a Windows version? | Yes. 0.1.0 has an unsigned Windows x86_64 installer on GitHub Releases. Windows may show a SmartScreen warning. |
 | Is there a Linux version? | Yes. GitHub Releases has .deb packages and Flatpak bundles for x86_64 and arm64, plus source. The Flatpak is not on Flathub. |
@@ -279,7 +323,7 @@ Use one hook per clip. Show the sound or the screen within the first 2 seconds.
 - [ ] Export the 31-EDO demo audio for the clips.
 - [ ] Write 3 short text posts and 1 question for X, Bluesky, and Mastodon.
 - [ ] Make 1 carousel or screenshot post for Instagram.
-- [ ] Add captions. Translate at least one clip into Spanish or Portuguese.
+- [ ] Add captions. Test at least two locales in one week (for example `fr-FR` and `fr-SN`, or `es-ES` and `es-419`).
 - [ ] Schedule natively where possible.
 - [ ] Reply to all real comments for 15–20 minutes a day.
 - [ ] On Friday, fill in the scorecard: downloads, link clicks, 3-second retention, watch time, saves, replies, Discord active members.

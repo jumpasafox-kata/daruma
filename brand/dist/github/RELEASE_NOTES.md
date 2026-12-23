@@ -20,9 +20,12 @@ Daruma 0.1.0 is the first public release. It is a free, open-source microtonal t
 
 The Linux, macOS, and Windows files are built from tag `v0.1.0` by the release workflow.
 
-## Mirror
+## Mirrors
 
-- Yandex Disk (macOS, Linux, source; no Windows): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
+GitHub Releases has the current builds, the source archive and `SHA256SUMS`. These mirrors carry earlier builds with their own checksums:
+
+- Yandex Disk (earlier macOS, Linux and source files; no Windows installer; own `SHA256SUMS`): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
+- Gumroad listing (optional; earlier macOS DMG and source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 
 ## Install
 
@@ -76,6 +79,8 @@ sha256sum -c SHA256SUMS
 
 Each line must end with `OK`. If a line fails, do not open the file. Download it again.
 
+These checks apply to the files in this release. For Yandex Disk files, use the `SHA256SUMS` in that folder. For Gumroad files, use the checksums on the listing page.
+
 ## Highlights
 
 - Any-EDO tuning, maqam, Scala `.scl` files, and keyboard maps feed the pattern grid, piano roll, chord wheel, and spiral keyboard.
@@ -105,7 +110,7 @@ Each line must end with `OK`. If a line fails, do not open the file. Download it
 ## Source, license, and support
 
 - Official release page: <https://daruma-releases.vercel.app/>
-- Gumroad (macOS): <https://strangeloops.gumroad.com/l/daruma>
+- Gumroad listing (earlier macOS DMG and source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Source code repository: <https://github.com/jumpasafox-kata/daruma>
 - Source archive: `daruma-0.1.0-source.tar.gz` in this release
 - License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`); see `LICENSE` in the source archive and <https://daruma-releases.vercel.app/LICENSE>

@@ -23,9 +23,8 @@ The `com.roseaudio.daruma` app ID is a legacy identifier kept for compatibility.
 
 - **All builds:** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the macOS, Windows and Linux builds, the source archive, and `SHA256SUMS`.
 - Downloads and project page: <https://daruma-releases.vercel.app/>
-- Optional macOS-only listing: <https://strangeloops.gumroad.com/l/daruma> (the DMG and install notes are also in GitHub Releases).
-- Mirror without the Windows installer: [Yandex Disk](https://disk.yandex.ru/d/FoTy6WKyVnLP1A).
-- Source archive for 0.1.0: `daruma-0.1.0-source.tar.gz` on GitHub Releases and the mirror.
+- **Earlier builds with their own checksums:** The [Yandex Disk mirror](https://disk.yandex.ru/d/FoTy6WKyVnLP1A) carries earlier macOS, Linux and source files (no Windows installer), with its own `SHA256SUMS`. The optional [Gumroad listing](https://strangeloops.gumroad.com/l/daruma) carries an earlier macOS DMG and the source archive, with its own checksums on the listing page.
+- Source archive for 0.1.0: `daruma-0.1.0-source.tar.gz` on GitHub Releases and the Gumroad listing. The Yandex Disk mirror carries an earlier source archive with its own `SHA256SUMS`.
 
 The reference folders `inspiration/` and `research/` are not part of Daruma.
 They keep their own terms and are excluded from the source archive.

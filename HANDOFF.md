@@ -789,6 +789,34 @@ African social platforms and groups shortlist (Reddit, Facebook groups, TSA
 Hub, Music In Africa, and others). Join the groups, read their rules, and ask
 admins before posting a download link.
 
+### Languages, social array and mirrors (0.1.0)
+
+The app interface is English-only in 0.1.0: `index.html` is `<html lang="en">` and
+`src/` has no locale files. The 21 notation views (Arabic, Farsi, Russian,
+Chinese, Japanese, Korean, French, Spanish, Inuktitut and others) change note
+names only, not UI copy. The social kit has short bios in English, Spanish,
+Brazilian Portuguese, Portuguese (Portugal), Japanese, Simplified Chinese,
+German and French. `brand/social/languages-and-locales.md` records this audit
+and adds locale rules, priority tiers, separate French variants (`fr-FR`,
+West/Central Africa with a `fr-SN` example, Maghreb with a `fr-MA` example),
+and draft bios for Arabic, Kiswahili and Afrikaans. "African French" is not one
+locale; use country tags and local reviewers.
+
+`brand/social/README.md` now has the full platform array: Wave 1 (X,
+Instagram, TikTok, YouTube, Bluesky, Mastodon, Discord), Wave 2 (Threads,
+Facebook page, WhatsApp Channel, Telegram, SoundCloud, Bandcamp, founder Reddit
+account, LinkedIn, GitHub), and Wave 3 regional and audio platforms (China,
+CIS, Japan, Korea, India, and Africa: Kwai, Mdundo, Boomplay, Audiomack). No
+social accounts exist yet. `brand/social/calendar-and-posts.md` has draft
+launch captions for the French variants and other locales; native review is
+still needed.
+
+`brand/dist/MIRRORS.md` lists the live mirrors, the Bunny.net Johannesburg
+upload prep (the eight GitHub Release assets are staged and verified in
+`brand/dist/bunny/`, ignored; Bunny CLI 0.25.0 is at `~/.local/bin/bunny`; no
+Bunny CLI login or zones exist yet), and the Cloudflare R2 fallback. No new
+mirror is live yet. itch.io downloads are planned but no page exists yet.
+
 ### Tutorial videos (0.1.0)
 
 The social tutorial videos are built by the motion-graphics engine in

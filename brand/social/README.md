@@ -10,14 +10,17 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 - **One link in bio:** <https://daruma-releases.vercel.app/>. The project page links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier Yandex Disk mirror, and Gumroad. Posts that show a download link use GitHub Releases directly.
 - **All builds:** GitHub Releases at <https://github.com/jumpasafox-kata/daruma/releases> carries the macOS, Windows and Linux builds, source, and checksums.
 - **Launch with 7 places:** YouTube, X, Instagram, TikTok, Bluesky, Mastodon, and a Discord server.
-- **Do not run a separate account per country.** Use one account per platform, then add translated captions, subtitles, and bios. Add separate regional platforms (for example Bilibili or Weibo) only after the core accounts run well for two to four weeks.
-- **Reserve the handle on Threads, Telegram, and SoundCloud too** so nobody takes them, even if you post there later.
+- **Whole array after launch:** Wave 2 adds Threads, a Facebook page, a WhatsApp Channel, Telegram, SoundCloud, Bandcamp, a founder Reddit account, LinkedIn, and GitHub. Wave 3 adds regional and audio platforms for China, CIS, Japan, Korea, India, and Africa. See [Account array](#account-array).
+- **Do not run a separate account per country.** Use one account per platform, then add translated captions, subtitles, and bios. Add separate regional platforms only after the core accounts run well for two to four weeks.
+- **Languages and locales:** [languages-and-locales.md](languages-and-locales.md) has the audit, UI language status, locale rules, priorities, and bios. French is split into `fr-FR`, West/Central Africa (`fr-SN` example), and Maghreb (`fr-MA` example); never use one "African French" label.
+- **Mirrors:** GitHub Releases is the only complete live mirror. For an Africa-friendly mirror, see [../dist/MIRRORS.md](../dist/MIRRORS.md). No mirror is live in Africa yet.
+- **Reserve the name or handle on Threads, Telegram, WhatsApp Channel, SoundCloud, Bandcamp, Facebook, LinkedIn, and Reddit too** so nobody takes them, even if you post there later.
 
 ## Product facts to use in posts
 
 - Daruma is a **free, open-source microtonal tracker sequencer** with **any-EDO tuning**.
 - Version: **0.1.0**. License: **GPL-3.0-or-later**.
-- Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries only the macOS DMG. The Gitee mirror is an optional China copy with no Windows file; it is not public yet because the Gitee account needs a bound phone number.
+- Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries the macOS DMG and the source archive. The Gitee mirror is an optional China copy with no Windows file; it is not public yet because the Gitee account needs a bound phone number. Mirror status and Africa options: [../dist/MIRRORS.md](../dist/MIRRORS.md).
 - **Verify the release before you post.** Open the GitHub Release in a private window, confirm every asset downloads without login, and check `SHA256SUMS`. Do not promise a one-click Linux installer or list on Flathub.
 - Features: any-EDO tuning, maqam, Scala `.scl` files, keyboard maps, pattern tracker, piano roll, chord wheel, spiral keyboard, built-in synth/samples/FX, CLAP plugin hosting (Audio Unit and VST3 on macOS), `.drmi` projects, Standard MIDI, WAV bounce, and stems.
 - Learning content: four tutorials, including **Techno 01**, and a **31-EDO demo song**.
@@ -25,7 +28,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 - Official pages:
   - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. The 0.1.0 release is live and checked.
   - Project release page: <https://daruma-releases.vercel.app/>. It links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier Yandex Disk mirror (different builds with its own `SHA256SUMS`), and Gumroad.
-  - Gumroad (macOS DMG and install notes only): <https://strangeloops.gumroad.com/l/daruma>
+  - Gumroad (macOS DMG, install notes, and source archive): <https://strangeloops.gumroad.com/l/daruma>
   - Gitee mirror (optional China copy, no Windows file): **not public yet** because the Gitee account needs a bound phone number. Do not link it in posts until the repository is public and the files are checked without login.
 - Credits: Rose directs the project; Buffy (an AI coding agent) wrote most of the implementation. The release page says this openly. Keep that honesty in posts.
 
@@ -38,9 +41,9 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 | Mascot | The one-eyed idle doll from `brand/png/daruma-icon-idle-1024.png` | The two-eyed achieved art as a brand logo; any plate or rounded tile behind the doll |
 | Colors | Ink `#171512`, warm `#F3EFE6`, muted `#A69D8E`, red `#D0342C` | New brand colors |
 | Voice | Plain, curious, musician-to-musician. Show the sound. | Hype words, fake scarcity, "revolutionary", "game-changing" |
-| Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", "available now" before the release is public |
+| Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", or "available now" when it is not true |
 
-Say that all builds are on GitHub Releases only after the 0.1.0 GitHub Release is public.
+The 0.1.0 GitHub Release is live. All builds, source and checksums are on GitHub Releases.
 
 `daruma.audio` is the website of an audio design studio, and `@darumaaudio` is that studio's handle on several platforms. `Daruma` is also used by bands and games. Always pair the name with the tracker tagline so people can tell which Daruma this is.
 
@@ -48,7 +51,7 @@ Say that all builds are on GitHub Releases only after the 0.1.0 GitHub Release i
 
 ### Wave 1: launch day
 
-Create these accounts in this order, and reserve `@darumasequencer` on **Threads, Telegram, and SoundCloud** at the same time so the handle is safe:
+Create these accounts in this order, and reserve the same name or handle on **Threads, Telegram, WhatsApp Channel, SoundCloud, Bandcamp, Facebook, LinkedIn, and Reddit** at the same time so the name is safe:
 **X → Instagram → TikTok → YouTube → Bluesky → Mastodon → Discord.**
 
 | Platform | Handle | Job | Format and cadence | Notes |
@@ -67,29 +70,56 @@ Pick only the channels that fit the audience you see in Wave 1.
 
 | Platform | Name/handle | Job | Notes |
 | --- | --- | --- | --- |
-| Threads | `@darumasequencer` | Text posts and Reels | Reserve the handle at launch. Cross-post from Instagram. |
-| SoundCloud | `@darumasequencer` | Demo tracks and tuning examples | Reserve the handle at launch. Upload original Daruma demos only. |
-| Telegram | `@darumasequencer` channel | Release notes and clips | Optional. Good for drop notifications. |
-| Facebook page | `Daruma Sequencer` | Reels and music groups | Optional. Ask group moderators before posting links. |
-| Reddit | Use a founder account, not a brand account | Honest feedback and launch discussion | Read each subreddit's rules first. Start with r/microtonal. No link drops without context. |
-| GitHub | `jumpasafox-kata/daruma` | Source, issues, releases | Use for the repository, not as a daily social feed. |
+| Threads | `@darumasequencer` | Text posts and Reels | Cross-post from Instagram. |
+| Facebook page | `Daruma Sequencer` | Reels, photos, and music groups | Use a Page, not a personal profile. Strong in Africa: 82% of people in a 2025 Africa survey used Facebook. Ask group moderators before posting links. |
+| WhatsApp Channel | `Daruma` channel (join link) | Release notes, new clips, one-way updates | Strongest reach in Africa (90% usage in the same survey). Never add people to groups without consent. No unsolicited DMs. |
+| Telegram | `@darumasequencer` channel | Release notes and clips | Good for drop notifications, CIS, and Africa. |
+| SoundCloud | `@darumasequencer` | Demo tracks and tuning examples | Upload original Daruma demos only. |
+| Bandcamp | `Daruma` artist page | 31-EDO demo and tuning examples | Optional. Free original demo tracks only. |
+| Reddit | Founder account (`u/...`), not a brand account | Honest feedback and launch discussion | Read each subreddit's rules first. Start with r/microtonal. No link drops without context. |
+| LinkedIn | `Daruma` page or founder profile | Music-tech, open-source, and partner updates | Optional. Share build logs and tutorials, not memes. |
+| GitHub | `jumpasafox-kata/daruma` | Source, issues, releases | Owned hub, not a daily social feed. |
+
+### Wave 3: regional and audio platforms (after four weeks, with local help)
+
+Start these only after the core accounts run well and a local reviewer can check the language. Keep the global account; do not clone it for every country.
+
+| Platform | Region or language | Job | Notes |
+| --- | --- | --- | --- |
+| Kwai | Africa and Latin America | Short-video reposts | Optional. Test only if the core clips get traction; verify account access and music rights. |
+| Mdundo | Kenya, Nigeria, Tanzania, South Africa, Ghana | Audio demo distribution | Upload original Daruma demos only. This is an audio platform, not a software mirror. |
+| Boomplay | Pan-Africa | Audio demo distribution | Original demos only; check creator and distribution terms. |
+| Audiomack | Africa-focused streaming | Audio demo distribution | Original demos only; creator upload. |
+| Bilibili | China (`zh-Hans`) | Video tutorials and demos | Local reviewer needed. Share GitHub Releases; do not link Gitee until it is public. |
+| Weibo | China (`zh-Hans`) | News and clips | Optional; local reviewer needed. |
+| Xiaohongshu (RedNote) | China (`zh-Hans`) | Visual guides and short clips | The 9:16 tutorial renders fit this format. |
+| Douyin | China (`zh-Hans`) | Short video | Separate from TikTok; local partner needed. |
+| VK | CIS (`ru`) | Video and text posts | Yandex Disk mirror carries earlier builds; Telegram also works there. |
+| Note (note.com) | Japan (`ja`) | Devlog and tutorials | Pair with Japanese X and YouTube. Keep the display name `Daruma — 微分音トラッカー`. |
+| Naver Blog and KakaoTalk Channel | Korea (`ko`) | Searchable tutorials and updates | Optional; add after Korean captions exist. |
+| ShareChat and Moj | India (`hi` and regional languages) | Short video | Optional; test Hindi captions first. |
 
 ### Regional and language layer
 
-Keep one global account per platform. Add language to the content, not new accounts for every country.
+Keep one global account per platform. Add language to the content, not new accounts for every country. Full rules, locale tags, priorities, bios, and UI language status are in [languages-and-locales.md](languages-and-locales.md).
 
-| Region or language | What to do | Notes |
+| Language or locale | What to do | Notes |
 | --- | --- | --- |
-| English | Primary language for all accounts | Keep captions short and easy to translate. |
-| Spanish and Portuguese | Add translated captions and subtitles | Test 3 videos with Spanish captions and 3 with Brazilian Portuguese captions. |
-| Japanese | Japanese bio and captions on X and YouTube | Always write `Daruma — 微分音トラッカー`; "Daruma" alone is crowded in Japan. |
-| Chinese | Open Bilibili, Weibo, or Xiaohongshu later | Point to GitHub Releases for all builds. Share the Gitee mirror only after it is public. Use localized captions. |
-| German and French | Subtitles and captions on YouTube and Mastodon | Use plain language; avoid idioms. |
-| CIS | Optional Telegram and YouTube posts | Avoid confusion with the Daruma Audio studio. |
+| English (`en`) | Primary language for all accounts | Keep captions short and easy to translate. |
+| French — France (`fr-FR`) | French bios and captions; test with 3 clips | Plain French; avoid Paris-specific idioms. |
+| French — West/Central Africa (`fr-SN`, `fr-CI`, `fr-CM`, `fr-CD`) | Write a country-specific caption and ask a local reviewer | "African French" is not one locale. Use local music examples (Afrobeats, highlife). Test "gratuit et libre" against "libre et open source" with the audience. |
+| French — Maghreb (`fr-MA`, `fr-DZ`, `fr-TN`) | Separate captions with a local reviewer | Arabic/Darija and Amazigh contact vary by country. Maqam examples fit; Algerian and Moroccan chaâbi are different traditions. |
+| Arabic (`ar`, then `ar-EG`/`ar-MA` with review) | Modern Standard Arabic bio and captions; dialects later | RTL text. Never publish dialect copy without a native reviewer. |
+| Spanish (`es-419`, `es-ES`) | Neutral bio; localized captions by audience | Not one voice for all markets; use local examples. |
+| Portuguese (`pt-BR`, `pt-PT`, `pt-AO`, `pt-MZ`) | Keep Brazil separate; add Portugal; African Portuguese only with a local reviewer | Same rule as French; do not mix variants. |
+| Kiswahili (`sw-KE`, `sw-TZ`), Hausa (`ha-NG`), Yoruba (`yo-NG`), Amharic (`am-ET`), isiZulu (`zu-ZA`), Afrikaans (`af-ZA`) | Draft bios and captions with local writers after the core languages | African language coverage is a priority; do not machine-translate without review. |
+| Chinese (`zh-Hans`) | Open Bilibili, Weibo, or Xiaohongshu later | Point to GitHub Releases for all builds. Share the Gitee mirror only after it is public. Use localized captions. |
+| Japanese (`ja`), Korean (`ko`) | Bios and captions on X, YouTube, and regional platforms | Always write `Daruma — 微分音トラッカー` in Japanese; "Daruma" alone is crowded in Japan. |
+| German (`de`), CIS (`ru`, `uk`) | Subtitles and captions on YouTube and Mastodon; VK/Telegram later | Avoid idioms. For CIS, point to Yandex Disk only for earlier builds and avoid confusion with the Daruma Audio studio. |
 
 ## African social platforms and groups
 
-No Daruma social accounts exist yet. These are target communities for after the accounts are created. Join first, read the group rules, and ask an admin before posting a download link. Post once per group. Lead with a short 31-EDO clip or screenshot, not a bare link. Reply to comments. Do not send unsolicited DMs. Say clearly that the macOS and Windows builds are unsigned.
+No Daruma social accounts exist yet. These are target communities for after the accounts are created. Join first, read the group rules, and ask an admin before posting a download link. Post once per group. Lead with a short 31-EDO clip or screenshot, not a bare link. Reply to comments. Do not send unsolicited DMs. Say clearly that the macOS and Windows builds are unsigned. For groups in francophone countries, write in the local French of that country (`fr-SN`, `fr-CI`, `fr-CM`, `fr-CD`, `fr-MA`, `fr-DZ`, `fr-TN`); do not reuse one generic "African French" post. WhatsApp is the most-used platform in the 2025 survey; use a Channel for broadcast, and do not join groups to drop links without an admin's permission. See [languages-and-locales.md](languages-and-locales.md).
 
 | Community | Platform / region | Access | Notes |
 | --- | --- | --- | --- |
@@ -152,27 +182,19 @@ Free 0.1.0 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x8
 
 All builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases
 Project page: https://daruma-releases.vercel.app/
-Gumroad (macOS DMG only): https://strangeloops.gumroad.com/l/daruma
+Gumroad (macOS DMG and source archive): https://strangeloops.gumroad.com/l/daruma
 ```
 
 ### Short bio in other languages
 
-Use these in the bio field or in localized posts. They are all short enough for Instagram and X.
-
-| Language | Bio |
-| --- | --- |
-| Spanish | Secuenciador tracker microtonal gratis y de código abierto. Afinación en cualquier EDO. macOS, Windows y Linux. GPL-3.0. |
-| Portuguese (Brazil) | Sequenciador tracker microtonal gratuito e de código aberto. Afinação em qualquer EDO. macOS, Windows e Linux. GPL-3.0. |
-| Japanese | 無料・オープンソースの微分音トラッカー。任意のEDOに対応。macOS / Windows / Linux。GPL-3.0。 |
-| Chinese (Simplified) | 免费开源的微分音 Tracker 音序器。支持任意 EDO 调律。macOS、Windows 与 Linux。GPL-3.0。 |
-| German | Kostenloser Open-Source-Tracker für Mikrotonalität. Beliebiges EDO. macOS, Windows und Linux. GPL-3.0. |
-| French | Séquenceur tracker microtonal libre et open source. Accord en tout EDO. macOS, Windows et Linux. GPL-3.0. |
+The full bio table for every locale (Spanish, Brazilian and European Portuguese, Japanese, Simplified Chinese, German, French — France / West/Central Africa / Maghreb, Arabic, Kiswahili, Afrikaans) is in [languages-and-locales.md](languages-and-locales.md#bios). All bios fit Instagram (150) and X (160); Arabic, Kiswahili, Afrikaans and the two African French variants need native or local review before posting.
 
 Suggested localized display names:
-- Spanish / Portuguese / French: `Daruma — Tracker Microtonal`
+- Spanish / Portuguese / French (all variants): `Daruma — Tracker Microtonal`
 - Japanese: `Daruma — 微分音トラッカー`
 - Chinese: `Daruma — 微分音 Tracker`
 - German: `Daruma — Mikrotonaler Tracker`
+- Arabic (draft): `Daruma — تراكر ميكروتوني`
 
 ## Ready-to-upload assets
 
@@ -193,9 +215,9 @@ The avatars and banners are distribution art, not new mascot art. Edit `brand/to
 ## Setup checklist
 
 1. **Pick the email and password manager.** Use an email you control for every account. Use a unique password for each account. Turn on two-step verification everywhere. Keep recovery codes offline. Do not send codes or passwords to anyone in chat.
-2. **Reserve handles.** Create X, Instagram, TikTok, YouTube, Bluesky, and Mastodon accounts with `darumasequencer`. Also reserve Threads, Telegram, and SoundCloud with the same handle, even if you post there later. Keep the names in your password manager. If a handle is taken, stop and pick a new name before you post.
+2. **Reserve handles.** Create X, Instagram, TikTok, YouTube, Bluesky, and Mastodon accounts with `darumasequencer`. Also reserve the same name or handle on Threads, Telegram, WhatsApp Channel, SoundCloud, Bandcamp, Facebook, LinkedIn, and Reddit, even if you post there later. Keep the names in your password manager. If a handle is taken, stop and pick a new name before you post.
 3. **Upload the brand kit.** Avatar on every account. `banner-1500x500.png` on X, Bluesky, and Mastodon. `banner-youtube-2048x1152.png` on YouTube. Add the launch card to Instagram.
-4. **Set names and bios.** Use the display name and bios above. Use the official release page as the single bio link on every platform, and make sure that page links to GitHub Releases for all builds. Do not switch on the bio link until the release is public.
+4. **Set names and bios.** Use the display name from above and the bio for the account's locale from [languages-and-locales.md](languages-and-locales.md#bios). Have a local speaker review the African French, Arabic, Kiswahili, and Afrikaans drafts first. The 0.1.0 release is live: use the official release page as the single bio link on every platform and check that it links to GitHub Releases for all builds.
 5. **Set categories and contact details.** YouTube: Music or Science & Technology. Instagram: Software or Musical Instrument. TikTok: Music. Add a contact email you check. Leave your home address and personal phone number out of public fields.
 6. **Prepare YouTube.** Upload the banner, write the description above, create the playlists, and set a channel trailer. Pin a comment on each video with the download link.
 7. **Create the Discord server.** Use the avatar as the server icon. Add the channels listed in Wave 1. Write short rules: be kind, no spam, no piracy, credit other people's work, no unsolicited DMs. Make an invite link and add it to the release page after the server is ready.
@@ -245,12 +267,14 @@ Set numerical targets after the first week's baseline. Do not judge a platform o
 - Only use Daruma demo songs, tutorials, and original recordings in videos. Do not use commercial music, other people's plugin presets, or the `inspiration/` art.
 - Label AI-generated content if a platform asks. The project already credits Buffy as an AI coding agent; keep that visible on the release page and About sections.
 - Never describe the macOS build as signed or notarized, or the Windows installer as signed. When you share either build, also share the install steps or link the GitHub Release notes.
-- Publish the Gumroad listing and make the Gitee mirror public only after the 0.1.0 GitHub Release is live, every asset downloads without login, and `SHA256SUMS` checks pass. Do not link GitHub Releases in posts before that, and do not link the Gitee mirror until it is public and all downloads work without login.
+- Keep Yandex Disk and Gumroad labeled as earlier builds with their own checksums. Do not link Gitee until it is public and every file downloads without login. No Africa mirror is live yet; before linking any new mirror, read [../dist/MIRRORS.md](../dist/MIRRORS.md) and verify every file against `SHA256SUMS`.
+- Do not use one generic "African French" or "African Portuguese" caption. Use a country locale (`fr-SN`, `fr-CI`, `fr-MA`, `pt-AO`, and so on) and a local reviewer.
 - "Daruma" is a crowded name. Do a trademark search before you sell merchandise or paid products. This is not legal advice.
 
 ## Next steps that need you
 
 1. Create the accounts and finish the email/phone/2FA steps in your browser. Share nothing secret with me.
-2. Reserve the `darumasequencer` handle on all core and Wave 2 platforms.
+2. Reserve the `darumasequencer` handle on all core, Wave 2 and Wave 3 platforms where it is available.
 3. Upload the assets and paste the bios.
 4. Tell me which handles were available and which platforms are live. I can then draft the first two weeks of platform-specific posts, make more carousel slides or video thumbnails, and update the release page with the new social links and the GitHub Releases link.
+5. Pick the Africa mirror in [../dist/MIRRORS.md](../dist/MIRRORS.md) (Bunny.net Johannesburg or Cloudflare R2) and sign in in your browser. I can then upload the eight files and verify their checksums.

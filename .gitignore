@@ -41,6 +41,7 @@ brand/.inspect/
 
 # Local-only distribution uploads and scratch screenshots
 /brand/dist/gitee/
+/brand/dist/gumroad/*.tar.gz
 /roto-preview.png
 
 # Release images are rebuilt, not versioned; a checksum names a local path

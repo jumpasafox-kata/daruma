@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 /**
- * Create, sync, and publish the free Daruma 0.1.0 Gumroad listing and DMG.
+ * Create, sync, and publish the free Daruma 0.1.0 Gumroad listing with the
+ * macOS DMG and the 0.1.0 source archive.
  *
  *   bun scripts/gumroad-release.ts --dry-run
  *   bun scripts/gumroad-release.ts                 # create a draft if no saved id
  *   bun scripts/gumroad-release.ts --sync          # sync copy and $0 price
+ *   bun scripts/gumroad-release.ts --attach-source # add the source archive, keep the DMG
  *   bun scripts/gumroad-release.ts --publish       # sync, check assets, and publish
  *   bun scripts/gumroad-release.ts --unpublish     # set the saved product to draft
  *   bun scripts/gumroad-release.ts --force         # make a new draft, replacing the saved id
@@ -12,8 +14,10 @@
  * The create run saves the product id in brand/dist/gumroad/product.json (ignored),
  * so a rerun does not make a second product. The cover and thumbnail from
  * brand/dist/gumroad/ are attached in the Gumroad editor (or with the covers and
- * thumbnail API endpoints from public URLs). The access token comes from
- * GUMROAD_ACCESS_TOKEN (Bun loads .env). See HANDOFF.md for the release notes.
+ * thumbnail API endpoints from public URLs). The source archive is the GitHub
+ * Release asset, downloaded to brand/dist/gumroad/daruma-0.1.0-source.tar.gz
+ * (ignored). The access token comes from GUMROAD_ACCESS_TOKEN (Bun loads .env).
+ * See HANDOFF.md for the release notes.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -22,16 +26,23 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DMG = path.join(ROOT, "brand/dist/Daruma-0.1.0.dmg");
+const SOURCE = path.join(ROOT, "brand/dist/gumroad/daruma-0.1.0-source.tar.gz");
 const DESCRIPTION = path.join(ROOT, "brand/dist/gumroad/description.html");
 const SUMMARY = path.join(ROOT, "brand/dist/gumroad/summary.txt");
 const COVER = path.join(ROOT, "brand/dist/gumroad/cover-1280x720.png");
 const THUMB = path.join(ROOT, "brand/dist/gumroad/thumbnail-1024.png");
 const STATE = path.join(ROOT, "brand/dist/gumroad/product.json");
 const API = "https://api.gumroad.com/v2";
-const EXPECTED_SHA = "9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705";
-const EXPECTED_SIZE = 14_134_826;
+const DMG_SHA = "9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705";
+const DMG_SIZE = 14_134_826;
+const SOURCE_SHA = "91ef31b40631d3f9067f08dbcf29725a040f76236a20be7b1b7db62dd6e4329f";
+const SOURCE_SIZE = 22_395_527;
+const SOURCE_URL =
+  "https://github.com/jumpasafox-kata/daruma/releases/download/v0.1.0/daruma-0.1.0-source.tar.gz";
 const PRODUCT_NAME = "Daruma — Microtonal Tracker";
 const TAGS = ["microtonal", "tracker", "music production", "macOS", "any EDO", "sequencer"];
+
+type Fields = Record<string, string | string[]> | Array<[string, string]>;
 
 const args = process.argv.slice(2);
 const has = (flag: string): boolean => args.includes(flag);
@@ -45,12 +56,13 @@ const arg = (name: string): string | undefined => {
 const dryRun = has("--dry-run");
 const publish = has("--publish");
 const sync = has("--sync");
+const attachSource = has("--attach-source");
 const unpublish = has("--unpublish");
 const force = has("--force");
-if ([dryRun, publish, sync, unpublish].filter(Boolean).length > 1) {
-  fail("Use only one of --dry-run, --sync, --publish, or --unpublish.");
+if ([dryRun, publish, sync, attachSource, unpublish].filter(Boolean).length > 1) {
+  fail("Use only one of --dry-run, --sync, --attach-source, --publish, or --unpublish.");
 }
-if (force && (publish || sync || unpublish)) {
+if (force && (publish || sync || attachSource || unpublish)) {
   fail("--force only applies when creating a new product.");
 }
 const productId = arg("--product-id");
@@ -84,6 +96,26 @@ function describeProduct(product: any): void {
   console.log(`URL: ${product.short_url ?? "(not public yet)"}`);
 }
 
+function fileBaseName(url: unknown): string {
+  if (typeof url !== "string" || !url) return "(unknown)";
+  try {
+    return decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "") || "(unknown)";
+  } catch {
+    return "(unknown)";
+  }
+}
+
+function describeFiles(files: unknown): void {
+  if (!Array.isArray(files) || files.length === 0) {
+    console.log("Files: none");
+    return;
+  }
+  console.log(`Files (${files.length}):`);
+  for (const file of files) {
+    console.log(`  ${file?.name ?? fileBaseName(file?.url)} (${file?.size} bytes)`);
+  }
+}
+
 async function readPngSize(file: string): Promise<{ width: number; height: number }> {
   const head = (await readFile(file)).subarray(0, 24);
   const signature = head.subarray(0, 8).toString("hex");
@@ -96,7 +128,18 @@ async function readPngSize(file: string): Promise<{ width: number; height: numbe
 
 function findDmg(files: unknown): any | undefined {
   if (!Array.isArray(files)) return undefined;
-  return files.find((file) => file?.size === EXPECTED_SIZE && (!file?.name || file?.name === path.basename(DMG)));
+  return files.find(
+    (file) => file?.size === DMG_SIZE && (!file?.name || file?.name === path.basename(DMG)),
+  );
+}
+
+function findSource(files: unknown): any | undefined {
+  if (!Array.isArray(files)) return undefined;
+  return files.find(
+    (file) =>
+      file?.size === SOURCE_SIZE &&
+      (file?.name === path.basename(SOURCE) || fileBaseName(file?.url) === path.basename(SOURCE)),
+  );
 }
 
 function notePwyw(product: any): void {
@@ -126,15 +169,15 @@ function htmlLinks(html: string): string[] {
   return [...html.matchAll(/href="([^"]*)"/g)].map((match) => decodeEntities(match[1])).sort();
 }
 
-async function request(
-  endpoint: string,
-  fields: Record<string, string | string[]> = {},
-  method = "POST",
-): Promise<any> {
+async function request(endpoint: string, fields: Fields = {}, method = "POST"): Promise<any> {
   if (!token) fail(TOKEN_HELP);
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(fields)) {
-    for (const item of Array.isArray(value) ? value : [value]) params.append(key, item);
+  if (Array.isArray(fields)) {
+    for (const [key, value] of fields) params.append(key, value);
+  } else {
+    for (const [key, value] of Object.entries(fields)) {
+      for (const item of Array.isArray(value) ? value : [value]) params.append(key, item);
+    }
   }
   params.set("access_token", token);
 
@@ -165,14 +208,55 @@ async function getProduct(id: string): Promise<any> {
   return data.product;
 }
 
-async function verifyDmg(id: string): Promise<any> {
+async function verifyFiles(id: string): Promise<any> {
   let last: any = null;
   for (let attempt = 0; attempt < 6; attempt++) {
     last = await getProduct(id);
-    if (findDmg(last.files)) return last;
+    if (findDmg(last.files) && findSource(last.files)) return last;
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-  fail(`Product ${id} was saved, but ${path.basename(DMG)} (${EXPECTED_SIZE} bytes) is not attached. Check the Gumroad draft; do not publish it.`);
+  fail(
+    `Product ${id} does not have both ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
+      `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) attached. ` +
+      "Run --attach-source to add the source archive. Do not publish the product until both files are attached.",
+  );
+}
+
+async function uploadFile(filePath: string, bytes: Uint8Array): Promise<string> {
+  console.log(`Uploading ${path.basename(filePath)}...`);
+  const presign = await request("/files/presign", {
+    filename: path.basename(filePath),
+    file_size: String(bytes.length),
+  });
+  const parts: Array<{ part_number: number; presigned_url: string }> = presign.parts ?? [];
+  if (parts.length === 0) fail("Gumroad did not return any upload parts.");
+  parts.sort((a, b) => a.part_number - b.part_number);
+
+  const chunkSize = 100 * 1024 * 1024;
+  const etags: string[] = [];
+  for (const part of parts) {
+    const start = (part.part_number - 1) * chunkSize;
+    const chunk = bytes.subarray(start, Math.min(start + chunkSize, bytes.length));
+    const put = await fetch(part.presigned_url, { method: "PUT", body: chunk });
+    if (!put.ok) {
+      fail(`Upload part ${part.part_number} failed: ${put.status} ${(await put.text()).slice(0, 200)}`);
+    }
+    const etag = put.headers.get("etag");
+    if (!etag) fail(`Upload part ${part.part_number} returned no ETag.`);
+    etags.push(etag);
+  }
+
+  const complete: Array<[string, string]> = [
+    ["upload_id", presign.upload_id],
+    ["key", presign.key],
+  ];
+  for (let i = 0; i < parts.length; i++) {
+    complete.push(["parts[][part_number]", String(parts[i].part_number)]);
+    complete.push(["parts[][etag]", etags[i]]);
+  }
+  const completed = await request("/files/complete", complete);
+  if (!completed.file_url) fail("Gumroad did not return a file URL.");
+  return completed.file_url;
 }
 
 async function syncListing(id: string, description: string, summaryText: string): Promise<any> {
@@ -220,7 +304,7 @@ async function writeState(product: any): Promise<void> {
 
 async function main(): Promise<void> {
   if (has("--help")) {
-    console.log("bun scripts/gumroad-release.ts [--dry-run] [--sync] [--publish] [--unpublish] [--force] [--product-id=ID]");
+    console.log("bun scripts/gumroad-release.ts [--dry-run] [--sync] [--attach-source] [--publish] [--unpublish] [--force] [--product-id=ID]");
     return;
   }
 
@@ -229,12 +313,26 @@ async function main(): Promise<void> {
     readFile(DESCRIPTION, "utf8"),
     readFile(SUMMARY, "utf8"),
   ]);
+  const source = await readFile(SOURCE).catch(() =>
+    fail(
+      `Missing ${path.relative(ROOT, SOURCE)}. Download it first:\n` +
+        `  curl -L -o ${path.relative(ROOT, SOURCE)} ${SOURCE_URL}`,
+    ),
+  );
+
   const sha = createHash("sha256").update(dmg).digest("hex");
-  if (dmg.length !== EXPECTED_SIZE) {
-    fail(`DMG size changed: ${dmg.length} bytes (expected ${EXPECTED_SIZE}). Update the script and description if this is the new build.`);
+  if (dmg.length !== DMG_SIZE) {
+    fail(`DMG size changed: ${dmg.length} bytes (expected ${DMG_SIZE}). Update the script and description if this is the new build.`);
   }
-  if (sha !== EXPECTED_SHA) {
-    fail(`DMG SHA-256 changed: ${sha} (expected ${EXPECTED_SHA}). Update the script and description if this is the new build.`);
+  if (sha !== DMG_SHA) {
+    fail(`DMG SHA-256 changed: ${sha} (expected ${DMG_SHA}). Update the script and description if this is the new build.`);
+  }
+  const sourceSha = createHash("sha256").update(source).digest("hex");
+  if (source.length !== SOURCE_SIZE) {
+    fail(`Source archive size changed: ${source.length} bytes (expected ${SOURCE_SIZE}). Download ${SOURCE_URL} again.`);
+  }
+  if (sourceSha !== SOURCE_SHA) {
+    fail(`Source archive SHA-256 changed: ${sourceSha} (expected ${SOURCE_SHA}). Download ${SOURCE_URL} again.`);
   }
   for (const [label, file, width, height] of [
     ["cover", COVER, 1280, 720],
@@ -255,10 +353,65 @@ async function main(): Promise<void> {
   const saved = await readState();
   const targetId = productId ?? saved?.id;
 
+  if (attachSource) {
+    if (!token) fail(TOKEN_HELP);
+    if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
+    const product = await getProduct(targetId);
+    if (!findDmg(product.files)) {
+      fail(`Product ${targetId} does not have ${path.basename(DMG)} (${DMG_SIZE} bytes) attached. Refusing to change the files.`);
+    }
+    if (findSource(product.files)) {
+      console.log(`${path.basename(SOURCE)} is already attached.`);
+      describeFiles(product.files);
+      return;
+    }
+    const existing: any[] = Array.isArray(product.files) ? product.files : [];
+    for (const file of existing) {
+      if (!file?.id) fail(`Product ${targetId} has a file without an id. Refusing to replace the file list.`);
+    }
+    const fileUrl = await uploadFile(SOURCE, source);
+    // PUT /products/:id replaces the whole files list, and form encoding merges
+    // files[][id] and files[][url] into one object unless the last object
+    // already has that key. Send each existing file as an id + raw S3 URL pair,
+    // then the new source URL. The GET product API returns a time-signed URL,
+    // so convert its path back to the stored raw S3 URL. If that conversion is
+    // not possible, fall back to id-only entries: an id-only object keeps a
+    // file unchanged, and a leading empty id starts a new object for the source.
+    const rawBase = fileUrl.match(/^(https?:\/\/[^/]+\/[^/]+\/)attachments\/([^/]+)\//);
+    const fields: Array<[string, string]> = [];
+    let canSendRaw = Boolean(rawBase);
+    for (const file of existing) {
+      fields.push(["files[][id]", file.id]);
+      try {
+        const pathname = new URL(String(file.url)).pathname.replace(/^\//, "");
+        const raw =
+          rawBase && pathname.startsWith(`attachments/${rawBase[2]}/`) ? `${rawBase[1]}${pathname}` : null;
+        if (raw) fields.push(["files[][url]", raw]);
+        else canSendRaw = false;
+      } catch {
+        canSendRaw = false;
+      }
+    }
+    if (canSendRaw) {
+      fields.push(["files[][url]", fileUrl]);
+    } else {
+      fields.length = 0;
+      for (const file of existing) fields.push(["files[][id]", file.id]);
+      fields.push(["files[][id]", ""]);
+      fields.push(["files[][url]", fileUrl]);
+    }
+    await request(`/products/${encodeURIComponent(targetId)}`, fields, "PUT");
+    const verified = await verifyFiles(targetId);
+    console.log(`${path.basename(SOURCE)} attached. Existing files were kept.`);
+    describeProduct(verified);
+    describeFiles(verified.files);
+    return;
+  }
+
   if (publish) {
     if (!token) fail(TOKEN_HELP);
     if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
-    const product = await verifyDmg(targetId);
+    const product = await verifyFiles(targetId);
     notePwyw(product);
     if (!Array.isArray(product.covers) || product.covers.length === 0) {
       fail(`No cover on product ${targetId}. Add ${path.relative(ROOT, COVER)} in the Gumroad editor, then run this again.`);
@@ -280,7 +433,7 @@ async function main(): Promise<void> {
   if (sync) {
     if (!token) fail(TOKEN_HELP);
     if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
-    await verifyDmg(targetId);
+    await verifyFiles(targetId);
     const updated = await syncListing(targetId, description, summary.trim());
     notePwyw(updated);
     describeProduct(updated);
@@ -306,7 +459,8 @@ async function main(): Promise<void> {
 
   if (dryRun) {
     console.log("Dry run: no Gumroad calls.");
-    console.log(`File: ${path.relative(ROOT, DMG)} (${dmg.length} bytes, sha256 ${sha})`);
+    console.log(`DMG: ${path.relative(ROOT, DMG)} (${dmg.length} bytes, sha256 ${sha})`);
+    console.log(`Source: ${path.relative(ROOT, SOURCE)} (${source.length} bytes, sha256 ${sourceSha})`);
     console.log(`Cover: ${path.relative(ROOT, COVER)}`);
     console.log(`Thumbnail: ${path.relative(ROOT, THUMB)}`);
     console.log(`Product: ${PRODUCT_NAME}; price 0; ${TAGS.length} tags; description ${description.length} bytes`);
@@ -316,43 +470,15 @@ async function main(): Promise<void> {
 
   if (saved?.id && !force) {
     console.log(`A Gumroad product is already recorded: ${saved.id}`);
-    console.log(`Sync the copy or publish:\n  bun scripts/gumroad-release.ts --sync\n  bun scripts/gumroad-release.ts --publish`);
+    console.log(`Attach the source archive, sync the copy, or publish:\n  bun scripts/gumroad-release.ts --attach-source\n  bun scripts/gumroad-release.ts --sync\n  bun scripts/gumroad-release.ts --publish`);
     console.log("Use --force only if you want a second product.");
     return;
   }
 
   if (!token) fail(TOKEN_HELP);
-  console.log("Uploading the DMG...");
-  const presign = await request("/files/presign", {
-    filename: path.basename(DMG),
-    file_size: String(dmg.length),
-  });
-  const parts: Array<{ part_number: number; presigned_url: string }> = presign.parts ?? [];
-  if (parts.length === 0) fail("Gumroad did not return any upload parts.");
-  parts.sort((a, b) => a.part_number - b.part_number);
-
-  const chunkSize = 100 * 1024 * 1024;
-  const etags: string[] = [];
-  for (const part of parts) {
-    const start = (part.part_number - 1) * chunkSize;
-    const chunk = dmg.subarray(start, Math.min(start + chunkSize, dmg.length));
-    const put = await fetch(part.presigned_url, { method: "PUT", body: chunk });
-    if (!put.ok) {
-      fail(`Upload part ${part.part_number} failed: ${put.status} ${(await put.text()).slice(0, 200)}`);
-    }
-    const etag = put.headers.get("etag");
-    if (!etag) fail(`Upload part ${part.part_number} returned no ETag.`);
-    etags.push(etag);
-  }
-
-  const completed = await request("/files/complete", {
-    upload_id: presign.upload_id,
-    key: presign.key,
-    "parts[][part_number]": parts.map((part) => String(part.part_number)),
-    "parts[][etag]": etags,
-  });
-  if (!completed.file_url) fail("Gumroad did not return a file URL.");
-  console.log("File uploaded. Creating the draft...");
+  const dmgUrl = await uploadFile(DMG, dmg);
+  const sourceUrl = await uploadFile(SOURCE, source);
+  console.log("Files uploaded. Creating the draft...");
 
   const created = await request("/products", {
     name: PRODUCT_NAME,
@@ -364,21 +490,22 @@ async function main(): Promise<void> {
     custom_summary: summary.trim(),
     refund_period: "none",
     "tags[]": TAGS,
-    "files[][url]": completed.file_url,
+    "files[][url]": [dmgUrl, sourceUrl],
   });
   const product = created.product;
   if (!product?.id) fail("Gumroad did not return a product ID.");
   await writeState(product);
-  let verified = await verifyDmg(product.id);
+  let verified = await verifyFiles(product.id);
   if (verified.published) {
     console.warn("Gumroad published the new product despite draft=true. Setting it back to draft.");
     await request(`/products/${encodeURIComponent(product.id)}/disable`, {}, "PUT");
-    verified = await verifyDmg(product.id);
+    verified = await verifyFiles(product.id);
     if (verified.published) fail(`Gumroad did not set product ${product.id} to draft.`);
   }
   notePwyw(verified);
   console.log("Draft created.");
   describeProduct(verified);
+  describeFiles(verified.files);
   if (created.warning) console.log(`Gumroad warning: ${created.warning}`);
 
   console.log("\nAdd these in the Gumroad product editor before publishing:");

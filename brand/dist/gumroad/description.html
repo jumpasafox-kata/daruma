@@ -1,7 +1,7 @@
-<p><strong>All builds are on GitHub Releases.</strong> This Gumroad page is the macOS DMG listing only. The full source code is public in the <a href="https://github.com/jumpasafox-kata/daruma">Daruma repository</a>. Download the Windows installer, Linux packages, source archive, and checksums from <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>.</p>
+<p><strong>All builds are on GitHub Releases.</strong> This Gumroad page carries the macOS DMG and the 0.1.0 source archive. The full source code is public in the <a href="https://github.com/jumpasafox-kata/daruma">Daruma repository</a>. Download the Windows installer, Linux packages, and checksums from <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>.</p>
 <p><strong>Mirror:</strong> <a href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A">Yandex Disk</a> carries the macOS, Linux, and source files only. The Windows installer is on GitHub Releases.</p>
-<p><strong>Important: this is an unsigned build. macOS will block the first open.</strong></p>
-<p>Daruma 0.1.0 is free. The app is not signed with an Apple Developer ID and is not notarized. The DMG includes a small helper, <code>Remove Quarantine.app</code>, and a read me. Follow these steps:</p>
+<p><strong>Important: the macOS build is unsigned. macOS will block the first open.</strong></p>
+<p>Daruma 0.1.0 is free. The macOS app is not signed with an Apple Developer ID and is not notarized. The DMG includes a small helper, <code>Remove Quarantine.app</code>, and a read me. Follow these steps:</p>
 <ol>
   <li>Open the DMG.</li>
   <li>Drag <strong>Daruma</strong> to <strong>Applications</strong>.</li>
@@ -11,33 +11,36 @@
 </ol>
 <p>The helper is also unsigned and quarantined, so it needs its own right-click Open. It only removes the quarantine flag. It does not prove the app is safe. Download Daruma from this page or GitHub Releases, and compare the SHA-256 at the bottom if you want to check the file.</p>
 <hr>
-<p><strong>Daruma is a microtonal tracker sequencer for macOS.</strong> The tuning is the instrument, not an add-on. Use any equal division of the octave, a maqam, a Scala <code>.scl</code> file, or a keyboard map. The app opens on a 31-EDO demo, so you can hear the point before you change anything.</p>
+<p><strong>Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning for macOS, Windows, and Linux.</strong> The tuning is the instrument, not an add-on. Use any equal division of the octave, a maqam, a Scala <code>.scl</code> file, or a keyboard map. The app opens on a 31-EDO demo, so you can hear the point before you change anything.</p>
 <h2>What it does</h2>
 <ul>
   <li><strong>Tuning is the instrument.</strong> Any EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same degrees.</li>
   <li><strong>A tracker, not a piano roll with extra steps.</strong> Patterns, order, automation, and a block editor share one song. Write with the computer keyboard, a MIDI controller, the spiral, or the chord wheel.</li>
-  <li><strong>Built-in sound and your plugins.</strong> Drums, bass, plucks, pads, bells, and sample banks. Host CLAP, Audio Unit, and VST3 plugins on macOS.</li>
+  <li><strong>Built-in sound and your plugins.</strong> Drums, bass, plucks, pads, bells, and sample banks. Host CLAP plugins on macOS, Linux, and Windows. Audio Unit and VST3 hosting are available on macOS.</li>
   <li><strong>Finish the track.</strong> Export a <code>.drmi</code> project, a Standard MIDI file, a WAV bounce, and stems.</li>
   <li><strong>Learn by taking one apart.</strong> Four tutorials, including <strong>Techno 01</strong>: a 132 BPM track from a four-bar loop to a 112-bar arrangement.</li>
 </ul>
 <h2>Requirements</h2>
 <ul>
-  <li>macOS 12 or later</li>
-  <li>Apple silicon or Intel Mac (universal build)</li>
-  <li>About 13 MB for the DMG; the installed app is larger</li>
+  <li>macOS 12 or later, Apple silicon or Intel Mac (universal DMG)</li>
+  <li>Windows x86_64, or Linux x86_64 or aarch64 (builds on <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>)</li>
+  <li>To build from the source archive: Bun, Rust, and the Tauri and platform packages listed in <code>README.md</code> and <code>HANDOFF.md</code></li>
   <li>An audio output device</li>
+  <li>Plugins that match your platform and plugin format</li>
 </ul>
 <h2>What you get</h2>
-<p><code>Daruma-0.1.0.dmg</code> contains:</p>
+<p>This Gumroad listing includes two files:</p>
 <ul>
-  <li><strong>Daruma.app</strong> &mdash; the tracker</li>
-  <li><strong>edo-host</strong> &mdash; the audio host, inside the app</li>
-  <li><strong>Remove Quarantine.app</strong> &mdash; the first-open helper</li>
-  <li><strong>Read Me (Unsigned).txt</strong> &mdash; the same install steps</li>
+  <li><strong><code>Daruma-0.1.0.dmg</code></strong> (14,134,826 bytes) for macOS 12+ (Apple silicon and Intel). It contains <strong>Daruma.app</strong> (the tracker), <strong>edo-host</strong> (the audio host, inside the app), <strong>Remove Quarantine.app</strong> (the first-open helper), and <strong>Read Me (Unsigned).txt</strong> (the same install steps).</li>
+  <li><strong><code>daruma-0.1.0-source.tar.gz</code></strong> (22,395,527 bytes) for building on macOS, Windows, and Linux. It contains the 0.1.0 source code, <code>LICENSE</code>, <code>CREDITS.md</code>, and the <code>mi-plaits-dsp</code> submodule source.</li>
 </ul>
 <h2>Version and checksum</h2>
-<p>Version 0.1.0. Size 14,134,826 bytes. SHA-256: <code>9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705</code></p>
-<p>There is no auto-update. Return to GitHub Releases or this page for a new version. If the checksum does not match, do not open the file.</p>
+<p>Version 0.1.0. Both files:</p>
+<ul>
+  <li><code>Daruma-0.1.0.dmg</code> &mdash; 14,134,826 bytes. SHA-256: <code>9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705</code></li>
+  <li><code>daruma-0.1.0-source.tar.gz</code> &mdash; 22,395,527 bytes. SHA-256: <code>91ef31b40631d3f9067f08dbcf29725a040f76236a20be7b1b7db62dd6e4329f</code></li>
+</ul>
+<p>There is no auto-update. Return to GitHub Releases or this page for a new version. If a checksum does not match, do not open the file.</p>
 <h2>License and support</h2>
-<p>Daruma 0.1.0 is free and open source under the GNU General Public License, version 3 or later (GPL-3.0-or-later). This listing includes the macOS DMG only. The source archive, Windows and Linux builds, and checksums are on <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>. No warranty.</p>
+<p>Daruma 0.1.0 is free and open source under the GNU General Public License, version 3 or later (GPL-3.0-or-later). This listing includes the macOS DMG and the 0.1.0 source archive. Windows and Linux builds and <code>SHA256SUMS</code> are on <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>. No warranty.</p>
 <p>Questions, or a problem opening the app? Reply to your Gumroad receipt.</p>

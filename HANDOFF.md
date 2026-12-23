@@ -617,12 +617,14 @@ That approval is unavoidable without a Developer ID. The image is not notarized.
 
 The 0.1.0 release has a free Gumroad listing, product ID
 `DX-SJOoTZgxFqtEwWcPtDQ==`, saved in `brand/dist/gumroad/product.json` (ignored).
-The build is unsigned (no Developer ID). The storefront art and copy live beside
-the DMG:
+The build is unsigned (no Developer ID). The DMG is
+`brand/dist/Daruma-0.1.0.dmg`; the storefront art, copy and downloaded source
+archive live in `brand/dist/gumroad/`:
 
 ```
 python3 brand/tools/gumroad_art.py          # cover 1280x720 + square thumbnail 1024
-bun run gumroad:dry                         # checks the DMG hash, size, art and copy
+bun run gumroad:dry                         # checks both file hashes/sizes, art and copy
+bun scripts/gumroad-release.ts --attach-source # add the source archive, keep the DMG
 bun scripts/gumroad-release.ts --sync       # sync description, summary and $0 price
 bun scripts/gumroad-release.ts --publish    # sync, check assets, and publish
 bun scripts/gumroad-release.ts --unpublish  # set the saved product back to draft
@@ -634,21 +636,27 @@ lives in `.env` (ignored). The listing was found already published on 2026-12-22
 (0 sales) with old copy. It was set to draft, then published again on 2026-12-22
 at the user's request before the GitHub Release went live. The public page is
 <https://strangeloops.gumroad.com/l/daruma>; the API reports `published: true`,
-price 0, one cover, a thumbnail, and one 14,134,826-byte file. `--sync` updates
-the description, summary and $0 price from `brand/dist/gumroad/` and checks
-visible text and links, because Gumroad reformats some HTML. `--publish` refuses when the DMG, cover or thumbnail is
-missing, syncs the copy, then enables the product. Cover and thumbnail are
-attached in the Gumroad editor (or through the covers/thumbnail API with public
-URLs). The attached cover is pixel-identical to `cover-1280x720.png` at
-1280x720, the thumbnail
-is Gumroad's 600x600 version of `thumbnail-1024.png`, and the attached DMG
-matches the local SHA-256. Gumroad turns on pay-what-you-want with a $0 minimum
-for a free product with no paid variants; buyers can enter $0. The listing
-repeats the unsigned install steps and the SHA-256. It points Windows, Linux,
-source and checksums to GitHub Releases at
+price 0, one cover, a thumbnail, and two files: the 14,134,826-byte macOS DMG
+`Daruma-0.1.0.dmg` and the 22,395,527-byte source archive
+`daruma-0.1.0-source.tar.gz` (the GitHub Release asset, downloaded to
+`brand/dist/gumroad/`, ignored). Gumroad's `files` parameter on
+`PUT /v2/products/:id` is a full replacement: `--attach-source` keeps the DMG
+by sending its existing file ID and adds the uploaded source archive URL.
+`--sync` updates the description, summary and $0 price from
+`brand/dist/gumroad/` and checks visible text and links, because Gumroad
+reformats some HTML. `--publish` refuses when either file, the cover or the
+thumbnail is missing, syncs the copy, then enables the product. Cover and
+thumbnail are attached in the Gumroad editor (or through the covers/thumbnail
+API with public URLs). The attached cover is pixel-identical to
+`cover-1280x720.png` at 1280x720, the thumbnail is Gumroad's 600x600 version of
+`thumbnail-1024.png`, the attached DMG matches the local SHA-256, and the
+source archive matches the GitHub Release SHA-256. Gumroad turns on
+pay-what-you-want with a $0 minimum for a free product with no paid variants;
+buyers can enter $0. The listing repeats the unsigned install steps and both
+SHA-256 values. It points Windows, Linux, and checksums to GitHub Releases at
 <https://github.com/jumpasafox-kata/daruma/releases> and lists the Yandex Disk
-mirror; Gumroad carries the macOS DMG only. The copy was re-synced after the
-Gitee link was removed because the Gitee mirror is still private.
+mirror. The copy was re-synced after the Gitee link was removed because the
+Gitee mirror is still private.
 
 ### GitHub Releases (0.1.0)
 
@@ -689,8 +697,9 @@ repository's `origin` remote uses the GitHub HTTPS URL.
   `brand/social/calendar-and-posts.md`, `brand/dist/gumroad/`,
   `brand/dist/github/README.md`, root `README.md`, and the local
   `brand/dist/gitee/` README and notes name GitHub Releases as the place for
-  all builds. Gumroad is a published optional macOS-only listing. The Gitee
-  mirror is a private China copy with no Windows file and has no public link.
+  all builds. Gumroad is a published optional listing with the macOS DMG and
+  source archive. The Gitee mirror is a private China copy with no Windows file
+  and has no public link.
   The Yandex Disk mirror is public and is listed in the release notes, Gumroad,
   and root README. The live project page (`daruma-releases.vercel.app`) is now
   deployed from `brand/site/` (Vercel project `strange-loops/daruma-releases`,
@@ -762,7 +771,8 @@ from the one-eyed idle icon by `python3 brand/tools/social_art.py` (or
 plus localized captions; do not use `@darumaaudio` or `daruma.audio`, which
 belong to an audio design studio. The bios, posts, trailer script, reply
 library, and Discord copy now list macOS, Windows and Linux on GitHub Releases,
-with Gumroad kept as the macOS-only option. Accounts have not been created yet,
+with Gumroad as the optional macOS DMG and source archive listing. Accounts
+have not been created yet,
 so no social posts were published on 2026-12-22; sign-up and phone/email
 verification need Rose in the browser. `brand/social/README.md` now has an
 African social platforms and groups shortlist (Reddit, Facebook groups, TSA

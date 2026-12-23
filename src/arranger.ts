@@ -579,6 +579,30 @@ export class Arranger {
       ctx.strokeStyle = this.selectedClip === i ? fg : dim;
       ctx.lineWidth = this.selectedClip === i ? 2 : 1;
       ctx.strokeRect(left + 0.5, y + 0.5, Math.max(1, right - left - 1), h - 1);
+      // Fade ramps: a rising line for fade-in and a falling line for fade-out,
+      // so the shaping set in Studio is visible on the clip itself.
+      const fin = Math.min(clip.rows, Math.max(0, clip.fadeIn ?? 0, clip.crossfade ?? 0));
+      const fout = Math.min(clip.rows, Math.max(0, clip.fadeOut ?? 0, clip.crossfade ?? 0));
+      if (fin > 0 || fout > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, y, Math.max(1, right - left), h);
+        ctx.clip();
+        ctx.strokeStyle = fg;
+        ctx.globalAlpha = 0.7;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (fin > 0) {
+          ctx.moveTo(x, y + h);
+          ctx.lineTo(x + fin * this.ppr, y);
+        }
+        if (fout > 0) {
+          ctx.moveTo(x + w - fout * this.ppr, y);
+          ctx.lineTo(x + w, y + h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       if (right - left > 20) {
         ctx.fillStyle = fg;
         ctx.font = '10px ui-monospace, monospace';
@@ -854,6 +878,28 @@ export class Arranger {
       ctx.strokeStyle = this.selectedClip === i ? fg : dim;
       ctx.lineWidth = this.selectedClip === i ? 2 : 1;
       ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, ww - 1), Math.max(1, h - 1));
+      const finV = Math.min(clip.rows, Math.max(0, clip.fadeIn ?? 0, clip.crossfade ?? 0));
+      const foutV = Math.min(clip.rows, Math.max(0, clip.fadeOut ?? 0, clip.crossfade ?? 0));
+      if ((finV > 0 || foutV > 0) && h > 4) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, ww, h);
+        ctx.clip();
+        ctx.strokeStyle = fg;
+        ctx.globalAlpha = 0.7;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (finV > 0) {
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + ww, y + finV * this.vppr);
+        }
+        if (foutV > 0) {
+          ctx.moveTo(x, y + h - foutV * this.vppr);
+          ctx.lineTo(x + ww, y + h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       if (h > 14) {
         ctx.fillStyle = fg;
         ctx.font = '10px ui-monospace, monospace';

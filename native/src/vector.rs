@@ -6,16 +6,16 @@
 //! `synth.rs` gives one instance to each note and the engine's normal insert,
 //! envelope, mixing and scope paths do the rest.
 //!
-//! Five ports so far. The first is the Kepler-Bouwkamp polygon construction:
-//! first polygon, polygon count, circle blend, zoom, rotation and triangle skew.
-//! The second is the sincos demo: a circle, its pointer and right-triangle
-//! legs, then the sine and cosine sweeps, driven by point, catheti, hypotenuse,
-//! rotation, zoom and phase. The third is line horizon: a quantised stair and
-//! its horizontal echo, followed by a clipped sunrise arc. The fourth is
-//! Nyquist-Shannon: a sample-and-hold staircase and its analytic alias. The
-//! fifth is butterfly: three cosine lobes, the largest rotated by a slow
-//! flutter. The code below is an independent Rust implementation of that
-//! geometry, not a copy of the Max patcher. The source devices and their
+//! Fifteen figures so far. The first five are close readings of the geometry in
+//! Sternmull's Kepler-Bouwkamp, sincos demo, line horizon, Nyquist-Shannon and
+//! butterfly devices: nested polygons, triangle and circle sweeps, a quantised
+//! horizon, a sampled staircase and a fluttering cosine body. The next ten are
+//! creative reinterpretations inspired by Sternmull's other devices: spore
+//! garden (mushrooms), bubble raft (blubb), tropic rings (trop), wirdo spirals,
+//! boing ball (Boing), radar sweep, fractal spiral, glyph writer (text),
+//! starfield and harmonic bloom (an original eight-partial bank inspired by
+//! sincos 4001, not a port of its graph). They reuse the device ideas, not the
+//! patches: every line below is original Rust. The source devices and their
 //! licences are recorded in `research/sternmull/INVENTORY.md`; they are
 //! reference material and are not bundled with the app.
 
@@ -33,9 +33,36 @@ pub const SHAPE_LINE_HORIZON: u8 = 2;
 pub const SHAPE_NYQUIST: u8 = 3;
 /// Butterfly: three cosine lobes and their flutter.
 pub const SHAPE_BUTTERFLY: u8 = 4;
-/// Parameter slots reserved for the vector model. Each shape uses a prefix and
-/// ignores the rest, so a project can carry an unported shape without failing.
-pub const PARAMS: usize = 12;
+/// Spore garden: mushroom glyphs on a phase staircase (inspired by mushrooms).
+pub const SHAPE_MUSHROOMS: u8 = 5;
+/// Bubble raft: rising, wobbling bubble rings (inspired by blubb).
+pub const SHAPE_BLUBB: u8 = 6;
+/// Tropic rings: circle formations around one centre (inspired by trop).
+pub const SHAPE_TROP: u8 = 7;
+/// Wirdo spirals: skewed, echoed phase spirals (inspired by wirdo spirals).
+pub const SHAPE_WIRDO: u8 = 8;
+/// Boing ball: a squashing bounce on a lissajous path (inspired by Boing).
+pub const SHAPE_BOING: u8 = 9;
+/// Radar sweep: a rotating beam with rings and echoes (inspired by radar).
+pub const SHAPE_RADAR: u8 = 10;
+/// Fractal spiral: a small recursive stack of turning arms (inspired by fractal
+/// spiral 1.8).
+pub const SHAPE_FRACTAL: u8 = 11;
+/// Glyph writer: a pen walking short abstract strokes (inspired by text).
+pub const SHAPE_GLYPH: u8 = 12;
+/// Starfield: drifting radial star streaks (inspired by starfield simulation).
+pub const SHAPE_STARFIELD: u8 = 13;
+/// Harmonic bloom: an original eight-partial stereo bank inspired by the idea
+/// of sincos 4001, not a port of its graph.
+pub const SHAPE_HARMONICS: u8 = 14;
+/// Number of shapes the native host knows. Kept in step with
+/// `VECTOR_SHAPES` by `scripts/check-vector.ts`.
+pub const SHAPES: usize = 15;
+/// Parameter slots in the vector model. Each shape uses a prefix and ignores
+/// the rest, so a project can carry a shape with more controls than the UI
+/// currently shows without failing. The modulation matrix always routes the
+/// first six controls, as it does for every shape.
+pub const PARAMS: usize = 24;
 
 /// The sincos demo's defaults, in its control order: point, catheti,
 /// hypotenuse, rotation, zoom, phase.
@@ -68,65 +95,58 @@ const BUTTERFLY_PITCH_FULL: f32 = 12.0;
 /// sets the oscillator's actual pitch.
 const BUTTERFLY_DEFAULTS: [f32; 7] = [0.5, 0.5, 0.5, 0.5, 0.03, 0.5, BUTTERFLY_PITCH_FULL];
 
+// The ten reinterpretations. Each default list is in its own control order;
+// the same numbers live beside the sliders in `src/song.ts`, and the check
+// script compares both sides.
+const MUSHROOMS_DEFAULTS: [f32; 10] = [0.5, 5.0, 0.45, 0.6, 0.5, 0.5, 0.3, 0.5, 0.5, 0.2];
+const BLUBB_DEFAULTS: [f32; 8] = [0.4, 1.5, 4.0, 0.5, 0.4, 0.3, 0.5, 0.4];
+const TROP_DEFAULTS: [f32; 8] = [4.0, 5.0, 0.6, 0.3, 0.7, 0.5, 0.3, 0.2];
+const WIRDO_DEFAULTS: [f32; 8] = [3.0, 3.0, 0.5, 0.2, 0.4, 0.3, 0.7, 0.5];
+const BOING_DEFAULTS: [f32; 8] = [3.0, 0.5, 0.4, 2.5, 0.4, 0.3, 0.3, 0.5];
+const RADAR_DEFAULTS: [f32; 10] = [1.2, 4.0, 3.0, 0.7, 0.5, 0.5, 0.4, 0.5, 0.2, 0.2];
+const FRACTAL_DEFAULTS: [f32; 9] = [3.0, 2.0, 0.55, 0.35, 2.0, 0.3, 0.4, 0.3, 0.2];
+const GLYPH_DEFAULTS: [f32; 8] = [0.0, 0.7, 0.25, 0.5, 3.0, 0.1, 0.5, 0.2];
+const STARFIELD_DEFAULTS: [f32; 8] = [24.0, 1.2, 0.7, 0.5, 0.3, 0.4, 0.1, 0.3];
+const HARMONICS_DEFAULTS: [f32; 10] = [0.4, 0.5, 0.6, 0.4, 0.5, 0.25, 0.2, 0.5, 0.5, 0.3];
+
 /// The legal range of each shape's controls, in the same order as its defaults.
-/// A shape may leave the seventh slot unused; line horizon's seventh is its
-/// Shape edge. `clamped` and `modulated` both read this table, so a range can
-/// only change in one place; the build-time check compares it with the Voice
-/// card's sliders.
-const SHAPE_RANGES: [[(f32, f32); 7]; 5] = [
+/// `clamped` and `modulated` both read this table, so a range can only change
+/// in one place; the build-time check compares it with the Voice card's
+/// sliders. A row's length is the shape's control count.
+const SHAPE_RANGES: [&[(f32, f32)]; SHAPES] = [
     // Kepler-Bouwkamp: start, count, circle blend, zoom, rotation, skew.
-    [
-        (3.0, 12.0),
-        (1.0, 12.0),
-        (0.0, 0.95),
-        (0.02, 0.98),
-        (-1.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-    ],
+    &[(3.0, 12.0), (1.0, 12.0), (0.0, 0.95), (0.02, 0.98), (-1.0, 1.0), (0.0, 1.0)],
     // Sincos: every control is normalised.
-    [
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-    ],
+    &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
     // Line horizon: density, triangle skew, bow, split, squeeze, sunrise, shape.
-    [
-        (1.0, 12.0),
-        (0.02, 0.98),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-    ],
+    &[(1.0, 12.0), (0.02, 0.98), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
     // Nyquist-Shannon: frequency, pitch, sampling rate, dots, phase, artifact.
-    [
-        (0.0, 100.0),
-        (0.0, 100.0),
-        (1.0, 100.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-    ],
+    &[(0.0, 100.0), (0.0, 100.0), (1.0, 100.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
     // Butterfly: round, fly, flower, speed, flutter, whiny, pitch.
-    [
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 10.0),
-        (0.0, 1.0),
-        (0.0, 10.0),
-        (-BUTTERFLY_PITCH_FULL, BUTTERFLY_PITCH_FULL),
-    ],
+    &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 10.0), (0.0, 1.0), (0.0, 10.0), (-BUTTERFLY_PITCH_FULL, BUTTERFLY_PITCH_FULL)],
+    // Spore garden: grow, count, width, cap, stem, spread, wobble, speed, sharp, kick.
+    &[(0.0, 1.0), (1.0, 12.0), (0.02, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 4.0), (0.0, 1.0), (0.0, 1.0)],
+    // Bubble raft: size, rate, density, rise, wobble, swirl, bright, scatter.
+    &[(0.05, 1.0), (0.1, 8.0), (1.0, 10.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
+    // Tropic rings: rings, count, radius, twist, orbit, spread, pulse, spin.
+    &[(1.0, 8.0), (1.0, 12.0), (0.1, 1.0), (0.0, 1.0), (0.0, 2.0), (0.0, 1.0), (0.0, 1.0), (-1.0, 1.0)],
+    // Wirdo spirals: arms, twist, curl, skew, warp, echo, zoom, spin.
+    &[(1.0, 8.0), (0.5, 12.0), (0.0, 1.0), (-1.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.1, 1.0), (-2.0, 2.0)],
+    // Boing ball: bounce, drop, elastic, ratio, squash, spin, damping, gravity.
+    &[(1.0, 8.0), (0.0, 1.0), (0.0, 1.0), (1.0, 8.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
+    // Radar sweep: sweep, rings, tunnels, beam, trail, spread, pulse, fade, kick, spin.
+    &[(0.1, 6.0), (1.0, 8.0), (1.0, 8.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (-1.0, 1.0)],
+    // Fractal spiral: depth, twist, scale, rotate, branches, drift, echo, warp, spin.
+    &[(1.0, 5.0), (0.25, 8.0), (0.2, 0.9), (0.0, 1.0), (1.0, 4.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (-1.0, 1.0)],
+    // Glyph writer: glyph, size, slant, space, repeat, jitter, weight, echo.
+    &[(0.0, 5.0), (0.2, 1.0), (-1.0, 1.0), (0.1, 1.0), (1.0, 6.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
+    // Starfield: stars, speed, spread, depth, warp, twinkle, spin, jitter.
+    &[(4.0, 64.0), (0.1, 6.0), (0.2, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (0.0, 1.0)],
+    // Harmonic bloom: spread, fine, odd, even, tilt, phase, shimmer, stereo, focus, bloom.
+    &[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
 ];
 
-fn shape_ranges(shape: u8) -> [(f32, f32); 7] {
+fn shape_ranges(shape: u8) -> &'static [(f32, f32)] {
     SHAPE_RANGES
         .get(shape as usize)
         .copied()
@@ -155,6 +175,8 @@ impl Default for VectorModel {
                 0.0,  // no rotation
                 0.5,  // symmetric triangle
                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
             ],
         }
     }
@@ -171,6 +193,16 @@ impl VectorModel {
             SHAPE_LINE_HORIZON => p[..LINE_DEFAULTS.len()].copy_from_slice(&LINE_DEFAULTS),
             SHAPE_NYQUIST => p[..NYQUIST_DEFAULTS.len()].copy_from_slice(&NYQUIST_DEFAULTS),
             SHAPE_BUTTERFLY => p[..BUTTERFLY_DEFAULTS.len()].copy_from_slice(&BUTTERFLY_DEFAULTS),
+            SHAPE_MUSHROOMS => p[..MUSHROOMS_DEFAULTS.len()].copy_from_slice(&MUSHROOMS_DEFAULTS),
+            SHAPE_BLUBB => p[..BLUBB_DEFAULTS.len()].copy_from_slice(&BLUBB_DEFAULTS),
+            SHAPE_TROP => p[..TROP_DEFAULTS.len()].copy_from_slice(&TROP_DEFAULTS),
+            SHAPE_WIRDO => p[..WIRDO_DEFAULTS.len()].copy_from_slice(&WIRDO_DEFAULTS),
+            SHAPE_BOING => p[..BOING_DEFAULTS.len()].copy_from_slice(&BOING_DEFAULTS),
+            SHAPE_RADAR => p[..RADAR_DEFAULTS.len()].copy_from_slice(&RADAR_DEFAULTS),
+            SHAPE_FRACTAL => p[..FRACTAL_DEFAULTS.len()].copy_from_slice(&FRACTAL_DEFAULTS),
+            SHAPE_GLYPH => p[..GLYPH_DEFAULTS.len()].copy_from_slice(&GLYPH_DEFAULTS),
+            SHAPE_STARFIELD => p[..STARFIELD_DEFAULTS.len()].copy_from_slice(&STARFIELD_DEFAULTS),
+            SHAPE_HARMONICS => p[..HARMONICS_DEFAULTS.len()].copy_from_slice(&HARMONICS_DEFAULTS),
             _ => p = Self::default().params,
         }
         p
@@ -180,11 +212,10 @@ impl VectorModel {
     /// actually use. A non-number falls back to the default for its slot rather
     /// than propagating a NaN into the audio thread.
     pub fn clamped(self) -> Self {
-        let shape = match self.shape {
-            SHAPE_KEPLER | SHAPE_SINCOS | SHAPE_LINE_HORIZON | SHAPE_NYQUIST | SHAPE_BUTTERFLY => {
-                self.shape
-            }
-            _ => SHAPE_KEPLER,
+        let shape = if (self.shape as usize) < SHAPES {
+            self.shape
+        } else {
+            SHAPE_KEPLER
         };
         let defaults = Self::default_params(shape);
         let mut p = self.params;
@@ -298,6 +329,16 @@ impl VectorNote {
             SHAPE_LINE_HORIZON => line_horizon(m.params, p, drive),
             SHAPE_NYQUIST => nyquist(m.params, p),
             SHAPE_BUTTERFLY => butterfly(m.params, p, t),
+            SHAPE_MUSHROOMS => mushrooms(m.params, p, t),
+            SHAPE_BLUBB => blubb(m.params, p, t),
+            SHAPE_TROP => trop(m.params, p, t),
+            SHAPE_WIRDO => wirdo(m.params, p, t),
+            SHAPE_BOING => boing(m.params, p, t),
+            SHAPE_RADAR => radar(m.params, p, t),
+            SHAPE_FRACTAL => fractal(m.params, p, t),
+            SHAPE_GLYPH => glyph(m.params, p, t),
+            SHAPE_STARFIELD => starfield(m.params, p, t),
+            SHAPE_HARMONICS => harmonics(m.params, p, t),
             _ => (0.0, 0.0),
         }
     }
@@ -725,6 +766,442 @@ fn butterfly_gate(p: [f32; PARAMS], seconds: f32) -> f32 {
     }
 }
 
+/* ------------------------------------------ reinterpretations, shapes 5-14 */
+
+/// A deterministic hash to 0..1. The later figures use scatter and twinkle
+/// without carrying a random generator: the same phase and clock always give
+/// the same frame, so an offline bounce matches what the scope shows.
+fn hash01(n: u32) -> f32 {
+    let mut x = n.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+    x = ((x >> ((x >> 28) + 4)) ^ x).wrapping_mul(277_803_737);
+    x = (x >> 22) ^ x;
+    (x & 0xffff) as f32 / 65535.0
+}
+
+/// Spore garden, inspired by Sternmull's mushrooms: a row of mushroom glyphs
+/// walking a phase staircase. Each cell draws a stem and then an arched cap;
+/// Grow lifts the cap, Count sets the row, Spread pushes the cells into a
+/// staircase, Wobble sways them with the clock, and Kick adds a short bounce at
+/// the start of every cell. Original geometry, not a copy of the device.
+fn mushrooms(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let grow = p[0].clamp(0.0, 1.0);
+    let count = p[1].round().clamp(1.0, 12.0);
+    let width = p[2].clamp(0.02, 1.0);
+    let cap = p[3].clamp(0.0, 1.0);
+    let stem = p[4].clamp(0.0, 1.0);
+    let spread = p[5].clamp(0.0, 1.0);
+    let wobble = p[6].clamp(0.0, 1.0);
+    let speed = p[7].clamp(0.0, 4.0);
+    let sharp = p[8].clamp(0.0, 1.0);
+    let kick = p[9].clamp(0.0, 1.0);
+
+    let scaled = phase * count;
+    let index = scaled.floor() as u32;
+    let u = scaled.fract();
+    let dir = if index % 2 == 0 { 1.0f32 } else { -1.0 };
+    let sway = wobble * (2.0 * PI * speed * seconds + index as f32 * 1.7).sin();
+    let stair = if count > 1.0 {
+        (index as f32 / (count - 1.0)) * 2.0 - 1.0
+    } else {
+        0.0
+    };
+    let base_x = dir * spread * 0.45 * stair + sway * 0.12;
+    let base_y = -0.25 + 0.22 * spread * ((index % 3) as f32 - 1.0);
+    let grow_scale = 0.4 + 0.6 * grow;
+    let stem_h = (0.25 + 0.55 * stem) * 0.7;
+    let cap_w = width * (0.55 + 0.45 * cap) * grow_scale;
+
+    let (x, mut y) = if u < 0.5 {
+        // The stem rises from the foot to the cap.
+        let v = u / 0.5;
+        (
+            base_x + sway * 0.06 * v,
+            base_y - stem_h * 0.5 + stem_h * v,
+        )
+    } else {
+        // The cap: a half arch from left to right, with a sharper crown when
+        // Sharp is high.
+        let v = (u - 0.5) / 0.5;
+        let angle = PI * v;
+        (
+            base_x + cap_w * (-angle.cos()) * 0.85,
+            base_y + stem_h * 0.5 + cap * 0.6 * grow_scale * angle.sin().powf(0.55 + sharp * 0.9),
+        )
+    };
+    let bounce = (-9.0 * u).exp() * kick;
+    y += bounce * 0.2;
+    (clip(x * grow_scale * 1.1, -1.0, 1.0), clip(y * 0.95 + 0.1, -1.0, 1.0))
+}
+
+/// Bubble raft, inspired by Sternmull's blubb: several bubbles rise, wobble and
+/// pop. Each bubble has a deterministic identity (spread, phase offset and rate)
+/// so the figure shimmers without a random generator. Size sets the bubble
+/// radius, Density the count, Rise the travel, Bright the inner ring, Scatter
+/// the horizontal spread. Original geometry, not a copy of the device.
+fn blubb(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let size = p[0].clamp(0.05, 1.0);
+    let rate = p[1].clamp(0.1, 8.0);
+    let density = p[2].round().clamp(1.0, 10.0) as u32;
+    let rise = p[3].clamp(0.0, 1.0);
+    let wobble = p[4].clamp(0.0, 1.0);
+    let swirl = p[5].clamp(0.0, 1.0);
+    let bright = p[6].clamp(0.0, 1.0);
+    let scatter = p[7].clamp(0.0, 1.0);
+
+    let mut x = 0.0f32;
+    let mut y = 0.0f32;
+    let mut weight = 0.0f32;
+    for i in 0..density {
+        let h1 = hash01(i * 31 + 3);
+        let h2 = hash01(i * 31 + 7);
+        let h3 = hash01(i * 31 + 11);
+        let speed = rate * (0.55 + 0.9 * h1);
+        let life = (seconds * speed + h2).fract();
+        let env = (PI * life).sin().max(0.0).powf(0.7) * (-1.1 * life).exp();
+        let bx = (h3 * 2.0 - 1.0) * (0.25 + 0.75 * scatter)
+            + wobble * 0.18 * (2.0 * PI * (seconds * speed * 2.3 + h1)).sin();
+        let by = (life - 0.5) * (0.8 + rise * 0.9);
+        let r = size * env * (0.35 + 0.5 * h2);
+        let ring = 2.0 * PI * phase * (1.0 + bright * 2.5) + life * 9.0 + i as f32;
+        let turn = swirl * 4.0 * PI * life;
+        x += bx * env + r * ring.cos() + r * 0.4 * turn.cos();
+        y += by * env + r * ring.sin() + r * 0.4 * turn.sin();
+        weight += env + 0.15;
+    }
+    let norm = 1.0 / weight.max(0.1);
+    (clip(x * norm * 2.2, -1.0, 1.0), clip(y * norm * 2.2, -1.0, 1.0))
+}
+
+/// Tropic rings, inspired by Sternmull's trop: circle formations around one
+/// centre. Rings is how many circles are stacked; each one turns faster and
+/// smaller, so their sum draws a rosette. Twist turns the stack, Orbit adds a
+/// slow wobble to each turn, Pulse breathes the radius, Spin rotates the whole
+/// figure on the clock. Original geometry, not a copy of the device.
+fn trop(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let rings = p[0].round().clamp(1.0, 8.0) as u32;
+    let count = p[1].round().clamp(1.0, 12.0);
+    let radius = p[2].clamp(0.1, 1.0);
+    let twist = p[3].clamp(0.0, 1.0);
+    let orbit = p[4].clamp(0.0, 2.0);
+    let spread = p[5].clamp(0.0, 1.0);
+    let pulse = p[6].clamp(0.0, 1.0);
+    let spin = p[7].clamp(-1.0, 1.0);
+
+    let mut x = 0.0f32;
+    let mut y = 0.0f32;
+    let mut amp = radius;
+    let mut norm = 0.0f32;
+    for k in 0..rings {
+        let fk = k as f32;
+        let angle = 2.0 * PI
+            * (phase * count * (1.0 + fk * 0.41) + twist * fk * 0.33 + orbit * fk * 0.07
+                + (2.0 * PI * seconds * 0.13).sin() * orbit * 0.05)
+            + 2.0 * PI * spin * seconds;
+        let breath = 1.0 - pulse * 0.45 * (0.5 + 0.5 * (2.0 * PI * (phase * count + seconds * 0.4)).sin());
+        let r = amp * breath;
+        x += r * angle.cos();
+        y += r * angle.sin();
+        norm += r;
+        amp *= 0.55 + 0.3 * twist + 0.2 * spread;
+    }
+    let scale = 0.85 / norm.max(0.25);
+    (clip(x * scale, -1.0, 1.0), clip(y * scale, -1.0, 1.0))
+}
+
+/// Wirdo spirals, inspired by Sternmull's wirdo spirals: an arm walks outward
+/// while it turns, with a second echoed arm and a skewed warp. Arms sets how
+/// many arms the phase divides into, Twist the turns per arm, Curl the radius
+/// growth, Skew a lateral bend, Warp a sinusoidal ripple, Echo the second arm,
+/// Zoom the size and Spin the wall-clock rotation. Original geometry.
+fn wirdo(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let arms = p[0].round().clamp(1.0, 8.0);
+    let twist = p[1].clamp(0.5, 12.0);
+    let curl = p[2].clamp(0.0, 1.0);
+    let skew = p[3].clamp(-1.0, 1.0);
+    let warp = p[4].clamp(0.0, 1.0);
+    let echo = p[5].clamp(0.0, 1.0);
+    let zoom = p[6].clamp(0.1, 1.0);
+    let spin = p[7].clamp(-2.0, 2.0);
+
+    let scaled = phase * arms;
+    let arm = scaled.floor();
+    let u = scaled.fract();
+    let angle = 2.0 * PI * (twist * u + spin * seconds) + arm * 2.0 * PI / arms;
+    let r = zoom * (0.12 + 0.88 * u.powf(1.0 + curl * 2.2));
+    let ripple = warp * 0.35 * (2.0 * PI * (twist * 2.0 * u + seconds * 0.35)).sin() * r;
+    let mut x = r * angle.cos() - ripple * angle.sin() + skew * 0.22 * (2.0 * PI * u).sin();
+    let mut y = r * angle.sin() + ripple * angle.cos() + skew * 0.12 * u;
+    let turn = 0.35 + 0.65 * echo;
+    let r2 = r * (0.55 + 0.25 * echo);
+    x += echo * 0.75 * r2 * (angle + PI * turn).cos();
+    y += echo * 0.75 * r2 * (angle + PI * turn).sin();
+    (clip(x * 0.8, -1.0, 1.0), clip(y * 0.8, -1.0, 1.0))
+}
+
+/// Boing ball, inspired by Sternmull's Boing: a ball bounces on a floor while
+/// it travels along a lissajous path. Bounce sets the bounces per phase,
+/// Gravity flattens the arc, Drop makes the apex sharp, Squash widens the ball
+/// at impact, Elastic adds a ring after impact, Damping lowers later bounces,
+/// Ratio sets the sideways frequency and Spin lets the path turn on the clock.
+/// Original geometry, not a copy of the device.
+fn boing(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let bounce = p[0].round().clamp(1.0, 8.0);
+    let drop = p[1].clamp(0.0, 1.0);
+    let elastic = p[2].clamp(0.0, 1.0);
+    let ratio = p[3].clamp(1.0, 8.0);
+    let squash = p[4].clamp(0.0, 1.0);
+    let spin = p[5].clamp(0.0, 1.0);
+    let damping = p[6].clamp(0.0, 1.0);
+    let gravity = p[7].clamp(0.0, 1.0);
+
+    let travel = (phase * bounce).fract();
+    let arc = (PI * travel).sin().max(0.0).powf(0.65 + drop * 0.9);
+    let floor = -0.62;
+    let damp = 1.0 - damping * 0.55 * travel;
+    let height = (0.65 + gravity * 0.35) * arc * damp;
+    let impact = (-11.0 * travel).exp() + (-11.0 * (1.0 - travel)).exp();
+    let y = floor + height * (1.0 - squash * 0.4 * impact);
+    let side = (2.0 * PI * (phase * ratio + spin * seconds) + 0.6).sin();
+    let mut x = side * (0.48 + 0.32 * drop) * (1.0 + squash * 0.4 * impact);
+    x += elastic * 0.2 * (2.0 * PI * (phase * ratio * 3.0 + seconds * 0.5)).sin() * impact;
+    (clip(x * 0.9, -1.0, 1.0), clip((y + 0.12) * 0.95, -1.0, 1.0))
+}
+
+/// Radar sweep, inspired by Sternmull's radar: a rotating beam, range rings and
+/// a tunnel echo. Sweep sets the beam speed in Hz, Rings the radial ripple,
+/// Tunnels the beams per phase, Beam the brightness of the blip, Trail an
+/// echoed beam, Spread the radius, Pulse the breathing radius, Fade the ring
+/// depth, Kick a sharp attack and Spin the phase-driven turn. Original geometry.
+fn radar(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let sweep = p[0].clamp(0.1, 6.0);
+    let rings = p[1].round().clamp(1.0, 8.0);
+    let tunnels = p[2].round().clamp(1.0, 8.0);
+    let beam = p[3].clamp(0.0, 1.0);
+    let trail = p[4].clamp(0.0, 1.0);
+    let spread = p[5].clamp(0.0, 1.0);
+    let pulse = p[6].clamp(0.0, 1.0);
+    let fade = p[7].clamp(0.0, 1.0);
+    let kick = p[8].clamp(0.0, 1.0);
+    let spin = p[9].clamp(-1.0, 1.0);
+
+    let angle = 2.0 * PI * (sweep * seconds + spin * phase);
+    let breath = 0.6 + 0.4 * (2.0 * PI * (phase * rings + pulse * seconds * 0.5)).sin();
+    let radius = spread * (0.35 + 0.55 * breath);
+    let mut x = radius * angle.cos();
+    let mut y = radius * angle.sin();
+    // A short beam blip at every tunnel crossing.
+    let cross = (phase * tunnels).fract();
+    let blip = vertex_blip(cross, 8.0 + beam * 22.0) * beam;
+    x += blip * 0.45 * angle.cos();
+    y += blip * 0.45 * angle.sin();
+    // The trail is an echo of the radius a little behind the beam.
+    let behind = angle - 0.4 - trail * 1.3;
+    x += radius * trail * 0.45 * behind.cos();
+    y += radius * trail * 0.45 * behind.sin();
+    // Range rings ripple along the radius and fade with distance.
+    let ring = (2.0 * PI * (phase * rings + seconds * sweep * 0.7)).sin() * fade * 0.22;
+    x += ring * angle.cos();
+    y += ring * angle.sin();
+    // Kick: a short radial push at the start of each tunnel crossing.
+    let push = (-14.0 * cross).exp() * kick * 0.35;
+    x += push * radius.cos() * 0.0;
+    y += push;
+    (clip(x * 0.95, -1.0, 1.0), clip(y * 0.95, -1.0, 1.0))
+}
+
+fn vertex_blip(u: f32, sharpness: f32) -> f32 {
+    (-sharpness * u).exp()
+}
+
+/// Fractal spiral, inspired by Sternmull's fractal spiral 1.8: a recursive
+/// stack of turning arms. Depth is the number of levels, Twist turns each arm,
+/// Scale shrinks each level, Rotate turns each level against the last, Branches
+/// fans each level into several weighted arms, Drift lets the levels wander on
+/// the clock, Echo layers a rotated copy, Warp ripples the angle and Spin turns
+/// the whole figure. Original geometry, not a copy of the device.
+fn fractal(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let depth = p[0].round().clamp(1.0, 5.0) as u32;
+    let twist = p[1].clamp(0.25, 8.0);
+    let scale = p[2].clamp(0.2, 0.9);
+    let rotate = p[3].clamp(0.0, 1.0);
+    let branches = p[4].round().clamp(1.0, 4.0) as u32;
+    let drift = p[5].clamp(0.0, 1.0);
+    let echo = p[6].clamp(0.0, 1.0);
+    let warp = p[7].clamp(0.0, 1.0);
+    let spin = p[8].clamp(-1.0, 1.0);
+
+    let mut x = 0.0f32;
+    let mut y = 0.0f32;
+    let mut radius = 0.8f32;
+    let mut norm = 0.0f32;
+    for level in 0..depth {
+        let lf = level as f32;
+        for branch in 0..branches {
+            let bf = branch as f32;
+            // Branches are weighted unevenly so two arms never cancel exactly.
+            let weight = 1.0 - 0.35 * bf / branches as f32;
+            let angle = 2.0 * PI
+                * (phase * twist * (1.0 + lf * 0.35)
+                    + rotate * lf * 0.5
+                    + spin * seconds
+                    + drift * 0.11 * seconds
+                    + bf * 0.37)
+                + lf * 0.6;
+            let ripple = warp * 0.28 * (2.0 * PI * (phase * (2.0 + lf) + seconds * 0.4)).sin();
+            let r = radius * weight;
+            x += r * (angle + ripple).cos();
+            y += r * (angle + ripple).sin();
+            norm += r;
+        }
+        radius *= scale;
+    }
+    let inv = 0.85 / norm.max(0.25);
+    x *= inv;
+    y *= inv;
+    let turn = 0.5 + 0.7 * warp;
+    let ox = x;
+    let oy = y;
+    x += echo * 0.35 * (ox * turn.cos() - oy * turn.sin());
+    y += echo * 0.35 * (ox * turn.sin() + oy * turn.cos());
+    (clip(x, -1.0, 1.0), clip(y, -1.0, 1.0))
+}
+
+/// Six short stroke figures for the glyph writer: a zigzag, a box, a wave, a
+/// loop, a cross and a rune. Each is a list of pen points in a 0..1 square.
+const GLYPHS: [&[(f32, f32)]; 6] = [
+    &[(0.0, 0.0), (0.2, 1.0), (0.5, 0.2), (0.8, 1.0), (1.0, 0.0)],
+    &[(1.0, 0.1), (0.1, 0.1), (0.1, 0.9), (1.0, 0.9)],
+    &[(0.0, 0.5), (0.25, 1.0), (0.5, 0.5), (0.75, 0.0), (1.0, 0.5)],
+    &[(0.5, 0.1), (0.9, 0.5), (0.5, 0.9), (0.1, 0.5), (0.5, 0.1)],
+    &[(0.0, 0.0), (1.0, 1.0), (0.5, 0.5), (1.0, 0.0), (0.0, 1.0)],
+    &[(0.2, 0.0), (0.2, 1.0), (0.8, 0.6), (0.2, 0.3), (1.0, 0.0)],
+];
+
+/// Glyph writer, inspired by Sternmull's text device: a pen walks short abstract
+/// strokes across the figure. Glyph selects one of six strokes, Repeat how many
+/// copies fit in the cycle, Space spreads them, Slant shears the pen, Size
+/// scales it, Jitter offsets each copy a little, Weight wobbles the stroke and
+/// Echo layers a faint copy. It writes shapes, not readable text, so it stays a
+/// sound figure rather than a font. Original geometry.
+fn glyph(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let choice = p[0].round().clamp(0.0, 5.0) as usize;
+    let size = p[1].clamp(0.2, 1.0);
+    let slant = p[2].clamp(-1.0, 1.0);
+    let space = p[3].clamp(0.1, 1.0);
+    let repeat = p[4].round().clamp(1.0, 6.0);
+    let jitter = p[5].clamp(0.0, 1.0);
+    let weight = p[6].clamp(0.0, 1.0);
+    let echo = p[7].clamp(0.0, 1.0);
+
+    let scaled = phase * repeat;
+    let copy = scaled.floor() as u32;
+    let u = scaled.fract();
+    let stroke = GLYPHS[choice % GLYPHS.len()];
+    let segments = (stroke.len() - 1).max(1);
+    let along = u * segments as f32;
+    let seg = (along.floor() as usize).min(segments - 1);
+    let seg_u = along - seg as f32;
+    let a = stroke[seg];
+    let b = stroke[seg + 1];
+    let gx = a.0 + (b.0 - a.0) * seg_u;
+    let gy = a.1 + (b.1 - a.1) * seg_u;
+
+    let spread = 0.45 + 0.55 * space;
+    let base_x = (copy as f32 / repeat.max(1.0) * 2.0 - 1.0) * 1.15 * spread;
+    let jx = (hash01(copy * 17 + 1) - 0.5) * jitter * 0.25;
+    let jy = (hash01(copy * 17 + 5) - 0.5) * jitter * 0.2;
+    let x0 = base_x + (gx - 0.5) * size * 1.25 + slant * (gy - 0.5) * size * 0.55;
+    let y0 = (gy - 0.5) * size * 1.1;
+    let wobble = weight * 0.07 * (2.0 * PI * (phase * repeat * 3.0 + gx * 2.0 + seconds * 0.25)).sin();
+    let mut x = x0 + jx + wobble;
+    let mut y = y0 + jy + wobble * 0.4;
+    let ex = x0 * 0.7 - y0 * 0.5 + 0.25;
+    let ey = y0 * 0.7 + x0 * 0.5;
+    x += echo * 0.45 * ex;
+    y += echo * 0.45 * ey;
+    (clip(x * 0.8, -1.0, 1.0), clip(y * 0.85, -1.0, 1.0))
+}
+
+/// Starfield, inspired by Sternmull's starfield simulation: a radial drift of
+/// star streaks. Each star has a fixed angle and rate from a hash; Stars is the
+/// count, Speed the drift rate, Spread the size, Depth the radial curve, Warp
+/// the bending angle, Twinkle the brightness pulse, Spin the turn of the field
+/// and Jitter the tiny shimmer. It is stable per phase and clock, not a random
+/// stream. Original geometry.
+fn starfield(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let stars = p[0].round().clamp(4.0, 64.0) as u32;
+    let speed = p[1].clamp(0.1, 6.0);
+    let spread = p[2].clamp(0.2, 1.0);
+    let depth = p[3].clamp(0.0, 1.0);
+    let warp = p[4].clamp(0.0, 1.0);
+    let twinkle = p[5].clamp(0.0, 1.0);
+    let spin = p[6].clamp(-1.0, 1.0);
+    let jitter = p[7].clamp(0.0, 1.0);
+
+    let count = stars.min(32);
+    let mut x = 0.0f32;
+    let mut y = 0.0f32;
+    for i in 0..count {
+        let h1 = hash01(i * 41 + 1);
+        let h2 = hash01(i * 41 + 2);
+        let h3 = hash01(i * 41 + 3);
+        let h4 = hash01(i * 41 + 4);
+        let rate = speed * (0.35 + 0.9 * h1);
+        let z = (seconds * rate + h2).fract();
+        let radius = spread * z.powf(1.0 + depth * 1.4);
+        let angle = h3 * 2.0 * PI
+            + 2.0 * PI * spin * seconds
+            + warp * 0.9 * (2.0 * PI * (z * 2.0 + h4 * 3.0) + phase).sin();
+        let glow = 1.0
+            - twinkle * 0.65 * (0.5 + 0.5 * (2.0 * PI * (seconds * rate * (2.0 + h4 * 3.0) + h1)).sin());
+        let jx = (hash01(i * 41 + 9 + (seconds * rate * 6.0) as u32) - 0.5) * jitter * 0.06;
+        let jy = (hash01(i * 41 + 13 + (seconds * rate * 6.0) as u32) - 0.5) * jitter * 0.06;
+        x += radius * angle.cos() * glow + jx;
+        y += radius * angle.sin() * glow + jy;
+    }
+    let norm = 1.0 / (1.0 + count as f32 * 0.045);
+    (clip(x * norm * 1.15, -1.0, 1.0), clip(y * norm * 1.15, -1.0, 1.0))
+}
+
+/// Harmonic bloom: an original eight-partial stereo bank inspired by the idea of
+/// Sternmull's sincos 4001, not a port of its graph. Each partial has a level
+/// from Odd/Even and Tilt, a small detune from Spread and Fine, a slow shimmer,
+/// and a side offset between X and Y from Stereo and Focus. Phase sets the
+/// starting angle of the partials and Bloom swells the upper ones. It makes a
+/// harmonic lissajous figure rather than a literal copy of the device's bank.
+fn harmonics(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+    let spread = p[0].clamp(0.0, 1.0);
+    let fine = p[1].clamp(0.0, 1.0);
+    let odd = p[2].clamp(0.0, 1.0);
+    let even = p[3].clamp(0.0, 1.0);
+    let tilt = p[4].clamp(0.0, 1.0);
+    let phase0 = p[5].clamp(0.0, 1.0);
+    let shimmer = p[6].clamp(0.0, 1.0);
+    let stereo = p[7].clamp(0.0, 1.0);
+    let focus = p[8].clamp(0.0, 1.0);
+    let bloom = p[9].clamp(0.0, 1.0);
+
+    let mut x = 0.0f32;
+    let mut y = 0.0f32;
+    let mut norm = 0.0f32;
+    let tilt_base = 0.3 + 0.7 * tilt;
+    for n in 1..=8u32 {
+        let nf = n as f32;
+        let parity = if n % 2 == 1 { odd } else { even };
+        let level = parity * tilt_base.powi(n as i32 - 1) / nf.sqrt()
+            * (0.4 + 0.6 * bloom * (nf / 8.0).sqrt());
+        let detune = 1.0 + spread * 0.035 * (nf - 4.5) + (fine - 0.5) * 0.02 * nf;
+        let shim = shimmer * 0.3 * (2.0 * PI * (seconds * (0.4 + nf * 0.23) + nf * 0.17)).sin();
+        let angle = 2.0 * PI * (phase * nf * detune + phase0 * nf) + shim;
+        let side = stereo * nf * 0.55;
+        x += level * (angle + side * 0.5).cos();
+        y += level * (angle + PI * (0.35 + 0.4 * focus) + side).sin();
+        norm += level;
+    }
+    let inv = 0.9 / norm.max(0.2);
+    (clip(x * inv, -1.0, 1.0), clip(y * inv, -1.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1145,6 +1622,137 @@ mod tests {
             );
             note.apply_modulation([0.0; 6]);
             assert_eq!(note.model.params[..6], before[..6]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod reinterpretation_tests {
+    use super::*;
+
+    fn frame(shape: u8, p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
+        match shape {
+            SHAPE_MUSHROOMS => mushrooms(p, phase, seconds),
+            SHAPE_BLUBB => blubb(p, phase, seconds),
+            SHAPE_TROP => trop(p, phase, seconds),
+            SHAPE_WIRDO => wirdo(p, phase, seconds),
+            SHAPE_BOING => boing(p, phase, seconds),
+            SHAPE_RADAR => radar(p, phase, seconds),
+            SHAPE_FRACTAL => fractal(p, phase, seconds),
+            SHAPE_GLYPH => glyph(p, phase, seconds),
+            SHAPE_STARFIELD => starfield(p, phase, seconds),
+            SHAPE_HARMONICS => harmonics(p, phase, seconds),
+            _ => unreachable!(),
+        }
+    }
+
+    const NEW_SHAPES: [u8; 10] = [
+        SHAPE_MUSHROOMS,
+        SHAPE_BLUBB,
+        SHAPE_TROP,
+        SHAPE_WIRDO,
+        SHAPE_BOING,
+        SHAPE_RADAR,
+        SHAPE_FRACTAL,
+        SHAPE_GLYPH,
+        SHAPE_STARFIELD,
+        SHAPE_HARMONICS,
+    ];
+
+    #[test]
+    fn every_reinterpretation_is_finite_stereo_and_in_range() {
+        for shape in NEW_SHAPES {
+            let model = VectorModel {
+                shape,
+                params: VectorModel::default_params(shape),
+            };
+            let mut note = VectorNote::new(48_000.0, model);
+            note.restart(220.0, model);
+            let (mut x_min, mut x_max) = (f32::INFINITY, f32::NEG_INFINITY);
+            let (mut y_min, mut y_max) = (f32::INFINITY, f32::NEG_INFINITY);
+            let mut different = false;
+            for i in 0..24_000 {
+                let (x, y) = note.next_frame(0.0);
+                assert!(x.is_finite() && y.is_finite(), "shape {shape} frame {i}: {x}, {y}");
+                assert!(x >= -1.0 && x <= 1.0, "shape {shape} x at {i}: {x}");
+                assert!(y >= -1.0 && y <= 1.0, "shape {shape} y at {i}: {y}");
+                x_min = x_min.min(x);
+                x_max = x_max.max(x);
+                y_min = y_min.min(y);
+                y_max = y_max.max(y);
+                different |= (x - y).abs() > 1e-4;
+            }
+            assert!(x_max - x_min > 0.1, "shape {shape} was flat in x");
+            assert!(y_max - y_min > 0.1, "shape {shape} was flat in y");
+            assert!(different, "shape {shape} had identical channels");
+        }
+    }
+
+    #[test]
+    fn every_reinterpretation_survives_its_extremes() {
+        for shape in NEW_SHAPES {
+            let defaults = VectorModel::default_params(shape);
+            let mut alternating = defaults;
+            for (i, value) in alternating.iter_mut().enumerate() {
+                *value = if i % 2 == 0 { 0.0 } else { 1.0 };
+            }
+            for params in [[0.0; PARAMS], [1.0; PARAMS], defaults, alternating] {
+                let model = VectorModel { shape, params }.clamped();
+                for k in 0..2048 {
+                    let phase = (k as f32 / 2048.0 * 5.0).fract();
+                    let seconds = k as f32 / 2048.0;
+                    let (x, y) = frame(shape, model.params, phase, seconds);
+                    assert!(x.is_finite() && y.is_finite(), "shape {shape} extreme at {k}: {x}, {y}");
+                    assert!(x.abs() <= 1.0 && y.abs() <= 1.0, "shape {shape} range at {k}: {x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_reinterpretation_clamps_nan_to_its_defaults() {
+        for shape in NEW_SHAPES {
+            let m = VectorModel {
+                shape,
+                params: [f32::NAN; PARAMS],
+            }
+            .clamped();
+            assert_eq!(m.shape, shape);
+            assert_eq!(m.params, VectorModel::default_params(shape));
+        }
+    }
+
+    #[test]
+    fn a_shape_route_moves_a_reinterpretation_and_returns() {
+        for shape in NEW_SHAPES {
+            let model = VectorModel {
+                shape,
+                params: VectorModel::default_params(shape),
+            };
+            let mut note = VectorNote::new(48_000.0, model);
+            let before = note.model.params;
+            note.apply_modulation([0.2, -0.2, 0.0, 0.0, 0.0, 0.0]);
+            assert_ne!(note.model.params[0], before[0], "shape {shape} did not move");
+            note.apply_modulation([0.0; 6]);
+            assert_eq!(note.model.params[..6], before[..6]);
+        }
+    }
+
+    #[test]
+    fn the_controls_actually_change_the_reinterpretations() {
+        for shape in NEW_SHAPES {
+            let defaults = VectorModel::default_params(shape);
+            let base = frame(shape, defaults, 0.31, 0.42);
+            let count = shape_ranges(shape).len();
+            let mut moved = false;
+            for i in 0..count {
+                let mut p = defaults;
+                let (lo, hi) = shape_ranges(shape)[i];
+                p[i] = if defaults[i] > (lo + hi) * 0.5 { lo } else { hi };
+                let other = frame(shape, p, 0.31, 0.42);
+                moved |= (other.0 - base.0).abs() + (other.1 - base.1).abs() > 1e-4;
+            }
+            assert!(moved, "shape {shape} ignored all of its controls");
         }
     }
 }

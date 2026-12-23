@@ -2,7 +2,8 @@
 
 Reviewed 2026-12-07 against Radium's manual (GUI, editor, note text, pianoroll,
 sequencer, seqtrack automation, audio seqblocks, mixer, instrument widget, note
-duplicator and mouse pages) and Daruma's own manual and source.
+duplicator and mouse pages) and Daruma's own manual and source. Updated
+2026-12-23 after the modular-routing, MIDI take and clip-shaping pass.
 
 ## Verdict
 
@@ -32,13 +33,13 @@ workstation needs.** The remaining gaps are architectural, not cosmetic.
 | Gap | Why it matters |
 | --- | --- |
 | **Tickless sequencing** | Radium notes can start and last off the row grid; Daruma is row-quantised. This is the largest musical difference. |
-| **Modular mixer** | Radium routes audio and note events between arbitrary sound objects; Daruma has a fixed track → VCA/return graph. |
-| **Audio recording and audio seqtracks** | Radium records into seqtracks with punch in/out; its audio blocks have gain, fades/crossfades, pitch, resampling, granular and stretch automation. Daruma imports/edits samples and places clips, but does not record or shape clips that way. |
+| **Modular mixer (per-track audio)** | Daruma now has free note edges between tracks and instruments and a modular audio graph over instrument channels, returns and the master. Radium still splits audio per sound object; Daruma's audio bus is one instrument channel, so two tracks sharing an instrument share its bus and inserts. |
+| **Audio seqtrack automation** | Daruma clips have gain, fades, crossfade, pitch, tape-rate stretch, granular grain and punch recording, plus a post-MIDI-record window (quantize, monophonic, apply/discard). Independent pitch-preserving time stretch, grain jitter/ramp and per-clip automation lanes are still missing. |
 | **Tempo automation and swing** | Radium automates tempo and has global and per-track swing; Daruma's tempo is a song-level value and its groove controls are per-device. |
 | **MIDI learn and assignable keys** | Radium can learn a controller on almost any control and rebind menu entries/buttons; Daruma's shortcuts are fixed and its MIDI input is for notes. |
 | **Note duplicator** | Radium plays up to seven voices per note with transpose, level, start, length, pan and probability; Daruma has poly tracks and chords, not a per-note duplicator. |
 | **Scripting and hosts** | Radium embeds Pure Data and Faust and supports Python/Scheme scripting and CMN scores. Daruma has no scripting surface. |
-| **Plugin breadth** | Radium supports AU, LADSPA, LV2, VST and VST3; Daruma supports AU, CLAP and VST3. |
+| **Plugin breadth** | Radium supports AU, LADSPA, LV2, VST and VST3; Daruma supports AU, CLAP, VST3 and LADSPA effects (no LV2 yet). |
 | **Roll editing breadth** | Radium rubber-erases, copies/cuts and moves a multi-note selection as a group. Daruma's roll derives length from the next event unless a gate is explicit, drags either time edge to resize, and supports multi-select erase/transpose, but not group drag or copied selections. |
 
 ## Shared ground
@@ -49,6 +50,35 @@ microtonality, zooming and a keyboard-first editing model.
 
 ## Closed in this pass
 
+- **Modular routing**: the patch graph now carries two kinds of free
+  connection. Note edges send a track's notes to any instrument or to another
+  track (which forwards to that track's instrument); several edges fan the
+  notes out, and each edge's level scales velocity. Audio edges connect
+  instrument channels, return buses and the master; forward-only edges keep
+  the graph acyclic. The Rust host renders the graph per block, the live song
+  and offline bounces send the same edges, and Studio has add/remove controls
+  for both kinds. The old faders and sends stay as the mixer view of the same
+  nodes; a project without audio edges keeps the fixed mixer.
+- **MIDI recording and post-record window**: arm `● MIDI rec`, play, and play
+  notes. The take is held off the pattern until transport stops, then the
+  Recorded MIDI take window opens. It lists the notes and offers Quantize to
+  nearest row, Make monophonic (last note per row and track), Apply to pattern
+  (one undo step) or Discard. Notes carry the pattern, row, track, degree,
+  velocity and instrument they were played with.
+- **Audio clip shaping**: clips carry gain, offset, pitch, stretch, fade in,
+  fade out, crossfade, resample/granular mode and grain length in Studio.
+  Fade ramps are drawn on the clip in the arranger, and clips gain Normalize
+  gain and Duplicate after tools. Stretch is tape-rate (it moves pitch with
+  speed, like Radium's pitch control); granular loops a grain-length window
+  around the play position. Punch in/out already bounds audio takes.
+- **LADSPA effects**: the Rust host scans LADSPA folders (`LADSPA_PATH`,
+  `EDO_LADSPA_DIRS` and the platform folders), probes each library in a child
+  process, and hosts effects as insert-chain entries beside CLAP, AU and VST3.
+  Each control port is a parameter in the parameter sheet; there is no editor.
+  Mono effects are fed the average of both channels and copy their output to
+  both. Generators with no audio input are skipped because LADSPA has no note
+  input. Build the test plugin with `sh scripts/ladspa-fixture.sh`; the fixture check runs
+  in `cargo test` in `native/`.
 - **Block Ops**: Reverse, Invert, Glissando and Humanize on the selected note
   cells, each one undo step, in the block bar and on `Alt+Shift+R/I/G/H`.
   Invert uses one pitch axis for the whole selection; automation curves are a
@@ -64,10 +94,10 @@ microtonality, zooming and a keyboard-first editing model.
 1. **Tickless notes**: micro-timed starts and explicit lengths end-to-end
    (file format, engine, roll handles, MIDI/WAV render). Everything else is
    smaller than this.
-2. **Audio seqtracks**: record, punch, gain/fades/crossfades, pitch and
-   stretch/granular controls on clips.
-3. **Modular routing**: a patch graph for audio and note events, with the
-   existing mixer as one possible graph.
+2. **Per-track audio buses**: split each track's audio before the instrument
+   channel so audio edges can really connect tracks, with per-track inserts.
+3. **Audio seqtrack extras**: independent pitch-preserving time stretch,
+   grain jitter/ramp/overlap, and per-clip automation lanes.
 4. **MIDI learn and keybinding editor**: assign a CC to a control and a
    shortcut to an action, saved with the song/app.
 5. **Tempo automation and swing**: a tempo lane and global/per-track groove.

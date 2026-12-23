@@ -1,0 +1,106 @@
+# Build the native Rust desktop app (daruma-native) for macOS, Linux and
+# Windows, and pack the web app as a static-site archive. Called by release.yml
+# on a version tag, and runnable by hand from the Actions tab.
+
+name: Native app and web package
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native app (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, platform: macos-arm64 }
+          - { os: ubuntu-24.04, platform: linux-x86_64 }
+          - { os: windows-latest, platform: windows-x86_64 }
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust 1.92.0
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.92.0
+
+      # edo-host links ALSA through midir, and eframe needs the X11, XCB,
+      # xkbcommon, Wayland and OpenGL headers to build on Linux.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libasound2-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libgl1-mesa-dev
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native -> target
+            native-app -> target
+
+      - name: Test and build the native app
+        shell: bash
+        run: |
+          cargo test --manifest-path native-app/Cargo.toml
+          sh scripts/build-native-app.sh
+
+      - name: Keep the native archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: daruma-native-${{ matrix.platform }}
+          path: |
+            brand/dist/native/daruma-native-*.tar.gz
+            brand/dist/native/daruma-native-*.zip
+          if-no-files-found: error
+
+  web:
+    name: Web app archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the web app
+        run: bun run build
+
+      - name: Pack the web app
+        run: sh scripts/package-web.sh
+
+      - name: Keep the web archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: daruma-web
+          path: brand/dist/web/daruma-web-*.tar.gz
+          if-no-files-found: error

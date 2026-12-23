@@ -28,6 +28,7 @@
         <div class="tgroup">
           <button id="btn-play" class="tbtn play" title="Play (Space)">▶</button>
           <button id="btn-stop" class="tbtn" title="Stop (Esc)">■</button>
+          <button id="btn-midi-rec" class="tb-btn midi-rec" title="Arm MIDI recording: while playing, incoming MIDI notes are held for the take window that opens on stop">● MIDI rec</button>
         </div>
 
         <div class="tgroup">
@@ -390,6 +391,23 @@
             <button id="btn-gen-write" class="preset active">Write pattern</button>
           </div>
         </section>
+      </div>
+    </div>
+
+    <div id="midi-take-modal" class="modal hidden">
+      <div class="modal-box">
+        <button id="btn-take-close" class="modal-close">×</button>
+        <h2>Recorded MIDI take</h2>
+        <p id="midi-take-summary" class="dim"></p>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" id="midi-take-quantize" checked /> Quantize to nearest row</label>
+          <label class="chip"><input type="checkbox" id="midi-take-mono" /> Make monophonic (last note per row and track)</label>
+        </div>
+        <div id="midi-take-list" class="chips" style="max-height:220px;overflow:auto"></div>
+        <div class="preset-row">
+          <button id="btn-take-apply" class="preset active">Apply to pattern</button>
+          <button id="btn-take-discard" class="preset">Discard</button>
+        </div>
       </div>
     </div>
 

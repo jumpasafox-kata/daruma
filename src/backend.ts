@@ -58,4 +58,6 @@ export interface TrackerEngine {
   setVcaGain(vca: number, gain: number): void;
   /** A return bus's level, pan and single filter. */
   setReturn(index: number, bus: ReturnBus): void;
+  /** Send the modular audio graph, or null for the fixed mixer. */
+  sendRoutes?(song: Song): void;
 }

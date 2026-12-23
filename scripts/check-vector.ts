@@ -44,9 +44,11 @@ function ranges(): number[][][] | null {
   if (start < 0) return null;
   const end = rust.indexOf('\n];', start);
   if (end < 0) return null;
-  const block = expandConsts(rust.slice(start, end));
+  const decl = rust.indexOf('= [', start);
+  if (decl < 0) return null;
+  const block = expandConsts(rust.slice(decl, end));
   const rows: number[][][] = [];
-  for (const row of block.matchAll(/\[\s*((?:\(\s*-?[\d.]+\s*,\s*-?[\d.]+\s*\)\s*,?\s*){7})\]/g)) {
+  for (const row of block.matchAll(/&\[([^\]]*)\]/g)) {
     const cells = [...row[1]!.matchAll(/\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/g)];
     rows.push(cells.map((c) => [Number(c[1]), Number(c[2])]));
   }
@@ -59,6 +61,16 @@ const expectedIds: Record<string, number> = {
   SHAPE_LINE_HORIZON: 2,
   SHAPE_NYQUIST: 3,
   SHAPE_BUTTERFLY: 4,
+  SHAPE_MUSHROOMS: 5,
+  SHAPE_BLUBB: 6,
+  SHAPE_TROP: 7,
+  SHAPE_WIRDO: 8,
+  SHAPE_BOING: 9,
+  SHAPE_RADAR: 10,
+  SHAPE_FRACTAL: 11,
+  SHAPE_GLYPH: 12,
+  SHAPE_STARFIELD: 13,
+  SHAPE_HARMONICS: 14,
 };
 const ids = shapeIds();
 for (const [name, index] of Object.entries(expectedIds)) {
@@ -67,12 +79,16 @@ for (const [name, index] of Object.entries(expectedIds)) {
 
 const nativeRanges = ranges();
 check('SHAPE_RANGES found', nativeRanges !== null);
-check('SHAPE_RANGES has five rows', nativeRanges?.length === 5);
+check('SHAPE_RANGES has fifteen rows', nativeRanges?.length === 15);
+check('the UI has fifteen shapes', VECTOR_SHAPES.length === 15);
 if (nativeRanges) {
   for (let shape = 0; shape < Math.min(nativeRanges.length, VECTOR_SHAPES.length); shape++) {
     const spec = VECTOR_SHAPES[shape]!;
     const row = nativeRanges[shape]!;
-    check(`${spec.name} range row has seven controls`, row.length === 7);
+    check(
+      `${spec.name} range row has ${spec.params.length} controls (native ${row.length})`,
+      row.length === spec.params.length,
+    );
     for (let i = 0; i < Math.min(row.length, spec.params.length); i++) {
       const p = spec.params[i]!;
       const [min, max] = row[i]!;
@@ -86,6 +102,16 @@ const shapes = [
   ['LINE_DEFAULTS', 2],
   ['NYQUIST_DEFAULTS', 3],
   ['BUTTERFLY_DEFAULTS', 4],
+  ['MUSHROOMS_DEFAULTS', 5],
+  ['BLUBB_DEFAULTS', 6],
+  ['TROP_DEFAULTS', 7],
+  ['WIRDO_DEFAULTS', 8],
+  ['BOING_DEFAULTS', 9],
+  ['RADAR_DEFAULTS', 10],
+  ['FRACTAL_DEFAULTS', 11],
+  ['GLYPH_DEFAULTS', 12],
+  ['STARFIELD_DEFAULTS', 13],
+  ['HARMONICS_DEFAULTS', 14],
 ] as const;
 
 for (const [constant, shape] of shapes) {
@@ -107,7 +133,7 @@ for (const [constant, shape] of shapes) {
 }
 
 for (const spec of VECTOR_SHAPES) {
-  check(`${spec.name} has at most seven controls`, spec.params.length > 0 && spec.params.length <= 7);
+  check(`${spec.name} has at most twenty-four controls`, spec.params.length > 0 && spec.params.length <= 24);
   for (const p of spec.params) {
     check(`${spec.name} ${p.label} default in range`, p.def >= p.min && p.def <= p.max);
     check(`${spec.name} ${p.label} step positive`, p.step > 0);

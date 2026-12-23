@@ -34,6 +34,20 @@ REQUIRED = (
     ".github/workflows/release.yml",
     ".github/workflows/linux.yml",
     ".github/workflows/windows.yml",
+    ".github/workflows/native-app.yml",
+    "scripts/build-native-app.sh",
+    "scripts/package-web.sh",
+    "scripts/check-paulstretch.ts",
+    "scripts/check-routing.ts",
+    "src/miditake.ts",
+    "src/paulstretch.ts",
+    "src/psui.ts",
+    "native-app/Cargo.toml",
+    "native-app/Cargo.lock",
+    "native-app/src/main.rs",
+    "native-app/src/model.rs",
+    "docs/NATIVE_APP.md",
+    "docs/PAULSTRETCH.md",
     "scripts/make-source-archive.py",
     "scripts/assemble-github-release.py",
     "scripts/make-unsigned-dmg.sh",
@@ -62,6 +76,8 @@ REQUIRED = (
     "native/Cargo.toml",
     "native/Cargo.lock",
     "native/src/main.rs",
+    "native/src/ladspa.rs",
+    "native/src/paulstretch.rs",
     "native/src/pulse.rs",
     "native/src/editor_linux.rs",
     "native/platform/src/x11.rs",
@@ -75,6 +91,7 @@ FORBIDDEN_PREFIXES = (
     "inspiration/",
     "research/",
     "native/target/",
+    "native-app/target/",
     "src-tauri/target/",
     "node_modules/",
     "release-assets/",
@@ -117,6 +134,7 @@ def main() -> None:
         "package.json": version,
         "src-tauri/tauri.conf.json": tauri["version"],
         "src-tauri/Cargo.toml": cargo_version(ROOT / "src-tauri/Cargo.toml"),
+        "native-app/Cargo.toml": cargo_version(ROOT / "native-app/Cargo.toml"),
     }
     mismatched = {name: value for name, value in versions.items() if value != version}
     if mismatched:
@@ -159,7 +177,7 @@ def main() -> None:
 
     print(
         "check-release-tree: version "
-        f"{version} in package.json, tauri.conf.json and src-tauri/Cargo.toml; "
+        f"{version} in package.json, tauri.conf.json, src-tauri/Cargo.toml and native-app/Cargo.toml; "
         f"{len(REQUIRED)} required paths present"
     )
 

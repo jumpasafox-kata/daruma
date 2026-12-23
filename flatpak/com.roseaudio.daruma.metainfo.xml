@@ -31,6 +31,16 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0" date="2026-12-23">
+      <description>
+        <p>
+          Adds an interface in six languages: English, Russian, Simplified
+          Chinese, Spanish, French and Arabic, with right-to-left layout for
+          Arabic. The Help sheet, Guide steps and desktop menu follow the
+          chosen language.
+        </p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-10"/>
   </releases>
 </component>

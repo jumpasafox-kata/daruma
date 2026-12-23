@@ -13,8 +13,11 @@ import {
   type Keymap,
   type LearnedControl,
 } from './learn';
-import { patchFromMixer, applyPatchToMixer, patchMatchesMixer } from './routing';
+import { patchFromMixer, applyPatchToMixer, patchMatchesMixer, isAudioEdge } from './routing';
 import { frozenTrackForClip } from './freeze';
+import { samplePeak } from './samples';
+import { defaultPaulStretch } from './paulstretch';
+import { renderPaulStretchControls } from './psui';
 
 export interface StudioHost {
   song(): Song;
@@ -483,14 +486,19 @@ export class Studio {
       this.changed('Clip grain');
     };
     const mode = h('select', 'studio-num');
-    for (const value of ['resample', 'granular'] as const) {
-      const opt = h('option', undefined, value === 'resample' ? 'Resample' : 'Granular');
+    for (const value of ['resample', 'granular', 'paulstretch'] as const) {
+      const opt = h(
+        'option',
+        undefined,
+        value === 'resample' ? 'Resample' : value === 'granular' ? 'Granular' : 'PaulStretch',
+      );
       opt.value = value;
       if ((clip.mode ?? 'resample') === value) opt.selected = true;
       mode.append(opt);
     }
     mode.onchange = () => {
-      clip.mode = mode.value === 'granular' ? 'granular' : 'resample';
+      clip.mode = mode.value === 'granular' ? 'granular' : mode.value === 'paulstretch' ? 'paulstretch' : 'resample';
+      if (clip.mode === 'paulstretch' && !clip.ps) clip.ps = defaultPaulStretch();
       this.changed('Clip mode');
     };
     grid.append(
@@ -508,6 +516,49 @@ export class Studio {
       field('Grain', grain, 'ms'),
     );
     card.append(grid);
+    // PaulStretch runs the clip through the spectral stretcher. Edits commit
+    // without a full redraw so the open panel does not collapse on every edit.
+    if (clip.mode === 'paulstretch') {
+      if (!clip.ps) clip.ps = defaultPaulStretch();
+      const psWrap = h('div', 'studio-ps');
+      psWrap.append(h('div', 'studio-copy', 'PaulStretch'));
+      renderPaulStretchControls(psWrap, clip.ps, (label) => this.host.commit(label));
+      card.append(psWrap);
+    }
+    // Clip tools: normalize the clip gain to its sample peak, and put a copy
+    // of the clip directly after itself on the same lane.
+    const tools = h('div', 'studio-actions');
+    const normalize = h('button', 'preset', 'Normalize gain');
+    normalize.type = 'button';
+    normalize.title = 'Set the clip gain so its loudest sample peaks at full scale';
+    normalize.onclick = () => {
+      const sample = song.samples?.[clip.sampleId];
+      const peak = sample ? samplePeak(sample) : 0;
+      if (!sample || peak <= 0.0001) {
+        this.host.status('This sample is silent — nothing to normalize');
+        return;
+      }
+      clip.gain = Math.max(0, Math.min(1, clip.gain / peak));
+      this.changed('Clip gain normalized');
+      this.render();
+    };
+    const duplicate = h('button', 'preset', 'Duplicate after');
+    duplicate.type = 'button';
+    duplicate.title = 'Place a copy of this clip directly after it';
+    duplicate.onclick = () => {
+      if (frozenClip) {
+        this.host.status('Unfreeze before duplicating a frozen clip');
+        return;
+      }
+      const clips = song.clips ?? [];
+      const copy: AudioClip = { ...clip, row: clip.row + Math.max(1, clip.rows) };
+      clips.splice(index + 1, 0, copy);
+      song.clips = clips;
+      this.changed('Duplicate clip');
+      this.render();
+    };
+    tools.append(normalize, duplicate);
+    card.append(tools);
     this.body.append(card);
   }
 
@@ -520,7 +571,8 @@ export class Studio {
       h(
         'p',
         'studio-copy',
-        'The mixer is one patch: tracks go to the master, and a send is an edge into a return. ' +
+        'The mixer is a modular graph. Note edges send a track’s notes to instruments or to other tracks. ' +
+          'Audio edges connect instrument channels, return buses and the master; forward-only edges keep the graph acyclic. ' +
           `This graph is stored with the song; ${patchMatchesMixer(song, patch) ? 'it matches the mixer now' : 'the mixer has newer send levels'}.`,
       ),
     );
@@ -552,17 +604,21 @@ export class Studio {
       if (!a || !b) continue;
       const line = svg('path', {
         d: `M ${a.x + a.w} ${a.y + a.h / 2} C ${a.x + a.w + 60} ${a.y + a.h / 2}, ${b.x - 60} ${b.y + b.h / 2}, ${b.x} ${b.y + b.h / 2}`,
-        stroke: edge.to.startsWith('return:')
-          ? '#c98b4b'
-          : edge.to.startsWith('inst:')
-            ? '#42c1ea'
-            : '#7e8a94',
+        stroke: edge.kind === 'audio'
+          ? '#6fb26f'
+          : edge.kind === 'note'
+            ? '#d78be8'
+            : edge.to.startsWith('return:')
+              ? '#c98b4b'
+              : edge.to.startsWith('inst:')
+                ? '#42c1ea'
+                : '#7e8a94',
         'stroke-width': 1 + edge.gain * 3,
         'stroke-opacity': 0.35 + edge.gain * 0.6,
         fill: 'none',
       });
       const tip = svg('title', {});
-      tip.textContent = `${edge.from} → ${edge.to} · ${Math.round(edge.gain * 100)}%`;
+      tip.textContent = `${edge.kind ? `${edge.kind} · ` : ''}${edge.from} → ${edge.to} · ${Math.round(edge.gain * 100)}%`;
       line.append(tip);
       el.append(line);
     }
@@ -660,6 +716,168 @@ export class Studio {
     levels.append(levelGrid);
     this.body.append(levels);
 
+    const nodeLabel = (id: string): string => {
+      const node = nodeById.get(id) ?? patch.nodes.find((n) => n.id === id);
+      return node ? node.name : id;
+    };
+    const audioCard = h('div', 'studio-card');
+    audioCard.append(
+      h('div', 'studio-card-head', 'Audio connections'),
+      h(
+        'p',
+        'studio-copy',
+        'Each row is an audio edge: an instrument channel, a return bus or the master at each end. ' +
+          'A graph replaces the default instrument-to-master routing, so remove or add edges to rewire, chain or silence a channel.',
+      ),
+    );
+    const audioList = h('div', 'studio-grid');
+    patch.edges.forEach((edge) => {
+      if (edge.kind !== 'audio') return;
+      const gain = numberInput(Math.round(edge.gain * 100), 0, 100);
+      gain.onchange = () => {
+        edge.gain = Math.max(0, Math.min(1, Number(gain.value) / 100));
+        this.host.mixerChanged();
+        this.changed('Audio edge level');
+      };
+      const remove = h('button', 'preset', 'Remove');
+      remove.type = 'button';
+      remove.onclick = () => {
+        patch.edges = patch.edges.filter((e) => e !== edge);
+        patch.audioRouted = true;
+        this.host.mixerChanged();
+        this.changed('Remove audio edge');
+        this.render();
+      };
+      const row = h('div', undefined);
+      row.append(field(`${nodeLabel(edge.from)} → ${nodeLabel(edge.to)} %`, gain), remove);
+      audioList.append(row);
+    });
+    audioCard.append(audioList);
+    const audioFrom = h('select', 'studio-num');
+    song.instruments.forEach((inst, i) => {
+      const opt = h('option', undefined, `${inst.name || `Instrument ${i}`} (inst ${i})`);
+      opt.value = `inst:${i}`;
+      audioFrom.append(opt);
+    });
+    for (let r = 0; r < MAX_RETURN; r++) {
+      const opt = h('option', undefined, `${song.returns?.[r]?.name || String.fromCharCode(65 + r)} (return ${r})`);
+      opt.value = `return:${r}`;
+      audioFrom.append(opt);
+    }
+    const audioTo = h('select', 'studio-num');
+    const fillAudioTo = (): void => {
+      audioTo.replaceChildren();
+      const from = audioFrom.value;
+      const master = h('option', undefined, 'Master');
+      master.value = 'master';
+      audioTo.append(master);
+      song.instruments.forEach((inst, i) => {
+        if (!isAudioEdge(song, from, `inst:${i}`)) return;
+        const opt = h('option', undefined, `${inst.name || `Instrument ${i}`} (inst ${i})`);
+        opt.value = `inst:${i}`;
+        audioTo.append(opt);
+      });
+      for (let r = 0; r < MAX_RETURN; r++) {
+        if (!isAudioEdge(song, from, `return:${r}`)) continue;
+        const opt = h('option', undefined, `${song.returns?.[r]?.name || String.fromCharCode(65 + r)} (return ${r})`);
+        opt.value = `return:${r}`;
+        audioTo.append(opt);
+      }
+    };
+    audioFrom.onchange = fillAudioTo;
+    fillAudioTo();
+    const audioGain = numberInput(100, 0, 100);
+    const addAudio = h('button', 'preset', 'Add audio connection');
+    addAudio.type = 'button';
+    addAudio.onclick = () => {
+      const from = audioFrom.value;
+      const to = audioTo.value;
+      if (!isAudioEdge(song, from, to)) return;
+      const gain = Math.max(0, Math.min(1, Number(audioGain.value) / 100));
+      patch.audioRouted = true;
+      const existing = patch.edges.find((e) => e.kind === 'audio' && e.from === from && e.to === to);
+      if (existing) existing.gain = gain;
+      else patch.edges.push({ from, to, gain, kind: 'audio' });
+      this.host.mixerChanged();
+      this.changed(`Audio route ${from} → ${to}`);
+      this.render();
+    };
+    const audioAdd = h('div', 'studio-grid');
+    audioAdd.append(
+      field('From', audioFrom),
+      field('To', audioTo),
+      field('Gain %', audioGain),
+      addAudio,
+    );
+    audioCard.append(audioAdd);
+    this.body.append(audioCard);
+
+    const noteCard = h('div', 'studio-card');
+    noteCard.append(
+      h('div', 'studio-card-head', 'Free note connections'),
+      h(
+        'p',
+        'studio-copy',
+        'A note edge sends a track’s notes to an instrument, or to another track (which forwards to that track’s instrument). ' +
+          'The level scales velocity. When a track has any note edge here, these edges replace its single destination below; several edges fan the notes out.',
+      ),
+    );
+    const noteList = h('div', 'studio-grid');
+    patch.edges.forEach((edge) => {
+      if (edge.kind !== 'note') return;
+      const gain = numberInput(Math.round(edge.gain * 100), 0, 100);
+      gain.onchange = () => {
+        edge.gain = Math.max(0, Math.min(1.5, Number(gain.value) / 100));
+        this.changed('Note edge level');
+      };
+      const remove = h('button', 'preset', 'Remove');
+      remove.type = 'button';
+      remove.onclick = () => {
+        patch.edges = patch.edges.filter((e) => e !== edge);
+        this.changed('Remove note edge');
+        this.render();
+      };
+      const row = h('div', undefined);
+      row.append(field(`${nodeLabel(edge.from)} ⇢ ${nodeLabel(edge.to)} %`, gain), remove);
+      noteList.append(row);
+    });
+    noteCard.append(noteList);
+    const noteFrom = h('select', 'studio-num');
+    song.tracks.forEach((track, i) => {
+      const opt = h('option', undefined, `${track.name || `Track ${i}`} (track ${i})`);
+      opt.value = `track:${i}`;
+      noteFrom.append(opt);
+    });
+    const noteTo = h('select', 'studio-num');
+    song.instruments.forEach((inst, i) => {
+      const opt = h('option', undefined, `${inst.name || `Instrument ${i}`} (inst ${i})`);
+      opt.value = `inst:${i}`;
+      noteTo.append(opt);
+    });
+    song.tracks.forEach((track, i) => {
+      const opt = h('option', undefined, `${track.name || `Track ${i}`} → its instrument (track ${i})`);
+      opt.value = `track:${i}`;
+      noteTo.append(opt);
+    });
+    const noteGain = numberInput(100, 0, 150);
+    const addNote = h('button', 'preset', 'Add note connection');
+    addNote.type = 'button';
+    addNote.onclick = () => {
+      const from = noteFrom.value;
+      const to = noteTo.value;
+      if (from === to) return;
+      const gain = Math.max(0, Math.min(1.5, Number(noteGain.value) / 100));
+      const existing = patch.edges.find((e) => e.kind === 'note' && e.from === from && e.to === to);
+      if (existing) existing.gain = gain;
+      else patch.edges.push({ from, to, gain, kind: 'note' });
+      this.changed(`Note route ${from} → ${to}`);
+      this.render();
+    };
+    const noteAdd = h('div', 'studio-grid');
+    noteAdd.append(field('From', noteFrom), field('To', noteTo), field('Level %', noteGain), addNote);
+    noteCard.append(noteAdd);
+    this.body.append(noteCard);
+
     const notes = h('div', 'studio-card');
     notes.append(h('div', 'studio-card-head', 'Note destinations'));
     const noteGrid = h('div', 'studio-grid');
@@ -676,7 +894,7 @@ export class Studio {
         select.append(opt);
       });
       select.onchange = () => {
-        patch.edges = patch.edges.filter((e) => !(e.from === `track:${ti}` && e.to.startsWith('inst:')));
+        patch.edges = patch.edges.filter((e) => !(e.kind !== 'note' && e.kind !== 'audio' && e.from === `track:${ti}` && e.to.startsWith('inst:')));
         if (select.value === 'cell') {
           track.inst = undefined;
         } else {

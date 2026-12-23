@@ -19,7 +19,9 @@ mod engine;
 #[cfg(target_os = "macos")]
 mod ffi;
 mod info;
+mod ladspa;
 mod midi;
+mod paulstretch;
 mod plaits;
 mod plugin;
 mod rt;
@@ -479,6 +481,7 @@ fn scan_all() -> Vec<info::PluginInfo> {
             });
         }
     }
+    list.extend(ladspa::scan());
     list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     list
 }
@@ -511,6 +514,11 @@ fn instantiate_plugin(id: &str, sr: f64, max_block: usize) -> Result<(Plugin, St
         let p = vst3::Vst3Instance::load(id, sr, max_block)?;
         let name = p.name.clone();
         return Ok((Plugin::Vst3(Box::new(p)), name));
+    }
+    if id.starts_with("ladspa:") {
+        let p = ladspa::LadspaInstance::load(id, sr, max_block)?;
+        let name = p.name.clone();
+        return Ok((Plugin::Ladspa(Box::new(p)), name));
     }
     if id.starts_with("clap:") {
         if sandbox::wanted() {
@@ -816,6 +824,54 @@ fn parse_filter(v: &serde_json::Value) -> Option<crate::synth::FilterChain> {
 /// One stage of a chain, for a place that holds a single filter — a return bus —
 /// rather than a whole insert chain. Parsed by the same code, so a return's
 /// filter and a device in an insert chain are the same numbers.
+/// Route node number for one audio graph name: `inst:N`, `return:N`, or
+/// `master`. Nodes run forward only: instruments, then returns, then master.
+fn parse_route_node(name: &str) -> Option<usize> {
+    if name == "master" {
+        return Some(engine::MAX_INST + crate::synth::MAX_RETURN);
+    }
+    if let Some(rest) = name.strip_prefix("inst:") {
+        let i: usize = rest.parse().ok()?;
+        return (i < engine::MAX_INST).then_some(i);
+    }
+    if let Some(rest) = name.strip_prefix("return:") {
+        let r: usize = rest.parse().ok()?;
+        return (r < crate::synth::MAX_RETURN).then_some(engine::MAX_INST + r);
+    }
+    None
+}
+
+/// Parse the `edges` of a `routes` message. Backward edges, self edges and
+/// unknown nodes are dropped rather than failing the whole graph.
+fn parse_routes(v: &serde_json::Value) -> Vec<engine::AudioRoute> {
+    let mut out = Vec::new();
+    let Some(list) = v.get("edges").and_then(|x| x.as_array()) else {
+        return out;
+    };
+    let master = engine::MAX_INST + crate::synth::MAX_RETURN;
+    for edge in list.iter().take(128) {
+        let Some(from) = edge.get("from").and_then(|x| x.as_str()).and_then(parse_route_node) else {
+            continue;
+        };
+        let Some(to) = edge.get("to").and_then(|x| x.as_str()).and_then(parse_route_node) else {
+            continue;
+        };
+        if from >= master || to <= from {
+            continue;
+        }
+        // A return feeds a later return or the master, never an instrument.
+        if from >= engine::MAX_INST && to < engine::MAX_INST {
+            continue;
+        }
+        out.push(engine::AudioRoute {
+            from,
+            to,
+            gain: jf(edge, "gain").clamp(0.0, 2.0),
+        });
+    }
+    out
+}
+
 fn parse_stage(v: &serde_json::Value) -> Option<crate::synth::FilterStage> {
     let wrapped = serde_json::json!({ "stages": [v] });
     parse_filter(&wrapped)?.stages.into_iter().next()
@@ -919,7 +975,113 @@ fn parse_sample_spec(v: &serde_json::Value) -> Option<crate::synth::SampleSpec> 
                 1.0
             }
         },
+        ps: v.get("ps").and_then(parse_paulstretch),
     })
+}
+
+/// A free envelope: `{enabled, smooth, cosine, points: [[x, y], ...]}`.
+fn parse_free_curve(v: &serde_json::Value) -> crate::paulstretch::FreeCurve {
+    let mut curve = crate::paulstretch::FreeCurve::default();
+    if !v.is_object() {
+        return curve;
+    }
+    curve.enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false);
+    curve.smooth = jf(v, "smooth").clamp(0.0, 1.0);
+    curve.cosine = v.get("cosine").and_then(|x| x.as_bool()).unwrap_or(false);
+    if let Some(points) = v.get("points").and_then(|x| x.as_array()) {
+        let out: Vec<(f32, f32)> = points
+            .iter()
+            .filter_map(|p| {
+                let a = p.as_array()?;
+                if a.len() < 2 {
+                    return None;
+                }
+                let x = a[0].as_f64()? as f32;
+                let y = a[1].as_f64()? as f32;
+                if x.is_finite() && y.is_finite() {
+                    Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !out.is_empty() {
+            curve.points = out;
+        }
+    }
+    curve
+}
+
+/// PaulStretch settings on a sample payload. Every field is optional; a
+/// missing one takes the default the PaulStretch GUI starts with.
+fn parse_paulstretch(v: &serde_json::Value) -> Option<crate::paulstretch::PaulStretchSpec> {
+    if !v.is_object() {
+        return None;
+    }
+    let mut spec = crate::paulstretch::PaulStretchSpec::default();
+    let jb = |key: &str| v.get(key).and_then(|x| x.as_bool()).unwrap_or(false);
+    if let Some(s) = v.get("stretch").and_then(|x| x.as_f64()) {
+        if s.is_finite() {
+            spec.stretch = s.clamp(0.01, 1e18);
+        }
+    }
+    spec.mode = ju(v, "mode").min(2) as u8;
+    let ws = ju(v, "windowSize");
+    if ws > 0 {
+        spec.window_size = ws.clamp(8, 32768) as u32;
+    }
+    spec.window = ju(v, "window").min(4) as u8;
+    spec.onset = jf(v, "onset").clamp(0.0, 0.999);
+    spec.freeze = jb("freeze");
+    spec.pitch_on = jb("pitchOn");
+    spec.pitch_cents = jf(v, "pitchCents").clamp(-7200.0, 7200.0);
+    spec.octave_on = jb("octaveOn");
+    if let Some(o) = v.get("octave").and_then(|x| x.as_array()) {
+        for (i, slot) in spec.octave.iter_mut().enumerate() {
+            if let Some(n) = o.get(i).and_then(|x| x.as_f64()) {
+                *slot = (n as f32).clamp(-4.0, 4.0);
+            }
+        }
+    }
+    spec.freq_shift_on = jb("freqShiftOn");
+    spec.freq_shift = jf(v, "freqShift").clamp(-24000.0, 24000.0);
+    spec.harmonics_on = jb("harmonicsOn");
+    if let Some(h) = v.get("harmonics") {
+        spec.harmonics.freq = jf(h, "freq").clamp(10.0, 12000.0);
+        spec.harmonics.bandwidth = jf(h, "bandwidth").clamp(0.0, 4800.0);
+        spec.harmonics.count = ju(h, "count").clamp(1, 100) as u32;
+        spec.harmonics.gauss = h.get("gauss").and_then(|x| x.as_bool()).unwrap_or(false);
+    }
+    spec.tonal_on = jb("tonalOn");
+    if let Some(t) = v.get("tonal") {
+        spec.tonal.preserve = jf(t, "preserve").clamp(-2.0, 2.0);
+        spec.tonal.bandwidth = jf(t, "bandwidth").clamp(0.0, 2.0);
+    }
+    spec.spread_on = jb("spreadOn");
+    spec.spread = jf(v, "spread").clamp(0.0, 2.0);
+    spec.filter_on = jb("filterOn");
+    if let Some(f) = v.get("filter") {
+        spec.filter.low = jf(f, "low").clamp(0.0, 24000.0);
+        spec.filter.high = jf(f, "high").clamp(0.0, 24000.0);
+        spec.filter.hdamp = jf(f, "hdamp").clamp(0.0, 2.0);
+        spec.filter.stop = f.get("stop").and_then(|x| x.as_bool()).unwrap_or(false);
+    }
+    spec.comp_on = jb("compOn");
+    spec.comp_power = jf(v, "compPower").clamp(-4.0, 4.0);
+    if let Some(c) = v.get("freeFilter") {
+        spec.free_filter = parse_free_curve(c);
+    }
+    if let Some(c) = v.get("stretchCurve") {
+        spec.stretch_curve = parse_free_curve(c);
+    }
+    spec.binaural_on = jb("binauralOn");
+    spec.binaural_mode = ju(v, "binauralMode").min(2) as u8;
+    spec.binaural_mono = jf(v, "binauralMono").clamp(0.0, 1.0);
+    spec.binaural_hz = jf(v, "binauralHz").clamp(0.0, 2000.0);
+    if let Some(c) = v.get("binauralCurve") {
+        spec.binaural_curve = parse_free_curve(c);
+    }
+    Some(spec)
 }
 
 /// A sample window: `{start, end, loop, loopStart, loopEnd}`, every position a
@@ -1087,6 +1249,13 @@ fn run_message(
             pan: jf(v, "pan"),
         }),
         "master" => emit(Cmd::Master(jf(v, "v"))),
+        // The modular audio graph: `on` false is the fixed mixer. With `on`
+        // true the listed edges replace every instrument/return output edge;
+        // an empty list therefore silences the output on purpose.
+        "routes" => emit(Cmd::Routes {
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
+            edges: parse_routes(v),
+        }),
         "start" => emit(Cmd::Start),
         "stop" => emit(Cmd::Stop),
         "panic" => emit(Cmd::Panic),
@@ -2754,6 +2923,19 @@ fn main() {
             clap::probe_bundle(std::path::Path::new(&path));
             Ok(())
         }
+        Some("--ladspa-probe") => {
+            let path = args.get(2).cloned().unwrap_or_default();
+            ladspa::probe_file(std::path::Path::new(&path));
+            Ok(())
+        }
+        Some("--ladspa-paths") => {
+            for root in ladspa::scan_roots() {
+                println!("{}", root.display());
+            }
+            let list = ladspa::scan();
+            println!("{}", serde_json::to_string_pretty(&list).unwrap_or_default());
+            Ok(())
+        }
         Some("--dsp-bench") => {
             // A fixed load, timed: sixteen instruments each holding eight track
             // notes, rendered as fast as the CPU can. `DSP_BENCH_SAMPLE=1` sends
@@ -2919,6 +3101,34 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_routes_message_keeps_only_forward_audio_edges() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{
+                "t": "routes", "on": true,
+                "edges": [
+                    {"from": "inst:0", "to": "inst:1", "gain": 0.5},
+                    {"from": "inst:1", "to": "master", "gain": 1},
+                    {"from": "inst:1", "to": "inst:0", "gain": 1},
+                    {"from": "return:0", "to": "inst:0", "gain": 1},
+                    {"from": "return:0", "to": "return:1", "gain": 0.7},
+                    {"from": "inst:0", "to": "return:2", "gain": 0.25},
+                    {"from": "nope", "to": "master", "gain": 1},
+                    {"from": "master", "to": "master", "gain": 1}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let edges = parse_routes(&v);
+        assert_eq!(edges.len(), 4, "kept {}", edges.len());
+        let master = engine::MAX_INST + crate::synth::MAX_RETURN;
+        assert!(edges.iter().any(|e| e.from == 0 && e.to == 1 && (e.gain - 0.5).abs() < 1e-6));
+        assert!(edges.iter().any(|e| e.from == 1 && e.to == master));
+        assert!(edges.iter().any(|e| e.from == engine::MAX_INST && e.to == engine::MAX_INST + 1));
+        assert!(edges.iter().any(|e| e.from == 0 && e.to == engine::MAX_INST + 2));
+        assert!(!edges.iter().any(|e| e.from == master));
+    }
 
     /// The chain a note message carries: stages in order, plus the kijambiya's
     /// gate. This is the wire format the UI builds, so it is worth pinning.
@@ -3481,5 +3691,78 @@ mod rt_proof {
         assert_eq!(allocs_after - allocs, 0, "the render path allocated");
         assert_eq!(frees_after - frees, 0, "the render path freed");
         assert!(freed > 0, "nothing came back to be freed");
+    }
+}
+
+#[cfg(test)]
+mod ps_parse_tests {
+    use super::*;
+
+    #[test]
+    fn a_paulstretch_sample_payload_parses_every_control() {
+        let v = serde_json::json!({
+            "id": "s",
+            "ratio": 1.0,
+            "gain": 1.0,
+            "ps": {
+                "stretch": 32.5, "mode": 1, "windowSize": 2048, "window": 4,
+                "onset": 0.5, "freeze": true,
+                "pitchOn": true, "pitchCents": -300.0,
+                "octaveOn": true, "octave": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+                "freqShiftOn": true, "freqShift": 12.5,
+                "harmonicsOn": true, "harmonics": {"freq": 220, "bandwidth": 30, "count": 8, "gauss": true},
+                "tonalOn": true, "tonal": {"preserve": -0.25, "bandwidth": 0.4},
+                "spreadOn": true, "spread": 0.6,
+                "filterOn": true, "filter": {"low": 100, "high": 8000, "hdamp": 0.3, "stop": true},
+                "compOn": true, "compPower": 0.7,
+                "freeFilter": {"enabled": true, "smooth": 0.4, "cosine": true, "points": [[0, 0.25], [1, 0.75]]},
+                "stretchCurve": {"enabled": true, "smooth": 0.0, "cosine": false, "points": [[0, 0.4], [1, 0.6]]},
+                "binauralOn": true, "binauralMode": 2, "binauralMono": 0.25, "binauralHz": 8.0,
+                "binauralCurve": {"enabled": true, "smooth": 0.0, "cosine": false, "points": [[0, 0.1], [1, 0.5]]}
+            }
+        });
+        let spec = parse_sample_spec(&v).expect("sample spec");
+        let ps = spec.ps.expect("paulstretch settings");
+        assert_eq!(ps.stretch, 32.5);
+        assert_eq!(ps.mode, 1);
+        assert_eq!(ps.window_size, 2048);
+        assert_eq!(ps.window, 4);
+        assert_eq!(ps.onset, 0.5);
+        assert!(ps.freeze);
+        assert!(ps.pitch_on);
+        assert_eq!(ps.pitch_cents, -300.0);
+        assert!(ps.octave_on);
+        assert_eq!(ps.octave, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+        assert!(ps.freq_shift_on);
+        assert_eq!(ps.freq_shift, 12.5);
+        assert!(ps.harmonics_on);
+        assert_eq!(ps.harmonics.freq, 220.0);
+        assert_eq!(ps.harmonics.count, 8);
+        assert!(ps.harmonics.gauss);
+        assert!(ps.tonal_on);
+        assert_eq!(ps.tonal.preserve, -0.25);
+        assert!(ps.spread_on);
+        assert_eq!(ps.spread, 0.6);
+        assert!(ps.filter_on);
+        assert!(ps.filter.stop);
+        assert_eq!(ps.filter.high, 8000.0);
+        assert!(ps.comp_on);
+        assert_eq!(ps.comp_power, 0.7);
+        assert!(ps.free_filter.enabled && ps.free_filter.cosine);
+        assert_eq!(ps.free_filter.smooth, 0.4);
+        assert_eq!(ps.free_filter.points, vec![(0.0, 0.25), (1.0, 0.75)]);
+        assert!(ps.stretch_curve.enabled);
+        assert!(ps.binaural_on);
+        assert_eq!(ps.binaural_mode, 2);
+        assert_eq!(ps.binaural_mono, 0.25);
+        assert_eq!(ps.binaural_hz, 8.0);
+        assert!(ps.binaural_curve.enabled);
+    }
+
+    #[test]
+    fn a_sample_without_paulstretch_stays_plain() {
+        let v = serde_json::json!({"id": "s", "ratio": 1.0});
+        let spec = parse_sample_spec(&v).expect("sample spec");
+        assert!(spec.ps.is_none());
     }
 }

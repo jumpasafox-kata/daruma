@@ -10,12 +10,18 @@ the current release.
 
 | Host | Contents | Status | Notes |
 | --- | --- | --- | --- |
-| GitHub Releases | 8 files: 6 builds + source + `SHA256SUMS` | Live, canonical | Public, no login; all assets checked 2026-12-22. Global CDN. |
-| Yandex Disk | Earlier macOS, Linux and source files; no Windows installer; own `SHA256SUMS` | Live | Public folder; can show a captcha; different builds from GitHub. |
-| Gumroad | Earlier macOS DMG and source archive; checksums on the listing | Live | Optional listing; macOS-only storefront copy. |
+| GitHub Releases | 0.1.0: 8 files (6 builds + source + `SHA256SUMS`). 0.2.0: prepared, not yet published | Live, canonical | Public, no login; all 0.1.0 assets checked 2026-12-22. Global CDN. |
+| Yandex Disk | Earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live | Public folder; can show a captcha; different builds from GitHub. Not updated to 0.2.0. |
+| Gumroad | Earlier macOS DMG and 0.1.0 source archive; checksums on the listing | Live | Optional listing; macOS-only storefront copy. Not updated to 0.2.0. |
 | Gitee | China mirror; no Windows installer | Private | Public switch blocked until a phone number is bound; do not link. |
-| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> |
-| itch.io | Planned page + 8 release files | Not created | Copy and cover are ready in `brand/dist/itch/`. |
+| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/>. The repo copy links 0.2.0 downloads and goes live on the next `main` push; `v0.2.0` links return 404 until the release exists. |
+| itch.io | Planned page + 8 release files | Not created | Copy and cover are ready in `brand/dist/itch/` for 0.1.0. |
+
+The 0.2.0 language update is prepared in the repo at version 0.2.0. When the
+`v0.2.0` GitHub Release is published, GitHub Releases becomes the only host for
+the 0.2.0 builds and `daruma-0.2.0-source.tar.gz`. Yandex Disk and Gumroad stay
+labeled as earlier 0.1.0 builds with their own checksums until new files are
+uploaded, checked against a matching `SHA256SUMS`, and recorded here.
 
 No live mirror is hosted or operated for Africa. GitHub Releases uses a global
 CDN, but it is not an Africa-local mirror.

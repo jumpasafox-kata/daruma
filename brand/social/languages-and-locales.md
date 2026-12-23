@@ -1,4 +1,4 @@
-# Languages and locales — Daruma 0.1.0
+# Languages and locales — Daruma 0.2.0
 
 Companion to [README.md](README.md) and [calendar-and-posts.md](calendar-and-posts.md).
 Run this audit again before any release that claims a new language.
@@ -10,19 +10,21 @@ Run this audit again before any release that claims a new language.
 | App interface | **Six interface languages (draft translations):** English, Russian, Simplified Chinese (`zh-Hans`), Spanish, French and Arabic (right-to-left). Preferences → Language stores `daruma.locale`; with no saved choice the app follows the system language. Source: `src/i18n.ts` and `src/locales/`. Interface chrome, the native desktop menu (rebuilt in the chosen language through `set_menu_locale`), the Help sheet (58 translated HTML blocks) and the Guide tutorial steps: the Workflow/Guide manual prose and canvas labels stay English. Native review pending. |
 | App note names | **21 notation views**, not UI languages: Names, Glyphs, Hex, I Ching, Maqam, Arabic, Farsi, Russian, Chinese, Japanese, Korean, French, Spanish, Inuktitut, Runic, Ogham, Old Hungarian, Coptic, Gothic, Sargam, Jianpu. They change note labels only. French uses fixed-do (`Do Ré Mi Fa Sol La Si`, sharp = `dièse`) and works for France and francophone Africa; no separate note-name table is needed for African French. |
 | Manual (`docs/MANUAL.md`) | English only. |
-| Project page (`brand/site/`) | English only. |
+| Project page (`brand/site/`) | **Six languages (draft):** English, Russian, Simplified Chinese (`zh-Hans`), Spanish, French and Arabic, with a language switcher; Arabic lays out right to left. |
 | Gumroad and itch copy | English only. |
 | Tutorial videos | English on-screen captions only. |
 | Social kit bios | English, Spanish, Brazilian Portuguese, Portuguese (Portugal), Japanese, Simplified Chinese, German, French (France, West/Central Africa example, Maghreb example), plus draft Arabic, Kiswahili and Afrikaans bios. No human review of the drafts yet. |
-| Social captions and calendar | English launch copy; draft localized launch captions for the French variants, Spanish, Portuguese (Portugal), Arabic, Kiswahili and Afrikaans are in `calendar-and-posts.md`. The Week 2 localization test schedules `fr-FR`, `fr-SN`, `es` and `ja` clip captions; none posted yet. |
+| Social captions and calendar | The 0.2.0 kit in `language-update.md` has announcement copy in six languages, localized short posts, separate Discord and Telegram copy, and a RedNote post and shot list (drafts, native review pending). `calendar-and-posts.md` holds the 0.1.0 launch copy plus draft localized launch captions for the French variants, Spanish, Portuguese (Portugal), Arabic, Kiswahili and Afrikaans. Nothing posted yet. |
 
 **Answer: partly.** The app UI switches between English, Russian, Simplified
 Chinese, Spanish, French and Arabic (draft interface translations; the Workflow
 manual prose, `docs/MANUAL.md` and canvas labels stay English; the native
 desktop menu, the Help sheet and the Guide tutorial steps follow the chosen
-language). The social kit has partial language coverage: bios and draft launch
-captions now exist for the priority locales below, but no single "all
-languages" set can ship at once. The tiers below set a realistic order.
+language). The 0.2.0 kit covers the six interface languages for announcement
+copy, short posts, Discord, Telegram and RedNote. The social kit has partial
+language coverage beyond those: bios and draft launch captions exist for the
+priority locales below, but no single "all languages" set can ship at once.
+The tiers below set a realistic order.
 
 ## Locale rules
 
@@ -93,11 +95,11 @@ country tag when a caption is written.
 
 ## Caption adaptation rules
 
-- For 0.1.0, say the app has English plus draft interface translations in
-  Russian, Simplified Chinese, Spanish, French and Arabic; the native desktop
-  menu, the Help sheet and the Guide tutorial steps follow the chosen language,
-  while the Workflow manual and `docs/MANUAL.md` stay English. Do not imply the
-  translations are reviewed.
+- For 0.2.0, say the interface, Help sheet, Guide tutorial steps and desktop
+  menu come in six languages: English, Russian, Simplified Chinese, Spanish,
+  French and Arabic. All translations except English are drafts; the Workflow
+  manual prose and `docs/MANUAL.md` stay English. Do not imply the translations
+  are reviewed.
 - Keep product facts exact in every language: free, GPL-3.0-or-later, macOS 12+
   (Apple silicon and Intel), Windows x86_64, Linux x86_64/arm64, unsigned
   macOS/Windows builds.
@@ -111,9 +113,9 @@ country tag when a caption is written.
 
 ## App localization — first pass done, review pending
 
-The 0.1.0 app has a source-keyed translation layer (`src/i18n.ts`):
+The 0.2.0 app has a source-keyed translation layer (`src/i18n.ts`):
 
-1. `src/locales/en.json` is the English catalog (1,804 strings), extracted by
+1. `src/locales/en.json` is the English catalog (1,930 strings), extracted by
    `python3 scripts/i18n-catalog.py --write` from `index.html` and `src/*.ts`.
 2. Preferences → Language selects English, Russian, Simplified Chinese
    (`zh-Hans`), Spanish, French or Arabic. The choice is stored as

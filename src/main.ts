@@ -3,6 +3,8 @@ import { activeLocale, initI18n, setLocale, t as translate, type Locale } from '
 import type { TrackerEngine } from './backend';
 import type { MeterState } from './sequencer';
 import { MAX_INSERTS, NativeEngine, type PluginInfo, type PluginParam } from './native';
+import { defaultPaulStretch, normalisePaulStretch } from './paulstretch';
+import { renderPaulStretchControls } from './psui';
 import {
   EUCLID_DEFAULT_VOL,
   euclidRows,
@@ -129,6 +131,7 @@ import { adoptFrozenLane, chooseFreezeLane, exclusiveTrackInstruments, frozenTra
 import { printScore } from './score';
 import { comboMatches, loadKeymap, type LearnedControl } from './learn';
 import { rowSeconds } from './timing';
+import { settleTake, takeNoteLine, type MidiTakeNote } from './miditake';
 import { VideoSync, videoClock } from './video';
 import {
   LISSAJOUS_MODES,
@@ -4777,7 +4780,35 @@ function renderSampleZones(parent: HTMLElement, inst: Instrument, instIndex: num
     loop.append(box, document.createTextNode(' Loop'));
     sub.appendChild(loop);
 
-    row.append(top, sub);
+    // PaulStretch is opt-in per zone: its settings are only created when the
+    // panel is first opened, so an ordinary sampler zone keeps the plain read
+    // head and sends no spectral settings in its notes.
+    const psWrap = div('zone-ps');
+    const psDetails = document.createElement('details');
+    psDetails.className = 'zone-ps-details';
+    const psSummary = document.createElement('summary');
+    psSummary.textContent = 'PaulStretch';
+    psDetails.appendChild(psSummary);
+    psDetails.appendChild(psWrap);
+    let psBuilt = false;
+    psDetails.addEventListener('toggle', () => {
+      if (!psDetails.open || psBuilt) return;
+      if (!zone.ps) zone.ps = defaultPaulStretch();
+      psBuilt = true;
+      psWrap.replaceChildren();
+      if (zone.ps) renderPaulStretchControls(psWrap, zone.ps, (label) => commit(label, true));
+      const clear = button('Clear PaulStretch', 'preset');
+      clear.onclick = () => {
+        zone.ps = undefined;
+        psBuilt = false;
+        psWrap.replaceChildren();
+        psDetails.open = false;
+        commit('zone paulstretch off', true);
+      };
+      psWrap.appendChild(clear);
+      commit('zone paulstretch', true);
+    });
+    row.append(psDetails);
     parent.appendChild(row);
   });
 
@@ -9390,8 +9421,9 @@ function normaliseSong(raw: unknown, liveBank?: Record<string, SampleData>): Son
         crossfade: Math.round(num('crossfade', 0, 4096, 0)),
         pitch: num('pitch', -4800, 4800, 0),
         stretch: num('stretch', 0.125, 8, 1),
-        mode: raw.mode === 'granular' ? 'granular' : 'resample',
+        mode: raw.mode === 'granular' ? 'granular' : raw.mode === 'paulstretch' ? 'paulstretch' : 'resample',
         grain: num('grain', 5, 500, 60),
+        ...(raw.ps || raw.mode === 'paulstretch' ? { ps: normalisePaulStretch(raw.ps) } : {}),
       } as NonNullable<Song['clips']>[number];
     });
   // A freeze is only usable while both its sample and its whole-song clip are
@@ -9858,6 +9890,107 @@ function renderLegend(): void {
 /* ------------------------------------------------------------------- midi */
 
 /** A controller note: audition it, and write it into the pattern as typed. */
+let midiRec = false;
+let midiTake: MidiTakeNote[] = [];
+let pendingTake: MidiTakeNote[] = [];
+/** When the row under the playhead started, for a take note's in-row timing. */
+let rowStartedAt = performance.now();
+
+function setMidiRec(on: boolean): void {
+  midiRec = on;
+  const b = $('btn-midi-rec') as HTMLButtonElement | null;
+  if (b) b.classList.toggle('on', on);
+  if (on) {
+    setStatus('MIDI record armed — start playback and play notes; stop to review the take');
+  } else if (midiTake.length > 0) {
+    finishMidiTake();
+  } else {
+    setStatus('MIDI record off');
+  }
+}
+
+/** Hand the captured notes to the post-MIDI-record window, when there are any. */
+function finishMidiTake(): void {
+  const take = midiTake;
+  midiTake = [];
+  midiRec = false;
+  const b = $('btn-midi-rec') as HTMLButtonElement | null;
+  if (b) b.classList.remove('on');
+  if (take.length === 0) return;
+  pendingTake = take;
+  showTakeWindow();
+}
+
+function showTakeWindow(): void {
+  const summary = $('midi-take-summary');
+  const quant = $('midi-take-quantize') as HTMLInputElement;
+  const mono = $('midi-take-mono') as HTMLInputElement;
+  const list = $('midi-take-list');
+  const paint = (): void => {
+    const settled = settleTake(
+      pendingTake,
+      (p) => state.song.patterns[p]?.lines ?? 1,
+      { quantize: quant.checked, monophonic: mono.checked },
+    );
+    summary.textContent = `${pendingTake.length} recorded note${pendingTake.length === 1 ? '' : 's'} → ${settled.length} to write`;
+    list.replaceChildren();
+    for (const n of settled) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = takeNoteLine(
+        n,
+        state.song.patterns[n.pattern]?.name ?? `Pattern ${n.pattern}`,
+        state.song.tracks[n.track]?.name ?? `Track ${n.track}`,
+      );
+      list.append(chip);
+    }
+  };
+  quant.onchange = paint;
+  mono.onchange = paint;
+  paint();
+  $('midi-take-modal').classList.remove('hidden');
+  setStatus(`Recorded ${pendingTake.length} MIDI note${pendingTake.length === 1 ? '' : 's'} — review the take`);
+}
+
+function closeTakeWindow(): void {
+  $('midi-take-modal').classList.add('hidden');
+  pendingTake = [];
+}
+
+function applyPendingTake(): void {
+  if (pendingTake.length === 0) {
+    closeTakeWindow();
+    return;
+  }
+  const quant = ($('midi-take-quantize') as HTMLInputElement).checked;
+  const mono = ($('midi-take-mono') as HTMLInputElement).checked;
+  const settled = settleTake(
+    pendingTake,
+    (p) => state.song.patterns[p]?.lines ?? 1,
+    { quantize: quant, monophonic: mono },
+  );
+  let written = 0;
+  for (const n of settled) {
+    const cell = state.song.patterns[n.pattern]?.rows[n.row]?.[n.track];
+    if (!cell) continue;
+    cell.note = Math.round(n.degree);
+    cell.chord = undefined;
+    cell.inst = n.inst;
+    cell.vol = Math.max(0, Math.min(64, Math.round(n.vel * 64)));
+    written += 1;
+  }
+  closeTakeWindow();
+  if (written === 0) {
+    setStatus('The take had no row to write to');
+    return;
+  }
+  commit('MIDI take');
+  engine.sendSongState(state.song);
+  nativeEngine.sendSongState(state.song);
+  view.setPattern(state.patternIndex);
+  setStatus(`Wrote ${written} recorded note${written === 1 ? '' : 's'} to the pattern`);
+}
+
 function handleMidiNote(note: number, vel: number, on: boolean): void {
   if (!on) {
     engine.noteOff(state.instrument);
@@ -9873,6 +10006,18 @@ function handleMidiNote(note: number, vel: number, on: boolean): void {
   if (!inst) return;
   const hz = hzOf(t, degree);
   engine.noteOn(hz, state.instrument, inst, Math.max(0.05, vel));
+  if (midiRec && playAt) {
+    const patIdx = state.song.order[playAt.order];
+    if (patIdx !== undefined && state.song.patterns[patIdx] && midiTake.length < 4096) {
+      const track = Math.max(0, Math.min(state.song.tracks.length - 1, view.cursor.track));
+      const absRow = orderStartRow(state.song, playAt.order) + playAt.row;
+      const rowMs = Math.max(1, rowSeconds(state.song, absRow) * 1000);
+      const frac = Math.max(0, Math.min(0.999, (performance.now() - rowStartedAt) / rowMs));
+      midiTake.push({ pattern: patIdx, row: playAt.row, frac, track, degree, vel: Math.max(0.05, vel), inst: state.instrument });
+      setStatus(`MIDI recording: ${midiTake.length} note${midiTake.length === 1 ? '' : 's'} — stop to review the take`);
+      return;
+    }
+  }
   view.insertNote(degree);
   setStatus(`MIDI key ${note} → ${noteLabel(t, degree, state.notation)} · ${hz.toFixed(2)} Hz`);
 }
@@ -9886,6 +10031,7 @@ function bindEngine(e: TrackerEngine): void {
 }
 
 function handleRow(order: number, row: number): void {
+  rowStartedAt = performance.now();
   // The first row of a run is where the strips' clock starts. Later rows leave
   // it alone: a gate's own clock runs through a pattern loop, as the host's does.
   if (playAt === null) playClockAt = performance.now();
@@ -9943,7 +10089,8 @@ function clearTransport(): void {
 
 function handleStop(): void {
   clearTransport();
-  setStatus('Stopped');
+  finishMidiTake();
+  if ($('midi-take-modal').classList.contains('hidden')) setStatus('Stopped');
 }
 
 /* -------------------------------------------------------------- native host */
@@ -10756,6 +10903,7 @@ function init(): void {
         for (let ret = 0; ret < MAX_RETURN; ret++) nativeEngine.setSend(i, ret, t.sends?.[ret] ?? 0);
       });
       (state.song.returns ?? []).forEach((bus, i) => nativeEngine.setReturn(i, bus));
+      nativeEngine.sendRoutes(state.song);
       // The patch graph can now write the two audio seqtrack faders as well.
       (state.song.audioTracks ?? []).forEach((lane, i) => {
         const source = lane.freezeOf !== undefined ? state.song.tracks[lane.freezeOf] : undefined;
@@ -11883,6 +12031,16 @@ function init(): void {
   });
 
   $('btn-help-close').onclick = () => $('help-modal').classList.add('hidden');
+  $('btn-midi-rec').onclick = () => setMidiRec(!midiRec);
+  $('btn-take-apply').onclick = () => applyPendingTake();
+  $('btn-take-discard').onclick = () => {
+    closeTakeWindow();
+    setStatus('MIDI take discarded');
+  };
+  $('btn-take-close').onclick = () => {
+    closeTakeWindow();
+    setStatus('MIDI take discarded');
+  };
   $('help-modal').addEventListener('mousedown', (e) => {
     if (e.target === $('help-modal')) $('help-modal').classList.add('hidden');
   });

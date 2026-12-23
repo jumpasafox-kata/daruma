@@ -6,6 +6,7 @@ import { AUDITION_TRACK, AUDITION_VOICES, type TrackerEngine } from './backend';
 import { returnMessage, Sequencer, type MeterState, type Msg } from './sequencer';
 import { filterChain, type FilterChain } from './fx';
 import { bytesToBase64, nearestZone, zoneGain, zoneRatio, zoneWindow } from './samples';
+import { audioRouteEdges } from './routing';
 import type { ScopeFrame } from './scopes';
 import {
   type SmpLfo,
@@ -1113,6 +1114,11 @@ export class NativeEngine implements TrackerEngine {
     for (const [i, bus] of (song.returns ?? []).entries()) {
       events.push(returnMessage(i, bus));
     }
+    // The modular audio graph, when the song has one, runs in the bounce too.
+    {
+      const routes = audioRouteEdges(song);
+      events.push(routes === null ? { t: 'routes', on: false } : { t: 'routes', on: true, edges: routes });
+    }
     // The bounce runs the same matrix as playback, from frame zero.
     song.instruments.forEach((inst, i) => {
       events.push({ t: 'mod', inst: i, mod: normalizeMod(inst.mod) });
@@ -1283,6 +1289,13 @@ export class NativeEngine implements TrackerEngine {
     this.post(returnMessage(index, bus));
   }
 
+  /** The modular audio graph, or null for the fixed mixer. */
+  sendRoutes(song: Song): void {
+    if (!this.connected) return;
+    const edges = audioRouteEdges(song);
+    this.post(edges === null ? { t: 'routes', on: false } : { t: 'routes', on: true, edges });
+  }
+
   /** The song's tempo, one message for every instrument's transport ramp. */
   setTempo(bpm: number): void {
     if (!this.connected || !Number.isFinite(bpm)) return;
@@ -1318,6 +1331,7 @@ export class NativeEngine implements TrackerEngine {
       this.setVca(i, t.vca ?? null);
       for (let ret = 0; ret < MAX_RETURN; ret++) this.setSend(i, ret, t.sends?.[ret] ?? 0);
     });
+    this.sendRoutes(song);
     // Audio lanes are channels above the song tracks, like the clip lane. Their
     // faders and mutes live on the lane, not on an instrument.
     (song.audioTracks ?? []).slice(0, 2).forEach((t, i) => {
@@ -1387,6 +1401,7 @@ export class NativeEngine implements TrackerEngine {
         loop: win.loop,
         loopStart: win.loopStart,
         loopEnd: win.loopEnd,
+        ...(zone.ps ? { ps: zone.ps } : {}),
       },
     };
   }

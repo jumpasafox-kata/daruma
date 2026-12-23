@@ -1,6 +1,7 @@
 import type { AutoCurve } from './automation';
 import { defaultChain, type FilterType, type FxDevice } from './fx';
 import { C0_HZ, edoTuning, type Tuning } from './tuning';
+import type { PaulStretch } from './paulstretch';
 
 /** Note sentinels stored in cell.note. */
 export const NOTE_OFF = -1;
@@ -191,6 +192,9 @@ export interface Zone {
   end: number;
   /** Loop points in frames of the sample; ignored unless `on`. */
   loop: { on: boolean; start: number; end: number };
+  /** PaulStretch settings for notes that land on this zone; absent is the
+   *  ordinary sample read head. */
+  ps?: PaulStretch;
 }
 
 /** A sample window's own LFO: the instrument-wide scan over start, end or the
@@ -256,10 +260,13 @@ export interface AudioClip {
   pitch?: number;
   /** Playback stretch, 1 = the recorded rate. */
   stretch?: number;
-  /** Resample keeps the tape relationship; granular exposes the grain cloud. */
-  mode?: 'resample' | 'granular';
+  /** Resample keeps the tape relationship; granular exposes the grain cloud;
+   *  paulstretch runs the clip through the spectral stretcher. */
+  mode?: 'resample' | 'granular' | 'paulstretch';
   /** Grain length in ms for the granular mode. */
   grain?: number;
+  /** PaulStretch settings for the clip; used when mode is paulstretch. */
+  ps?: PaulStretch;
 }
 
 /** The instrument and degree a clip plays at: the first unmuted zone naming its
@@ -614,10 +621,11 @@ export function voiceModelName(m: VoiceModel): string {
 }
 
 /**
- * A native Sternmull vector source. `shape` selects a ported figure and
- * `params` are in that shape's own units. The shapes are the Kepler–Bouwkamp
- * construction, the sincos demo, line horizon, Nyquist–Shannon and butterfly;
- * later devices append entries here rather than changing the numbering.
+ * A native Sternmull-inspired vector source. `shape` selects a figure and
+ * `params` are in that shape's own units. The first five figures read Sternmull
+ * devices closely; the later ten are creative reinterpretations of the rest of
+ * the device family, and Harmonic bloom is an original bank inspired by sincos
+ * 4001. Later figures append entries here rather than changing the numbering.
  */
 export interface VectorModel {
   shape: number;
@@ -773,6 +781,178 @@ export const VECTOR_SHAPES: VectorShapeSpec[] = [
       { label: 'Flutter', min: 0, max: 1, step: 0.01, def: 0.03, fmt: pct },
       { label: 'Whiny', min: 0, max: 10, step: 0.01, def: 0.5, fmt: (v) => `${v.toFixed(2)} Hz` },
       { label: 'Pitch', min: -12, max: 12, step: 0.01, def: 12, fmt: (v) => v.toFixed(1) },
+    ],
+  },
+  // The ten figures below are creative reinterpretations inspired by Sternmull's
+  // other devices. They keep the device ideas (spore staircases, bubbles, rings,
+  // spirals, bouncing balls, radar, glyph strokes, stars, a harmonic bank) and
+  // are original Rust geometry rather than Max patcher translations. The first
+  // six controls of each are the modulation matrix's shape destinations.
+  {
+    name: 'Spore garden',
+    scope: { hue: 0.12, trail: 0.55, scale: 0.95, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s mushrooms: a creative reinterpretation, not a patcher translation. Grow, Width, Cap and Stem shape each mushroom glyph; Count sets the row; Spread turns it into a staircase; Wobble and Speed sway it; Sharp sharpens the cap and Kick adds a bounce at each cell.',
+    params: [
+      { label: 'Grow', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Count', min: 1, max: 12, step: 1, def: 5, fmt: count },
+      { label: 'Width', min: 0.02, max: 1, step: 0.01, def: 0.45, fmt: pct },
+      { label: 'Cap', min: 0, max: 1, step: 0.01, def: 0.6, fmt: pct },
+      { label: 'Stem', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Spread', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Wobble', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Speed', min: 0, max: 4, step: 0.01, def: 0.5, fmt: (v) => `${v.toFixed(2)} Hz` },
+      { label: 'Sharp', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Kick', min: 0, max: 1, step: 0.01, def: 0.2, fmt: pct },
+    ],
+  },
+  {
+    name: 'Bubble raft',
+    scope: { hue: 0.58, trail: 0.66, scale: 0.9, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s blubb: a creative reinterpretation, not a patcher translation. Bubbles rise and pop from a fixed hash, so every bounce repeats. Size and Density set the raft, Rate and Rise its motion, Wobble and Swirl bend each bubble, and Bright and Scatter colour the ring.',
+    params: [
+      { label: 'Size', min: 0.05, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Rate', min: 0.1, max: 8, step: 0.01, def: 1.5, fmt: (v) => `${v.toFixed(2)} Hz` },
+      { label: 'Density', min: 1, max: 10, step: 1, def: 4, fmt: count },
+      { label: 'Rise', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Wobble', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Swirl', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Bright', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Scatter', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+    ],
+  },
+  {
+    name: 'Tropic rings',
+    scope: { hue: 0.95, trail: 0.58, scale: 0.92, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s trop: a creative reinterpretation, not a patcher translation. Rings stacks circles that shrink and speed up; Count sets the turns; Twist and Spread colour the stack; Orbit, Pulse and Spin move it.',
+    params: [
+      { label: 'Rings', min: 1, max: 8, step: 1, def: 4, fmt: count },
+      { label: 'Count', min: 1, max: 12, step: 1, def: 5, fmt: count },
+      { label: 'Radius', min: 0.1, max: 1, step: 0.01, def: 0.6, fmt: pct },
+      { label: 'Twist', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Orbit', min: 0, max: 2, step: 0.01, def: 0.7, fmt: fixed },
+      { label: 'Spread', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Pulse', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Spin', min: -1, max: 1, step: 0.01, def: 0.2, fmt: fixed },
+    ],
+  },
+  {
+    name: 'Wirdo spirals',
+    scope: { hue: 0.78, trail: 0.7, scale: 0.9, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s wirdo spirals: a creative reinterpretation, not a patcher translation. Arms sets the arm count, Twist the turns, Curl the outward growth, Skew a sideways bend, Warp a ripple, Echo a second arm, Zoom the size and Spin the wall-clock turn.',
+    params: [
+      { label: 'Arms', min: 1, max: 8, step: 1, def: 3, fmt: count },
+      { label: 'Twist', min: 0.5, max: 12, step: 0.01, def: 3, fmt: fixed },
+      { label: 'Curl', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Skew', min: -1, max: 1, step: 0.01, def: 0.2, fmt: fixed },
+      { label: 'Warp', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Echo', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Zoom', min: 0.1, max: 1, step: 0.01, def: 0.7, fmt: pct },
+      { label: 'Spin', min: -2, max: 2, step: 0.01, def: 0.5, fmt: fixed },
+    ],
+  },
+  {
+    name: 'Boing ball',
+    scope: { hue: 0.03, trail: 0.44, scale: 0.92, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s Boing: a creative reinterpretation, not a patcher translation. A ball bounces on a floor and travels along a lissajous path. Bounce, Gravity and Drop shape the arc, Squash and Elastic shape the impact, and Damping, Ratio and Spin move the path.',
+    params: [
+      { label: 'Bounce', min: 1, max: 8, step: 1, def: 3, fmt: count },
+      { label: 'Drop', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Elastic', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Ratio', min: 1, max: 8, step: 0.01, def: 2.5, fmt: fixed },
+      { label: 'Squash', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Spin', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Damping', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Gravity', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+    ],
+  },
+  {
+    name: 'Radar sweep',
+    scope: { hue: 0.42, trail: 0.5, scale: 0.95, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s radar: a creative reinterpretation, not a patcher translation. A rotating beam carries range rings and a tunnel blip. Sweep, Rings, Tunnels and Pulse set the motion; Beam, Trail, Spread, Fade, Kick and Spin shape what the beam shows.',
+    params: [
+      { label: 'Sweep', min: 0.1, max: 6, step: 0.01, def: 1.2, fmt: (v) => `${v.toFixed(2)} Hz` },
+      { label: 'Rings', min: 1, max: 8, step: 1, def: 4, fmt: count },
+      { label: 'Tunnels', min: 1, max: 8, step: 1, def: 3, fmt: count },
+      { label: 'Beam', min: 0, max: 1, step: 0.01, def: 0.7, fmt: pct },
+      { label: 'Trail', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Spread', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Pulse', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Fade', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Kick', min: 0, max: 1, step: 0.01, def: 0.2, fmt: pct },
+      { label: 'Spin', min: -1, max: 1, step: 0.01, def: 0.2, fmt: fixed },
+    ],
+  },
+  {
+    name: 'Fractal spiral',
+    scope: { hue: 0.66, trail: 0.64, scale: 0.9, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s fractal spiral 1.8: a creative reinterpretation, not a patcher translation. Depth stacks turning arms, Scale and Rotate shrink and turn each level, Branches fans them out, and Drift, Echo, Warp and Spin move the whole figure.',
+    params: [
+      { label: 'Depth', min: 1, max: 5, step: 1, def: 3, fmt: count },
+      { label: 'Twist', min: 0.25, max: 8, step: 0.01, def: 2, fmt: fixed },
+      { label: 'Scale', min: 0.2, max: 0.9, step: 0.01, def: 0.55, fmt: pct },
+      { label: 'Rotate', min: 0, max: 1, step: 0.01, def: 0.35, fmt: pct },
+      { label: 'Branches', min: 1, max: 4, step: 1, def: 2, fmt: count },
+      { label: 'Drift', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Echo', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Warp', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Spin', min: -1, max: 1, step: 0.01, def: 0.2, fmt: fixed },
+    ],
+  },
+  {
+    name: 'Glyph writer',
+    scope: { hue: 0.18, trail: 0.7, scale: 0.92, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s text device: a creative reinterpretation, not a patcher translation. A pen walks six short abstract strokes; it writes figures, not readable text. Glyph picks the stroke, Repeat and Space lay out copies, Size and Slant shape the pen, and Jitter, Weight and Echo colour it.',
+    params: [
+      { label: 'Glyph', min: 0, max: 5, step: 1, def: 0, fmt: count },
+      { label: 'Size', min: 0.2, max: 1, step: 0.01, def: 0.7, fmt: pct },
+      { label: 'Slant', min: -1, max: 1, step: 0.01, def: 0.25, fmt: fixed },
+      { label: 'Space', min: 0.1, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Repeat', min: 1, max: 6, step: 1, def: 3, fmt: count },
+      { label: 'Jitter', min: 0, max: 1, step: 0.01, def: 0.1, fmt: pct },
+      { label: 'Weight', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Echo', min: 0, max: 1, step: 0.01, def: 0.2, fmt: pct },
+    ],
+  },
+  {
+    name: 'Starfield',
+    scope: { hue: 0.62, trail: 0.78, scale: 0.95, mode: 4 },
+    hint:
+      'Inspired by Sternmull’s starfield simulation: a creative reinterpretation, not a patcher translation. A fixed hash scatters the stars, so the field repeats instead of using a random stream. Stars, Speed, Spread and Depth set the drift; Warp, Twinkle, Spin and Jitter colour it.',
+    params: [
+      { label: 'Stars', min: 4, max: 64, step: 1, def: 24, fmt: count },
+      { label: 'Speed', min: 0.1, max: 6, step: 0.01, def: 1.2, fmt: (v) => `${v.toFixed(2)} Hz` },
+      { label: 'Spread', min: 0.2, max: 1, step: 0.01, def: 0.7, fmt: pct },
+      { label: 'Depth', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Warp', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+      { label: 'Twinkle', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Spin', min: -1, max: 1, step: 0.01, def: 0.1, fmt: fixed },
+      { label: 'Jitter', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
+    ],
+  },
+  {
+    name: 'Harmonic bloom',
+    scope: { hue: 0.3, trail: 0.5, scale: 0.92, mode: 4 },
+    hint:
+      'An original eight-partial stereo bank inspired by the idea of Sternmull’s sincos 4001, not a port of its graph. Spread and Fine detune the partials, Odd/Even and Tilt balance them, Phase and Shimmer move them, and Stereo, Focus and Bloom set the figure.',
+    params: [
+      { label: 'Spread', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Fine', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Odd', min: 0, max: 1, step: 0.01, def: 0.6, fmt: pct },
+      { label: 'Even', min: 0, max: 1, step: 0.01, def: 0.4, fmt: pct },
+      { label: 'Tilt', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Phase', min: 0, max: 1, step: 0.01, def: 0.25, fmt: pct },
+      { label: 'Shimmer', min: 0, max: 1, step: 0.01, def: 0.2, fmt: pct },
+      { label: 'Stereo', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Focus', min: 0, max: 1, step: 0.01, def: 0.5, fmt: pct },
+      { label: 'Bloom', min: 0, max: 1, step: 0.01, def: 0.3, fmt: pct },
     ],
   },
 ];
@@ -938,18 +1118,25 @@ export interface PatchNode {
   name: string;
 }
 
-/** A send from a track to a return, a track or return into the master, or a
- *  track's note events into an instrument. */
+/** A send from a track to a return, a track or return into the master, a
+ *  track's note events into an instrument or another track, or an audio edge
+ *  between instrument channels, returns and the master. */
 export interface PatchEdge {
   from: string;
   to: string;
-  /** 0..1 send level. */
+  /** 0..1 send level; for note edges it scales note velocity. */
   gain: number;
+  /** `audio` edges replace the fixed mixer routing; `note` edges add free note
+   *  connections. Absent edges are the original fader/send/single-destination
+   *  controls. */
+  kind?: 'audio' | 'note';
 }
 
 export interface PatchGraph {
   nodes: PatchNode[];
   edges: PatchEdge[];
+  /** True when `audio` edges replace the fixed instrument/return routing. */
+  audioRouted?: boolean;
 }
 
 /** One CC-to-control assignment, saved with the song. */

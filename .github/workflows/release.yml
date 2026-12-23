@@ -51,6 +51,11 @@ jobs:
     needs: preflight
     uses: ./.github/workflows/windows.yml
 
+  native:
+    name: Native app and web archive
+    needs: preflight
+    uses: ./.github/workflows/native-app.yml
+
   macos:
     name: macOS universal DMG
     needs: preflight
@@ -124,7 +129,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [preflight, linux, windows, macos]
+    needs: [preflight, linux, windows, macos, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

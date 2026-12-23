@@ -6,6 +6,7 @@
 // by id, so two zones (or two instruments) can share one buffer.
 
 import { defaultInstrument, type Instrument, type SampleData, type Zone } from './song';
+import { normalisePaulStretch } from './paulstretch';
 
 /** A sample as it appears in a project file: 16-bit PCM, channels interleaved. */
 export interface SampleJSON {
@@ -262,6 +263,7 @@ export function normaliseZones(raw: unknown): Zone[] {
         start: Math.max(0, wholeNumber(v.loop?.start, 0)),
         end: Math.max(0, wholeNumber(v.loop?.end, 0)),
       },
+      ...(v.ps ? { ps: normalisePaulStretch(v.ps) } : {}),
     });
   }
   return out;

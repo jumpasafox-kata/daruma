@@ -162,6 +162,15 @@ pub enum Retired {
     Event(Ev),
 }
 
+/// One audio edge in the modular graph. Nodes are numbered in signal order:
+/// instruments first, then return buses, then the master. An edge only points
+/// forward, so the graph is always acyclic and needs no delay or solver.
+pub struct AudioRoute {
+    pub from: usize,
+    pub to: usize,
+    pub gain: f32,
+}
+
 pub enum Cmd {
     SetPlugin {
         inst: usize,
@@ -298,6 +307,9 @@ pub enum Cmd {
         sample: Arc<SampleBuf>,
     },
     Master(f32),
+    /// Replace the audio graph. `false` restores the fixed mixer: every
+    /// instrument to the master and every return to the master.
+    Routes { on: bool, edges: Vec<AudioRoute> },
     Start,
     Stop,
     Panic,
@@ -553,6 +565,7 @@ impl InstSlot {
                         ratio: 1.0,
                         win: SampleWindow::full(),
                         gain: 1.0,
+                        ps: None,
                     },
                     None,
                     trk,
@@ -771,6 +784,14 @@ pub struct Engine {
     /// One buffer per return, `max_block` frames apart: where the sends land
     /// before the return filters them.
     send_mix: Vec<f32>,
+    /// Per-instrument post-insert stereo buses and per-return routed inputs,
+    /// used when a modular route table is active.
+    bus_l: Vec<f32>,
+    bus_r: Vec<f32>,
+    ret_l: Vec<f32>,
+    ret_r: Vec<f32>,
+    routes: Vec<AudioRoute>,
+    routes_active: bool,
     pub peaks: [f32; MAX_INST],
     /// The song's samples, decoded once and shared by every note that names one.
     samples: HashMap<String, Arc<SampleBuf>>,
@@ -819,6 +840,12 @@ impl Engine {
                 })
                 .collect(),
             send_mix: vec![0.0; MAX_RETURN * max_block],
+            bus_l: vec![0.0; MAX_INST * max_block],
+            bus_r: vec![0.0; MAX_INST * max_block],
+            ret_l: vec![0.0; MAX_RETURN * max_block],
+            ret_r: vec![0.0; MAX_RETURN * max_block],
+            routes: Vec::new(),
+            routes_active: false,
             peaks: [0.0; MAX_INST],
             samples: HashMap::new(),
             track_audible: [true; MAX_TRACK],
@@ -1023,6 +1050,10 @@ impl Engine {
                 }
             }
             Cmd::Master(v) => self.master = v.clamp(0.0, 2.0),
+            Cmd::Routes { on, edges } => {
+                self.routes_active = on;
+                self.routes = edges;
+            }
             Cmd::Start => {
                 self.frame = -PREROLL_FRAMES;
                 self.playing = true;
@@ -1383,6 +1414,16 @@ impl Engine {
         for r in 0..MAX_RETURN {
             let at = r * stride;
             self.send_mix[at..at + n].fill(0.0);
+            let ret_at = r * stride;
+            self.ret_l[ret_at..ret_at + n].fill(0.0);
+            self.ret_r[ret_at..ret_at + n].fill(0.0);
+        }
+        out_l[start..start + n].fill(0.0);
+        out_r[start..start + n].fill(0.0);
+        for inst in 0..MAX_INST {
+            let at = inst * stride;
+            self.bus_l[at..at + n].fill(0.0);
+            self.bus_r[at..at + n].fill(0.0);
         }
         // Drive is a transport ramp, not a side effect of a sounding voice: put
         // every synth on the engine's phase before the idle slots are skipped.
@@ -1390,6 +1431,12 @@ impl Engine {
             slot.synth.set_drive(self.transport_drive);
         }
         let send_mix: &mut [f32] = &mut self.send_mix;
+        let routes = &self.routes;
+        let routes_on = self.routes_active;
+        let bus_l = &mut self.bus_l;
+        let bus_r = &mut self.bus_r;
+        let ret_l = &mut self.ret_l;
+        let ret_r = &mut self.ret_r;
         // The key table as the last segment left it: every duck in this segment
         // follows that. What this segment renders becomes the next segment's
         // keys, so a channel can key from a channel either side of it.
@@ -1504,8 +1551,8 @@ impl Engine {
                     };
                     let xl = cl * ducked * gain * gl * fader;
                     let xr = cr * ducked * gain * gr * fader;
-                    out_l[start + i] += xl;
-                    out_r[start + i] += xr;
+                    bus_l[inst * stride + i] += xl;
+                    bus_r[inst * stride + i] += xr;
                     // Sends are mono, so a stereo plugin's copy is summed down.
                     let mono = (xl + xr) * 0.5;
                     for ret in 0..MAX_RETURN {
@@ -1558,8 +1605,8 @@ impl Engine {
                 for i in 0..n {
                     let xl = scratch_l[i] * gain * gl;
                     let xr = scratch_r[i] * gain * gr;
-                    out_l[start + i] += xl;
-                    out_r[start + i] += xr;
+                    bus_l[inst * stride + i] += xl;
+                    bus_r[inst * stride + i] += xr;
                     let a = xl.abs().max(xr.abs());
                     if a > mx {
                         mx = a;
@@ -1571,8 +1618,52 @@ impl Engine {
             }
         }
 
+        // Modular routing: each instrument's post-insert, post-fader audio
+        // sits in its own bus. Without a route table the buses go straight to
+        // the master and the returns come back as before. With one, every
+        // edge is taken from the table: instruments can feed other
+        // instruments, returns or the master, and returns can feed later
+        // returns or the master. Forward-only edges keep the graph acyclic.
+        let master_node = MAX_INST + MAX_RETURN;
+        for src in 0..MAX_INST {
+            let src_at = src * stride;
+            if routes_on {
+                for edge in routes.iter().filter(|e| e.from == src) {
+                    let g = edge.gain;
+                    if g <= 0.0001 {
+                        continue;
+                    }
+                    if edge.to == master_node {
+                        for i in 0..n {
+                            out_l[start + i] += bus_l[src_at + i] * g;
+                            out_r[start + i] += bus_r[src_at + i] * g;
+                        }
+                    } else if edge.to < MAX_INST {
+                        if edge.to > src {
+                            let dst = edge.to * stride;
+                            for i in 0..n {
+                                bus_l[dst + i] += bus_l[src_at + i] * g;
+                                bus_r[dst + i] += bus_r[src_at + i] * g;
+                            }
+                        }
+                    } else if edge.to < master_node {
+                        let dst = (edge.to - MAX_INST) * stride;
+                        for i in 0..n {
+                            ret_l[dst + i] += bus_l[src_at + i] * g;
+                            ret_r[dst + i] += bus_r[src_at + i] * g;
+                        }
+                    }
+                }
+            } else {
+                for i in 0..n {
+                    out_l[start + i] += bus_l[src_at + i];
+                    out_r[start + i] += bus_r[src_at + i];
+                }
+            }
+        }
         // The return buses come back in here, after every track has added its
-        // sends: one filter stage, then the bus level and pan.
+        // sends: routed inputs and sends sum to mono, pass one filter stage,
+        // then the bus level and pan.
         for r in 0..MAX_RETURN {
             let bus = &mut self.returns[r];
             if bus.gain <= 0.0001 {
@@ -1580,20 +1671,37 @@ impl Engine {
             }
             let (rgl, rgr) = pan_gains(bus.pan);
             let gain = bus.gain;
+            let rat = r * stride;
             // A bus can be a key too, so what it returns is what a duck reading
             // it follows.
             let mut el = 0.0f64;
             let mut er = 0.0f64;
             for i in 0..n {
-                let x = send_mix[r * stride + i];
+                let x = send_mix[rat + i] + 0.5 * (ret_l[rat + i] + ret_r[rat + i]);
                 let y = match bus.stage.as_mut() {
                     Some(stage) => stage.process(x),
                     None => x,
                 };
                 let a = y * gain * rgl;
                 let b = y * gain * rgr;
-                out_l[start + i] += a;
-                out_r[start + i] += b;
+                if routes_on {
+                    for edge in routes.iter().filter(|e| e.from == MAX_INST + r) {
+                        if edge.gain <= 0.0001 {
+                            continue;
+                        }
+                        if edge.to == master_node {
+                            out_l[start + i] += a * edge.gain;
+                            out_r[start + i] += b * edge.gain;
+                        } else if edge.to > MAX_INST + r && edge.to < master_node {
+                            let dst = (edge.to - MAX_INST) * stride;
+                            ret_l[dst + i] += a * edge.gain;
+                            ret_r[dst + i] += b * edge.gain;
+                        }
+                    }
+                } else {
+                    out_l[start + i] += a;
+                    out_r[start + i] += b;
+                }
                 el += (a * a) as f64;
                 er += (b * b) as f64;
             }
@@ -1784,6 +1892,81 @@ mod tests {
             return 0.0;
         }
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn modular_routes_replace_the_fixed_mixer_graph() {
+        // One note on instrument 0, rendered under a chosen audio graph. The
+        // tail RMS is compared between graphs, so the same envelope and
+        // limiter are in play for every case.
+        fn tail(edges: Option<Vec<AudioRoute>>) -> f32 {
+            let mut eng = Engine::new(48_000.0, 256);
+            eng.apply_cmd(Cmd::Master(1.0));
+            eng.apply_cmd(Cmd::Mix { inst: 0, gain: 1.0, pan: 0.5 });
+            eng.apply_cmd(Cmd::Mix { inst: 1, gain: 1.0, pan: 0.5 });
+            if let Some(edges) = edges {
+                eng.apply_cmd(Cmd::Routes { on: true, edges });
+            }
+            eng.apply_cmd(Cmd::Start);
+            eng.push_ev(Ev {
+                at: 0,
+                kind: EvKind::NoteOn {
+                    inst: 0,
+                    trk: 0,
+                    hz: 220.0,
+                    vel: 1.0,
+                    gate: 0,
+                    filt: None,
+                    src: false,
+                    sample: None,
+                },
+            });
+            let mut l = vec![0.0f32; 256];
+            let mut r = vec![0.0f32; 256];
+            let mut out = Vec::new();
+            for block in 0..48 {
+                l.fill(0.0);
+                r.fill(0.0);
+                eng.render(&mut l, &mut r);
+                if block >= 30 {
+                    out.extend_from_slice(&l);
+                }
+            }
+            rms_slice(&out)
+        }
+        let master = MAX_INST + MAX_RETURN;
+        let base = tail(None);
+        assert!(base > 0.001, "dry note is silent: {base}");
+        let empty = tail(Some(Vec::new()));
+        assert!(
+            empty < base * 0.05,
+            "an empty route graph still made sound: {empty} vs {base}"
+        );
+        let half = tail(Some(vec![AudioRoute {
+            from: 0,
+            to: master,
+            gain: 0.5,
+        }]));
+        assert!(
+            half > base * 0.4 && half < base * 0.6,
+            "edge gain 0.5 gave {half} against {base}"
+        );
+        // Instrument 0 into instrument 1, then instrument 1 into the master:
+        // the chain carries the same signal at unity.
+        let chained = tail(Some(vec![
+            AudioRoute { from: 0, to: 1, gain: 1.0 },
+            AudioRoute { from: 1, to: master, gain: 1.0 },
+        ]));
+        assert!(
+            (chained - base).abs() < base * 0.05,
+            "instrument chain changed the level: {chained} vs {base}"
+        );
+        // Through return bus 0 instead of straight to the master.
+        let via_return = tail(Some(vec![
+            AudioRoute { from: 0, to: MAX_INST, gain: 1.0 },
+            AudioRoute { from: MAX_INST, to: master, gain: 1.0 },
+        ]));
+        assert!(via_return > 0.001, "return route is silent: {via_return}");
     }
 
     #[test]

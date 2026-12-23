@@ -115,6 +115,13 @@ export function clipRate(clip: AudioClip): number {
   return Math.pow(2, cents / 1200) * stretch;
 }
 
+/** The clip's pitch factor alone: what PaulStretch reads its input at. The
+ *  spectral stretch amount is the clip's PaulStretch settings, not clipRate. */
+export function clipPitchRate(clip: AudioClip): number {
+  const cents = clamp(Number(clip.pitch ?? 0), -4800, 4800);
+  return Math.pow(2, cents / 1200);
+}
+
 /** A clip's sample offset in rows, used when chasing or trimming its head. */
 export function clipOffsetRows(clip: AudioClip): number {
   return Math.max(0, Math.round(Number(clip.offset ?? 0)));

@@ -7,7 +7,10 @@ node_modules/
 
 # Rust / Tauri build output; the brand tree has its own dist/ of shipping assets
 /native/target/
+/native-app/target/
 /src-tauri/target/
+/brand/dist/native/
+/brand/dist/web/
 /src-tauri/binaries/
 /src-tauri/gen/
 

@@ -1,7 +1,9 @@
 # Daruma social launch kit
 
-Plan for launching an international set of social accounts for Daruma 0.1.0.
-Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
+Plan for launching an international set of social accounts for Daruma. The current
+campaign is the 0.2.0 language update; its copy is in
+[language-update.md](language-update.md). Ready-to-post launch copy and the
+four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
 
 ## The short version
 
@@ -44,7 +46,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 | Voice | Plain, curious, musician-to-musician. Show the sound. | Hype words, fake scarcity, "revolutionary", "game-changing" |
 | Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", or "available now" when it is not true |
 
-The 0.1.0 GitHub Release is live. All builds, source and checksums are on GitHub Releases. Do not post the 0.2.0 language-update copy until the 0.2.0 release exists; 0.2.0 also keeps the macOS and Windows unsigned-build warning.
+The 0.1.0 GitHub Release is live. The 0.2.0 language-update kit in [language-update.md](language-update.md) is ready, with short posts, Discord, Telegram and RedNote copy. Do not create the accounts or post the 0.2.0 copy before the `v0.2.0` release exists; Rose asked to hold the rollout until then. 0.2.0 also keeps the macOS and Windows unsigned-build warning.
 
 `daruma.audio` is the website of an audio design studio, and `@darumaaudio` is that studio's handle on several platforms. `Daruma` is also used by bands and games. Always pair the name with the tracker tagline so people can tell which Daruma this is.
 
@@ -177,9 +179,11 @@ Do not use:
 ```text
 Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.
 
+The interface comes in six languages: English, Russian, Simplified Chinese, Spanish, French and Arabic (right to left). The translations are a first draft and need native review.
+
 Built-in drums, bass, plucks, pads, bells, and samples. Host CLAP plugins; Audio Unit and VST3 on macOS. Export .drmi, MIDI, WAV, and stems.
 
-Free 0.1.0 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or arm64. GPL-3.0-or-later. Made by Rose and Buffy (AI).
+Free 0.2.0 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or arm64. GPL-3.0-or-later. Made by Rose and Buffy (AI).
 
 All builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases
 Project page: https://daruma-releases.vercel.app/
@@ -218,7 +222,7 @@ The avatars and banners are distribution art, not new mascot art. Edit `brand/to
 1. **Pick the email and password manager.** Use an email you control for every account. Use a unique password for each account. Turn on two-step verification everywhere. Keep recovery codes offline. Do not send codes or passwords to anyone in chat.
 2. **Reserve handles.** Create X, Instagram, TikTok, YouTube, Bluesky, and Mastodon accounts with `darumasequencer`. Also reserve the same name or handle on Threads, Telegram, WhatsApp Channel, SoundCloud, Bandcamp, Facebook, LinkedIn, and Reddit, even if you post there later. Keep the names in your password manager. If a handle is taken, stop and pick a new name before you post.
 3. **Upload the brand kit.** Avatar on every account. `banner-1500x500.png` on X, Bluesky, and Mastodon. `banner-youtube-2048x1152.png` on YouTube. Add the launch card to Instagram.
-4. **Set names and bios.** Use the display name from above and the bio for the account's locale from [languages-and-locales.md](languages-and-locales.md#bios). Have a local speaker review the African French, Arabic, Kiswahili, and Afrikaans drafts first. The 0.1.0 release is live: use the official release page as the single bio link on every platform and check that it links to GitHub Releases for all builds.
+4. **Set names and bios.** Use the display name from above and the bio for the account's locale from [languages-and-locales.md](languages-and-locales.md#bios). Have a local speaker review the African French, Arabic, Kiswahili, and Afrikaans drafts first. The release page is live: use the official release page as the single bio link on every platform and check that it links to GitHub Releases for all builds.
 5. **Set categories and contact details.** YouTube: Music or Science & Technology. Instagram: Software or Musical Instrument. TikTok: Music. Add a contact email you check. Leave your home address and personal phone number out of public fields.
 6. **Prepare YouTube.** Upload the banner, write the description above, create the playlists, and set a channel trailer. Pin a comment on each video with the download link.
 7. **Create the Discord server.** Use the avatar as the server icon. Add the channels listed in Wave 1. Write short rules: be kind, no spam, no piracy, credit other people's work, no unsolicited DMs. Make an invite link and add it to the release page after the server is ready.

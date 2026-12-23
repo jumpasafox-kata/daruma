@@ -7,6 +7,7 @@
 //! accident.
 
 use crate::clap::ClapInstance;
+use crate::ladspa::LadspaInstance;
 use crate::sandbox::Sandbox;
 #[cfg(target_os = "macos")]
 use crate::au::AuInstance;
@@ -51,6 +52,8 @@ pub enum Plugin {
     #[cfg(target_os = "macos")]
     Au(Box<AuInstance>),
     Clap(Box<ClapInstance>),
+    /// A LADSPA effect: audio in and audio out, controls, no editor.
+    Ladspa(Box<LadspaInstance>),
     #[cfg(target_os = "macos")]
     Vst3(Box<Vst3Instance>),
     /// A plugin living in its own process. It answers the same interface, but
@@ -64,6 +67,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => &p.name,
             Plugin::Clap(p) => &p.name,
+            Plugin::Ladspa(p) => &p.name,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => &p.name,
             Plugin::Sandbox(p) => &p.name,
@@ -75,6 +79,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.last_status,
             Plugin::Clap(p) => p.last_status,
+            Plugin::Ladspa(_) => 0,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.last_status,
             Plugin::Sandbox(_) => 0,
@@ -86,6 +91,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.renders,
             Plugin::Clap(p) => p.renders,
+            Plugin::Ladspa(p) => p.renders,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.renders,
             Plugin::Sandbox(_) => 0,
@@ -104,6 +110,9 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.attach_editor(parent, window),
             Plugin::Clap(p) => p.attach_editor(parent, window),
+            Plugin::Ladspa(_) => Err(
+                "LADSPA plugins have no editor — use the parameter sheet".into(),
+            ),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.attach_editor(parent, window),
             Plugin::Sandbox(_) => Err(
@@ -120,6 +129,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.parameters(),
             Plugin::Clap(p) => p.parameters(),
+            Plugin::Ladspa(p) => p.parameters(),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.parameters(),
             Plugin::Sandbox(p) => p.parameters(),
@@ -134,6 +144,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.set_parameter(id, value),
             Plugin::Clap(p) => p.set_parameter(id, value),
+            Plugin::Ladspa(p) => p.set_parameter(id, value),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.set_parameter(id, value),
             Plugin::Sandbox(p) => p.set_parameter(id, value),
@@ -151,6 +162,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.resize_editor(w, h),
             Plugin::Clap(p) => p.resize_editor(w, h),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.resize_editor(w, h),
             Plugin::Sandbox(_) => {}
@@ -162,6 +174,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.detach_editor(),
             Plugin::Clap(p) => p.detach_editor(),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.detach_editor(),
             Plugin::Sandbox(_) => {}
@@ -174,6 +187,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.takes_input(),
             Plugin::Clap(p) => p.takes_input(),
+            Plugin::Ladspa(_) => true,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.takes_input(),
             Plugin::Sandbox(_) => false,
@@ -187,6 +201,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.process_insert(l, r),
             Plugin::Clap(p) => p.process_insert(l, r),
+            Plugin::Ladspa(p) => p.process(l, r),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.process_insert(l, r),
             Plugin::Sandbox(_) => false,
@@ -205,6 +220,7 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.bend_cents(ch, cents),
+            Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.bend_cents(ch, cents),
         }
     }
@@ -226,6 +242,7 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
+            Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.prepare_channel(ch),
         }
     }
@@ -241,6 +258,7 @@ impl Plugin {
             Plugin::Clap(p) => p.mpe_start(0, members),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
+            Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.enter_mpe(0, members),
         }
     }
@@ -289,6 +307,7 @@ impl Plugin {
     pub fn latency(&self) -> u32 {
         match self {
             Plugin::Clap(p) => p.latency(),
+            Plugin::Ladspa(_) => 0,
             Plugin::Sandbox(p) => p.latency_frames() as u32,
             // The remaining formats report no latency.
             #[cfg(target_os = "macos")]
@@ -301,6 +320,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.note_on(ch, note, vel),
             Plugin::Clap(p) => p.note_on(ch, note, vel as f32 / 127.0),
+            Plugin::Ladspa(_) => {}
             // VST3 has one mapped pitch-bend parameter per channel and no host
             // MIDI, so every note goes to channel 0 and the bend applies to all.
             #[cfg(target_os = "macos")]
@@ -314,6 +334,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.note_off(ch, note),
             Plugin::Clap(p) => p.note_off(ch, note),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.note_off(0, note),
             Plugin::Sandbox(p) => p.note_off(ch, note),
@@ -326,6 +347,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.channel_volume(ch, v),
             Plugin::Clap(p) => p.midi([0xB0 | (ch & 0x0f), 7, val]),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.channel_volume(ch, v),
             Plugin::Sandbox(p) => p.channel_volume(ch, v),
@@ -342,6 +364,7 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.all_notes_off(),
+            Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.all_notes_off(ch),
         }
     }
@@ -351,6 +374,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.reset(),
             Plugin::Clap(p) => p.reset(),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.reset(),
             Plugin::Sandbox(p) => p.reset(),
@@ -364,6 +388,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.save_state(),
             Plugin::Clap(p) => p.save_state(),
+            Plugin::Ladspa(p) => p.save_state(),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.save_state(),
             // The child owns the patch; nothing is carried across yet, so a
@@ -377,6 +402,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.load_state(data),
             Plugin::Clap(p) => p.load_state(data),
+            Plugin::Ladspa(p) => p.load_state(data),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.load_state(data),
             Plugin::Sandbox(_) => false,
@@ -388,6 +414,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.render(frames),
             Plugin::Clap(p) => p.render(frames),
+            Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.render(frames),
             Plugin::Sandbox(p) => p.render(frames),
@@ -401,6 +428,7 @@ impl Plugin {
     pub fn has_pending_parameters(&self) -> bool {
         match self {
             Plugin::Clap(p) => p.has_pending_parameters(),
+            Plugin::Ladspa(_) => false,
             Plugin::Sandbox(p) => p.has_pending_parameters(),
             #[cfg(target_os = "macos")]
             _ => false,
@@ -412,6 +440,7 @@ impl Plugin {
             #[cfg(target_os = "macos")]
             Plugin::Au(p) => p.buffers(),
             Plugin::Clap(p) => p.buffers(),
+            Plugin::Ladspa(_) => (&[], &[]),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.buffers(),
             Plugin::Sandbox(p) => p.buffers(),

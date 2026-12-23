@@ -72,12 +72,13 @@ contains `"projectName": "daruma-releases"` before you deploy.
 Check the live page:
 
 ```
-curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.1.0/'
+curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.2.0/'
 curl -sS https://daruma-releases.vercel.app/ | grep -ci catbox
 ```
 
 The first command must print `8` (the seven files and `SHA256SUMS`); the second
-must print `0`. Also check that `/README.md`, `/.env.local` and
+must print `0`. The page in this folder links `v0.2.0` archives; those links
+return 404 until the `v0.2.0` GitHub Release exists. Also check that `/README.md`, `/.env.local` and
 `/daruma-0.1.0-x86_64.tar.gz` return 404.
 
 The old deployment also served three local archives

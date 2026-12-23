@@ -28,6 +28,7 @@ import {
   chanceAt,
   clipGainAt,
   clipOffsetRows,
+  clipPitchRate,
   clipRate,
   clipTrackOf,
   duplicateOf,
@@ -35,7 +36,9 @@ import {
   rowsSeconds,
   swingTicks,
 } from './timing';
+import { noteDestinations } from './routing';
 import { nearestZone, zoneFor, zoneGain, zoneRatio, zoneWindow, type SampleWindow } from './samples';
+import { defaultPaulStretch, normalisePaulStretch, type PaulStretch } from './paulstretch';
 import { centsOf, hzOf, type Tuning } from './tuning';
 
 /**
@@ -77,6 +80,7 @@ function voiceMsg(
   samples?: Record<string, SampleData>,
   window: SampleWindow | null = null,
   rateScale = 1,
+  psOverride?: PaulStretch | null,
 ): Msg {
   // An instrument made of samples carries the one its zone picks for this
   // note: which buffer, how much faster to walk it than it was recorded, and the
@@ -101,6 +105,11 @@ function voiceMsg(
         loopStart: win.loopStart,
         loopEnd: win.loopEnd,
       };
+      // PaulStretch travels with the sample payload: a clip override wins over
+      // the zone's own settings. `undefined` inherits the zone, `null` forces
+      // the ordinary read head (a resample or granular clip on a PS zone).
+      const ps = psOverride === undefined ? (zone.ps ?? null) : psOverride;
+      if (ps) sample.ps = ps;
     }
   }
   return {
@@ -591,6 +600,7 @@ export class Sequencer {
     volume = ch.vol,
     windowOverride: SampleWindow | null = null,
     stepStage: FilterStage | null = null,
+    ps?: PaulStretch | null,
   ): Msg {
     const inst = this.song.instruments[ch.inst] ?? this.song.instruments[0];
     const hz = hzOf(this.song.tuning, degree);
@@ -620,6 +630,7 @@ export class Sequencer {
         samples,
         win,
         rateScale,
+        ps,
       );
     }
     // A cutoff lane becomes a lowpass at the head of the note's insert chain,
@@ -640,6 +651,7 @@ export class Sequencer {
       samples,
       win,
       rateScale,
+      ps,
     );
     const p = msg.p as { filt?: FilterChain | null } | undefined;
     if (p) {
@@ -1140,7 +1152,19 @@ export class Sequencer {
         voice.vol = laneLevel;
         const gate = ++this.nextGate;
         const win = this.clipWindow(clip, abs - clip.row);
-        const msg = this.noteOnMsg(tr, voice, sampleVoice.root, 0, clipRate(clip), laneLevel, win);
+        // A PaulStretch clip reads its input at the pitch rate only; how long
+        // it stretches is the clip's PaulStretch amount, not clipRate's tape
+        // stretch. Without its own settings it inherits the zone's.
+        let ps: PaulStretch | null = null;
+        let rate = clipRate(clip);
+        if (clip.mode === 'paulstretch') {
+          const zone = this.song.instruments[sampleVoice.inst]?.zones?.find(
+            (z) => z.sampleId === clip.sampleId && !z.mute,
+          );
+          ps = normalisePaulStretch(clip.ps ?? zone?.ps ?? defaultPaulStretch());
+          rate = clipPitchRate(clip);
+        }
+        const msg = this.noteOnMsg(tr, voice, sampleVoice.root, 0, rate, laneLevel, win, null, ps);
         msg.at = this.frame;
         msg.gate = gate;
         msgs.push(msg);
@@ -1212,6 +1236,48 @@ export class Sequencer {
     }
   }
 
+  /**
+   * Free note connections: when a track has note edges in the patch graph,
+   * each of its note messages is copied to every destination instrument with
+   * the edge level as a velocity/volume scale. A track with no note edges is
+   * untouched and keeps the cell or track instrument.
+   */
+  private applyNoteRoutes(msgs: Msg[]): Msg[] {
+    const noteTypes = new Set(['on', 'off', 'cut', 'vol', 'pitch', 'vib', 'tfilt']);
+    let any = false;
+    for (const tr of this.song.tracks.keys()) {
+      if (noteDestinations(this.song, tr) !== null) {
+        any = true;
+        break;
+      }
+    }
+    if (!any) return msgs;
+    const out: Msg[] = [];
+    for (const m of msgs) {
+      if (!noteTypes.has(m.t)) {
+        out.push(m);
+        continue;
+      }
+      const tr = Number(m.tr ?? m.trk ?? -1);
+      if (!Number.isInteger(tr) || tr < 0 || tr >= this.song.tracks.length) {
+        out.push(m);
+        continue;
+      }
+      const dests = noteDestinations(this.song, tr);
+      if (dests === null) {
+        out.push(m);
+        continue;
+      }
+      for (const dest of dests) {
+        const copy: Msg = { ...m, inst: dest.inst };
+        if (copy.t === 'on') copy.vol = Number(copy.vol ?? 1) * dest.gain;
+        else if (copy.t === 'vol') copy.v = Number(copy.v ?? 1) * dest.gain;
+        out.push(copy);
+      }
+    }
+    return out;
+  }
+
   next(): SeqStep | null {
     if (this.done) return null;
     const frame = this.frame;
@@ -1272,7 +1338,7 @@ export class Sequencer {
       }
     }
 
-    return { frame, msgs, rowStart };
+    return { frame, msgs: this.applyNoteRoutes(msgs), rowStart };
   }
 }
 

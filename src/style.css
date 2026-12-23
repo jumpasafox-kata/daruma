@@ -6462,3 +6462,143 @@ html[dir='rtl'] input[type='text'],
 html[dir='rtl'] input[type='search'] {
   text-align: right;
 }
+
+/* PaulStretch panel: zone card and clip card share these controls. */
+.zone-ps-details {
+  flex: 1 1 100%;
+  margin: 2px 0 4px;
+}
+
+.zone-ps-details summary {
+  cursor: pointer;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.ps-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 6px;
+  font-size: 11px;
+}
+
+.ps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 10px;
+}
+
+.ps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.ps-label {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.ps-num {
+  width: 72px;
+  font-size: 11px;
+}
+
+.ps-select {
+  max-width: 130px;
+  font-size: 11px;
+}
+
+.ps-check,
+.ps-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.ps-sec {
+  border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+  padding-top: 4px;
+}
+
+.ps-sec summary {
+  cursor: pointer;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+
+.ps-curve-wrap {
+  margin-top: 6px;
+}
+
+.ps-curve-title {
+  font-size: 10px;
+  color: var(--dim);
+  margin-bottom: 2px;
+}
+
+.ps-curve-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.ps-curve {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: 66px;
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.3));
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.ps-curve-mid {
+  stroke: var(--line, rgba(128, 128, 128, 0.35));
+  stroke-width: 0.4;
+}
+
+.ps-curve-line {
+  fill: none;
+  stroke: var(--accent, #6cf);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.ps-curve-pt {
+  fill: var(--accent, #6cf);
+  stroke: #000;
+  stroke-width: 0.5;
+  cursor: grab;
+}
+
+.ps-hint,
+.ps-mini {
+  font-size: 9.5px;
+  color: var(--dim);
+}
+
+.ps-mini {
+  background: none;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.4));
+  color: var(--text-2);
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.studio-ps {
+  margin-top: 8px;
+}

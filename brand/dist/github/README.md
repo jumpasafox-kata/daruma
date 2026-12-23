@@ -12,20 +12,26 @@ the assets without signing in. The canonical URL, used in the launch copy, is
 | `preflight` | `ubuntu-24.04` | Runs `scripts/check-release-tree.py` (version consistency, required build inputs, no local-only files), then checks that the tag is `v<package.json version>`. |
 | `linux` | calls `linux.yml` (`ubuntu-24.04` and `ubuntu-24.04-arm`) | `.deb` and `.flatpak` for x86_64 and aarch64, after the package checks and smoke tests. |
 | `windows` | calls `windows.yml` (`windows-latest`) | NSIS installer, after the sidecar and shell tests. |
+| `native` | calls `native-app.yml` (`macos-15`, `ubuntu-24.04`, `windows-latest`) | `daruma-native` archives for macOS arm64, Linux x86_64 and Windows x86_64, plus the `daruma-web` static-site archive. |
 | `macos` | `macos-15` (Apple silicon) | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
 | `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py`, builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
 
-Release assets for 0.1.0:
+Release assets for 0.2.0:
 
-- `Daruma-0.1.0.dmg`
-- `Daruma_0.1.0_x64-setup.exe`
-- `Daruma_0.1.0_amd64.deb`, `Daruma_0.1.0_arm64.deb`
-- `Daruma-0.1.0-x86_64.flatpak`, `Daruma-0.1.0-aarch64.flatpak`
-- `daruma-0.1.0-source.tar.gz`
+- `Daruma-0.2.0.dmg`
+- `Daruma_0.2.0_x64-setup.exe`
+- `Daruma_0.2.0_amd64.deb`, `Daruma_0.2.0_arm64.deb`
+- `Daruma-0.2.0-x86_64.flatpak`, `Daruma-0.2.0-aarch64.flatpak`
+- `daruma-native-0.2.0-macos-arm64.tar.gz`, `daruma-native-0.2.0-linux-x86_64.tar.gz`, `daruma-native-0.2.0-windows-x86_64.zip`
+- `daruma-web-0.2.0.tar.gz`
+- `daruma-0.2.0-source.tar.gz`
 - `SHA256SUMS`
 
-The release body is `brand/dist/github/RELEASE_NOTES.md`. The workflow publishes
-with `GITHUB_TOKEN` (`contents: write` on the `release` job).
+The 0.1.0 release stays online with its own files and `SHA256SUMS`. The release
+body is `brand/dist/github/RELEASE_NOTES.md`, which is now the 0.2.0 text. The
+workflow publishes with `GITHUB_TOKEN` (`contents: write` on the `release` job).
+It reads the version from `package.json`, so no workflow edit is needed for
+0.2.0.
 
 Push tags do not trigger `linux.yml` or `windows.yml` directly; both workflows
 listen to branches only on `push`, and expose `workflow_call` for the release
@@ -69,54 +75,96 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 under a different owner, update those links before launch.
 
 Release status: the 0.1.0 GitHub Release is live and all assets were checked
-without login. The Gumroad listing is published. The Gitee mirror stays private
-until the Gitee account binds a phone number; do not link it until the
-repository is public and the files download without login. The project page at
-<https://daruma-releases.vercel.app/> is deployed from `brand/site/` and links
-GitHub Releases for all builds and source, the earlier Yandex Disk mirror and
-the optional Gumroad listing. It has no old Catbox links. The mirror inventory
-and the Africa-friendly mirror plan (Bunny.net Johannesburg or Cloudflare R2,
-neither live yet) are in `brand/dist/MIRRORS.md`.
+without login. The Gumroad listing is published. The 0.2.0 language update is
+prepared and not yet published: `package.json`, `src-tauri/tauri.conf.json`,
+`src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` are at 0.2.0, and
+`brand/dist/github/RELEASE_NOTES.md` holds the 0.2.0 notes. The Gitee mirror
+stays private until the Gitee account binds a phone number; do not link it
+until the repository is public and the files download without login. The
+project page at <https://daruma-releases.vercel.app/> is deployed from
+`brand/site/` and links GitHub Releases for all builds and source, the earlier
+Yandex Disk mirror and the optional Gumroad listing. It has no old Catbox
+links. The mirror inventory and the Africa-friendly mirror plan (Bunny.net
+Johannesburg or Cloudflare R2, neither live yet) are in `brand/dist/MIRRORS.md`.
 
-1. Commit the full release tree first. The tag commit must contain the
-   workflows, root `README.md`, `LICENSE`, `CREDITS.md`, and the Linux/Windows
-   source that is currently untracked. `.gitignore` keeps `.env`, release
-   binaries, `target/`, `node_modules/`, `brand/dist/gitee/` and
-   `roto-preview.png` out of git. Stage, check, then commit:
+## Prepare and run the 0.2.0 release
+
+Run these steps from the repo root, in order. The 0.2.0 tag must point to a
+commit that contains the localization code, the 0.2.0 version, the 0.2.0 notes
+and the project page with its language switcher. Do not push the tag until the
+worktree checks and the build pass.
+
+1. Check the local state and the version agreement:
+
+   ```sh
+   git status --short
+   python3 scripts/check-release-tree.py --worktree
+   bun run build
+   ```
+
+   `check-release-tree.py --worktree` checks that `package.json`,
+   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+   `native-app/Cargo.toml` all say `0.2.0` and that every required build input
+   exists. `bun run build` includes
+   `scripts/check-i18n.py`. Both must pass.
+
+2. Commit the release tree first. `.gitignore` keeps `.env`, release binaries,
+   `target/`, `node_modules/`, `brand/dist/gitee/` and `roto-preview.png` out of
+   git. Stage the release files, check, then commit:
 
    ```sh
    git add -A
    python3 scripts/check-release-tree.py
    git status --short
-   git commit -m "Prepare Daruma 0.1.0 release"
+   git commit -m "Prepare Daruma 0.2.0 release"
    ```
 
    `check-release-tree.py` fails if a required build input is not staged or if
    a local-only file is staged. Use `git ls-files brand/dist/gitee` and
    `git ls-files roto-preview.png` only to confirm they are absent.
-2. Create the public repository and push the branch:
+
+3. Push the tag first, wait for the release, then push `main`:
 
    ```sh
-   gh repo create jumpasafox-kata/daruma --public --source=. --remote=origin --push
+   git tag -a v0.2.0 -m "Daruma 0.2.0"
+   git push origin v0.2.0
+   # after the Release workflow succeeds and step 5 checks pass:
+   git push origin main
    ```
 
-   The release uses the personal account because `jumpasafox-kata` is not a
-   member of the `StrangeLoopsAudio` organization.
-
-3. Tag and push the release:
-
-   ```sh
-   git tag -a v0.1.0 -m "Daruma 0.1.0"
-   git push origin v0.1.0
-   ```
+   The tag must be `v0.2.0` (`v` plus the `package.json` version), or the
+   `preflight` job fails. Pushing `main` deploys `brand/site/` through Vercel,
+   and the project page in this commit links `v0.2.0` downloads. If `main`
+   goes out before the release exists, those links return 404 until CI
+   finishes.
 
 4. Watch the run and check the release:
 
    ```sh
    gh run list --workflow Release --limit 5
    gh run watch
-   gh release view v0.1.0
+   gh release view v0.2.0
    ```
+
+   The `release` job uploads the 10 0.2.0 build files,
+   `daruma-0.2.0-source.tar.gz` and `SHA256SUMS` (12 files), and publishes
+   `brand/dist/github/RELEASE_NOTES.md` as the release body.
+
+5. Verify without login, then update the mirrors and public copy. Do these
+   steps only after every 0.2.0 asset downloads without a GitHub login and
+   `SHA256SUMS` matches (see the next section). The Yandex Disk mirror and the
+   Gumroad listing still carry earlier 0.1.0 files with their own checksums.
+   Keep their labels as "earlier builds"; do not upload 0.2.0 files there or
+   call them 0.2.0 until they are replaced with matching `SHA256SUMS` and
+   checked. The project page in `brand/site/` already links 0.2.0, so pushing
+   `main` now deploys the 0.2.0 page. Update `brand/dist/MIRRORS.md` to say
+   0.2.0 is published; update `brand/dist/itch/` and `brand/dist/gumroad/`
+   only after their own 0.2.0 files and checksums exist. Commit and push any
+   further changes so the live page stays current.
+
+6. Post the 0.2.0 language-update copy from `brand/social/language-update.md`
+   only after step 5, once the live page shows 0.2.0. Ask a native speaker to
+   check the draft translations first.
 
 ## Verify without login
 
@@ -166,7 +214,8 @@ Run `python3 scripts/check-release-tree.py` without `--worktree` after staging
 the release tree. The local source archive from `HEAD` contains `README.md`,
 `LICENSE`, and `CREDITS.md` only after the release tree is committed.
 
-`assemble-github-release.py` expects one `.dmg`, one Windows installer named
-`Daruma_0.1.0_x64-setup.exe`, two `.deb`, and two `.flatpak` files in its
-downloads folder; it builds the source archive and `SHA256SUMS`. The real Windows
-installer can only be built on Windows or in the GitHub workflow.
+`assemble-github-release.py` reads the version from `package.json` and expects
+one `.dmg`, one Windows installer named `Daruma_0.2.0_x64-setup.exe`, two
+`.deb`, and two `.flatpak` files in its downloads folder; it builds
+`daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The real Windows installer can
+only be built on Windows or in the GitHub workflow.

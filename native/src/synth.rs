@@ -9,6 +9,7 @@
 //! inert when the host is the backend, whether the sounds come from this synth or
 //! from a hosted plugin.
 
+use crate::paulstretch::{PsInput, PsVoice, PaulStretchSpec};
 use crate::plaits::{InstModel, PlaitsNote};
 use crate::vector::{drive_step, VectorModel, VectorNote};
 use std::sync::Arc;
@@ -1225,7 +1226,7 @@ impl SampleBuf {
 
     /// One channel of a sample at a fractional frame, cubic Hermite — the same
     /// curve the worklet's `sampleAt` uses.
-    fn at(&self, channel: usize, pos: f32) -> f32 {
+    pub(crate) fn at(&self, channel: usize, pos: f32) -> f32 {
         let n = self.frames();
         if !(pos >= 0.0) || pos >= n as f32 {
             return 0.0;
@@ -1367,6 +1368,8 @@ pub struct SampleSpec {
     /// Linear gain from the zone's dB, so one zone can sit under another in a
     /// stack without touching the track's fader.
     pub gain: f32,
+    /// PaulStretch settings. None is the ordinary sample read head.
+    pub ps: Option<PaulStretchSpec>,
 }
 
 /// The voice's own two-pole lowpass: the Sound card's Cutoff and Reso. A
@@ -1675,6 +1678,8 @@ struct Voice {
     /// switch cannot leave a stale engine sounding.
     vector: Option<Box<VectorNote>>,
     smp: Option<Arc<SampleBuf>>,
+    /// The PaulStretch source, when this sample voice was started with one.
+    ps: Option<Box<PsVoice>>,
     pos: f32,
     step: f32,
     /// The zone's level trim, applied where the voice's sample is read.
@@ -1728,6 +1733,7 @@ impl Voice {
             plaits: None,
             vector: None,
             smp: None,
+            ps: None,
             pos: 0.0,
             step: 0.0,
             smp_gain: 1.0,
@@ -1773,6 +1779,20 @@ impl Voice {
         self.step = (spec.ratio * s.rate / sr).max(0.0001);
         self.fit_window(sr);
         self.pos = self.start_f;
+        self.ps = spec.ps.as_ref().map(|p| {
+            Box::new(PsVoice::new(
+                p,
+                sr,
+                PsInput {
+                    step: self.step,
+                    start: self.start_f,
+                    end: self.end_f,
+                    loop_on: self.loop_on_f,
+                    loop_start: self.loop_start,
+                    loop_end: self.loop_end,
+                },
+            ))
+        });
     }
 
     /// Turn the fractional window into frames of the buffer this voice holds. The
@@ -2158,6 +2178,7 @@ impl Synth {
         v.duck = None;
         v.src = false;
         v.smp = None;
+        v.ps = None;
         v.vector = None;
         v.note_gate = gate;
         // A note starts its modulators from the top: phases at zero, the
@@ -2815,11 +2836,24 @@ impl Synth {
                 // A sample voice reads its buffer; an oscillator voice runs its
                 // Plaits engine. A sample note with no buffer stays silent and
                 // still follows its envelope.
-                let out = if v.src {
+                let (raw_l, raw_r) = if v.src {
                     // The zone's own trim, read when the note started: it trims
                     // the sample, not the track, so two zones in one stack can
                     // sit at different levels.
-                    v.sample_out() * v.smp_gain
+                    if v.ps.is_some() {
+                        let Voice { smp, ps, .. } = v;
+                        let (l, r, ended) = match (smp.as_ref(), ps.as_mut()) {
+                            (Some(buf), Some(p)) => p.next_frame(buf),
+                            _ => (0.0, 0.0, true),
+                        };
+                        if ended {
+                            v.stage = 4;
+                        }
+                        (l * v.smp_gain, r * v.smp_gain)
+                    } else {
+                        let m = v.sample_out() * v.smp_gain;
+                        (m, m)
+                    }
                 } else {
                     let raw = match v.plaits.as_mut() {
                         Some(p) => p.next_frame(),
@@ -2830,11 +2864,11 @@ impl Synth {
                     let dc = guarded - v.dc_x + self.dc_r * v.dc_y;
                     v.dc_x = guarded;
                     v.dc_y = dc;
-                    dc
+                    (dc, dc)
                 };
                 // The insert chain: serial stages, with a kijambiya's three
                 // channels summed side by side. The same path a sample takes.
-                let so = run_stages_at(&mut v.stages, &mut v.stages_r, out, out, delays, i);
+                let so = run_stages_at(&mut v.stages, &mut v.stages_r, raw_l, raw_r, delays, i);
                 let (mut out_l, mut out_r) = (so.l, so.r);
                 if let Some(gate) = v.gate.as_mut() {
                     let g = gate.next();
@@ -4330,6 +4364,7 @@ mod tests {
             ratio,
             win,
             gain: 1.0,
+            ps: None,
         }
     }
 
@@ -4563,6 +4598,7 @@ mod tests {
                 ratio: 1.0,
                 win,
                 gain: 1.0,
+                ps: None,
             },
             2,
             None,
@@ -4619,6 +4655,7 @@ mod tests {
                 ratio: 1.0,
                 win: frames_window(0.0, 24_000.0, frames as f32),
                 gain: 1.0,
+                ps: None,
             },
             200,
             None,
@@ -5159,5 +5196,52 @@ mod tests {
             .expect("the note is still sounding")
             .model();
         assert_eq!(rest.params, base.params);
+    }
+}
+
+#[cfg(test)]
+mod ps_note_tests {
+    use super::*;
+    use crate::paulstretch::PaulStretchSpec;
+
+    /// A whole sampler note with PaulStretch settings: it must sound through the
+    /// voice's own stereo path and then end with a one-shot window.
+    #[test]
+    fn a_paulstretch_sample_note_sounds_and_ends() {
+        let sr = 48_000.0f32;
+        let pcm: Vec<f32> = (0..48_000)
+            .map(|i| (std::f32::consts::TAU * 440.0 * i as f32 / sr).sin() * 0.5)
+            .collect();
+        let sample = Arc::new(SampleBuf {
+            rate: sr,
+            ch: 1,
+            pcm,
+        });
+        let spec = SampleSpec {
+            id: "s".into(),
+            ratio: 1.0,
+            win: SampleWindow::full(),
+            gain: 1.0,
+            ps: Some(PaulStretchSpec {
+                stretch: 4.0,
+                window_size: 256,
+                ..PaulStretchSpec::default()
+            }),
+        };
+        let mut synth = Synth::new(sr);
+        synth.note_on_sample(440.0, 1.0, None, &spec, Some(sample), 0);
+        let mut l = vec![0.0f32; 256];
+        let mut r = vec![0.0f32; 256];
+        let mut all = Vec::new();
+        for _ in 0..1400 {
+            synth.render(256, &mut l, &mut r);
+            all.extend_from_slice(&l);
+        }
+        let head = &all[1024..48_000];
+        let rms = (head.iter().map(|v| v * v).sum::<f32>() / head.len() as f32).sqrt();
+        assert!(rms > 0.005, "stretched note is silent, rms {rms}");
+        let tail = &all[all.len() - 1024..];
+        let peak = tail.iter().fold(0.0f32, |a, &b| a.max(b.abs()));
+        assert!(peak < 1e-4, "one-shot note did not end, tail peak {peak}");
     }
 }

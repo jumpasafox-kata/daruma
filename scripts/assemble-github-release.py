@@ -40,7 +40,13 @@ def main() -> None:
     copied = {}
     suffixes = (".dmg", ".deb", ".flatpak", ".exe")
     for path in sorted(src.rglob("*")):
-        if not path.is_file() or path.suffix not in suffixes:
+        if not path.is_file():
+            continue
+        native_name = path.name.startswith(("daruma-native-", "daruma-web-"))
+        suffix_ok = path.suffix in suffixes or (
+            native_name and path.name.endswith((".tar.gz", ".zip"))
+        )
+        if not suffix_ok:
             continue
         dest = out / path.name
         if dest.exists():
@@ -55,6 +61,10 @@ def main() -> None:
         f"Daruma_{version}_arm64.deb",
         f"Daruma-{version}-x86_64.flatpak",
         f"Daruma-{version}-aarch64.flatpak",
+        f"daruma-native-{version}-macos-arm64.tar.gz",
+        f"daruma-native-{version}-linux-x86_64.tar.gz",
+        f"daruma-native-{version}-windows-x86_64.zip",
+        f"daruma-web-{version}.tar.gz",
     )
     for name in expected:
         if name not in copied:

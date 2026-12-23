@@ -798,12 +798,27 @@ The promotion kit is in `brand/social/language-update.md`: announcement copy in
 English, Russian, Simplified Chinese, Spanish, French and Arabic, a five-day
 update sequence, hooks, carousel slides, a Short script and reply lines. It is
 linked from `brand/social/calendar-and-posts.md` and `brand/social/README.md`.
-`README.md` now names the six interface languages, and the project page
-(`brand/site/index.html`) has a "Six interface languages" strip and a new meta
-description. The site change is staged for the 0.2.0 release: do not push it
-before the `v0.2.0` builds exist, because the page's download links still point
-to `v0.1.0`. No social accounts exist yet, so nothing was posted; posts also
-wait on native review of the draft translations.
+`README.md` names the six interface languages, and the project page
+(`brand/site/index.html`) has a "Six interface languages" strip, a new meta
+description, and version text, archive links and six language catalogs that
+now say `0.2.0`. The page deploys from `main`: push `main` only after the
+`v0.2.0` release exists, because the `v0.2.0` download links return 404 until
+then. No social accounts exist yet, so nothing was posted; posts also wait on
+native review of the draft translations.
+
+On 2026-12-23 Rose said to hold the social rollout (Discord first, then the
+other platforms) until the `v0.2.0` release exists. Do not create accounts or
+publish posts before then.
+
+A readiness pass on 2026-12-23 fixed these gaps while the rollout waits: the
+native-app CI job installs ALSA, XCB and OpenGL headers; the release-tree
+check lists the native-app and localization inputs; the Flatpak metainfo lists
+0.2.0; the release runbook lists the native and web assets; `social_art.py`
+reads the version from `package.json` and rebuilds the banners and launch card
+as 0.2.0; `language-update.md` has the real release link, localized short
+posts, separate Discord and Telegram copy, and a RedNote post and shot list.
+The release tree is committed now. Push the tag `v0.2.0`, then push `main`
+after the release exists, before any post.
 
 ### Languages, social array and mirrors (0.2.0 update)
 
@@ -816,7 +831,7 @@ as `daruma.locale`, and with no saved choice the app follows
 `navigator.languages`, then falls back to English. `src/i18n.ts` translates the
 rendered DOM (text nodes plus `title`, `placeholder`, `aria-label` and
 `aria-description`) from a source-keyed catalog: `src/locales/en.json` is the
-English key list (1,804 strings) and `src/locales/{ru,zh,es,fr,ar}.json` hold
+English key list (1,930 strings) and `src/locales/{ru,zh,es,fr,ar}.json` hold
 parallel translations of the same length and order. Arabic sets `dir="rtl"`.
 `python3 scripts/i18n-catalog.py --write` rebuilds `en.json` from `index.html`
 and `src/*.ts`; `python3 scripts/check-i18n.py` (`bun run check:i18n`, part of

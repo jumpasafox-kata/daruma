@@ -23,6 +23,12 @@ affected portion.
 
 ## Third-party components and notices
 
+- **PaulStretch** (`native/src/paulstretch.rs`, the PaulStretch panel and its
+  settings) — adapted from PaulStretch / `paulstretch_cpp` by Nasca Octavian
+  Paul, https://github.com/paulnasca/paulstretch_cpp. The source headers license
+  it under GPL-2.0-or-later (version 2 or any later version); the stretch core,
+  spectral effects, free envelopes and binaural beats follow that code.
+
 - **mi-plaits-dsp** (`native/vendor/mi-plaits-dsp`) — MIT License, Copyright
   (c) 2022 Oliver Rockstedt. A Rust port of DSP code from Mutable Instruments
   Plaits; see its `LICENSE.txt`.
@@ -37,7 +43,11 @@ affected portion.
   grant until its terms are confirmed.
 - **Sternmull vector shapes and presets** — `native/src/vector.rs` is an
   independent Rust implementation of geometry from Sternmull's public Max for
-  Live devices, and `src/fx.ts` uses the colour and drawing presets of
+  Live devices: five close readings and ten creative reinterpretations
+  inspired by the rest of the profile (shapes 5–14), written as original
+  figures without copying the patchers. Shape 14 is an original harmonic bank
+  inspired by the idea of `sincos 4001`, not a port of its graph. `src/fx.ts`
+  uses the colour and drawing presets of
   Sternmull's Oscilloscope 2.0. The original devices are reference material,
   are not included, and keep their own terms (CC BY-NC-SA, or no license for
   `sincos 4001`). Credit: Sternmull,

@@ -8,6 +8,7 @@ PNG files to brand/dist/social/. The mascot is not redrawn or changed; this
 only composites the existing icon with the existing storefront palette and type.
 """
 
+import json
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -16,6 +17,8 @@ from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
                      background, font, spaced, spaced_center)
 
 OUT = ROOT / "brand" / "dist" / "social"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+FREE_LINE = f"FREE {VERSION}  \u00b7  GPL-3.0-or-later"
 OUTPUTS = (
     "avatar-1024.png",
     "avatar-512.png",
@@ -40,7 +43,7 @@ def make_wide_banner() -> None:
     spaced(d, (566, 258), "MICROTONAL TRACKER SEQUENCER", font(ARIAL, 23), RED, 4.0)
     d.rectangle((566, 278, 692, 282), fill=RED)
     d.text((560, 356), "Any-EDO tuning. Every degree.", font=font(GEORGIA, 46), fill=WARM, anchor="ls")
-    d.text((566, 412), "FREE 0.1.0  \u00b7  GPL-3.0-or-later",
+    d.text((566, 412), FREE_LINE,
            font=font(ARIAL, 21), fill=MUTED, anchor="ls")
     img.save(OUT / "banner-1500x500.png", "PNG", optimize=True)
 
@@ -53,7 +56,7 @@ def make_youtube_banner() -> None:
     spaced(d, (739, 604), "MICROTONAL TRACKER SEQUENCER", font(ARIAL, 21), RED, 3.4)
     d.rectangle((739, 620, 859, 624), fill=RED)
     d.text((735, 680), "Any-EDO tuning. Every degree.", font=font(GEORGIA, 38), fill=WARM, anchor="ls")
-    d.text((739, 720), "FREE 0.1.0  \u00b7  GPL-3.0-or-later",
+    d.text((739, 720), FREE_LINE,
            font=font(ARIAL, 19), fill=MUTED, anchor="ls")
     img.save(OUT / "banner-youtube-2048x1152.png", "PNG", optimize=True)
 
@@ -67,7 +70,7 @@ def make_launch_card() -> None:
     d.rectangle((480, 910, 600, 914), fill=RED)
     d.text((540, 974), "Any-EDO tuning.", font=font(GEORGIA, 42), fill=WARM, anchor="ms")
     d.text((540, 1026), "Every degree.", font=font(GEORGIA, 42), fill=WARM, anchor="ms")
-    d.text((540, 1166), "FREE 0.1.0  \u00b7  GPL-3.0-or-later",
+    d.text((540, 1166), FREE_LINE,
            font=font(ARIAL, 21), fill=MUTED, anchor="ms")
     d.text((540, 1214), "daruma-releases.vercel.app", font=font(ARIAL, 23), fill=WARM, anchor="ms")
     d.text((540, 1256), "@darumasequencer", font=font(ARIAL, 19), fill=MUTED, anchor="ms")

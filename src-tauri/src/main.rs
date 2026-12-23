@@ -570,20 +570,31 @@ fn supervise(handle: tauri::AppHandle) {
 /// calls a hook the page defines (`window.darumaMenu`), which keeps the menu
 /// free of any JS API dependency.
 fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    build_menu_with(handle, &std::collections::HashMap::new())
+}
+
+/// Build the menu bar using the page's translated labels, keyed by the English
+/// label. A missing key falls back to the English label, so the menu is always
+/// complete even before the page has sent its language.
+fn build_menu_with(
+    handle: &tauri::AppHandle,
+    labels: &std::collections::HashMap<String, String>,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
-    let about = PredefinedMenuItem::about(handle, Some("About Daruma"), None)?;
+    let l = |key: &str| labels.get(key).cloned().unwrap_or_else(|| key.to_string());
+    let about = PredefinedMenuItem::about(handle, Some(l("About Daruma").as_str()), None)?;
     // Hide and Hide Others are macOS window-menu items. Linux has no
     // equivalent, and asking for one there fails the whole menu build.
     #[cfg(not(target_os = "linux"))]
-    let hide = PredefinedMenuItem::hide(handle, None)?;
+    let hide = PredefinedMenuItem::hide(handle, Some(l("Hide").as_str()))?;
     #[cfg(not(target_os = "linux"))]
-    let hide_others = PredefinedMenuItem::hide_others(handle, None)?;
+    let hide_others = PredefinedMenuItem::hide_others(handle, Some(l("Hide Others").as_str()))?;
     // `show_all` has no Windows or Linux equivalent; asking for it there fails,
     // and a menu the app cannot build is a window that never opens.
     #[cfg(target_os = "macos")]
-    let show_all = PredefinedMenuItem::show_all(handle, None)?;
-    let quit = PredefinedMenuItem::quit(handle, Some("Quit Daruma"))?;
+    let show_all = PredefinedMenuItem::show_all(handle, Some(l("Show All").as_str()))?;
+    let quit = PredefinedMenuItem::quit(handle, Some(l("Quit Daruma").as_str()))?;
     let app_menu = Submenu::with_items(
         handle,
         "Daruma",
@@ -605,22 +616,22 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let clear = MenuItem::with_id(
         handle,
         "clear-pattern",
-        "Clear Lane…",
+        l("Clear Lane…"),
         true,
         Some("CmdOrCtrl+Backspace"),
     )?;
-    let undo = MenuItem::with_id(handle, "undo", "Undo", true, Some("CmdOrCtrl+Z"))?;
-    let redo = MenuItem::with_id(handle, "redo", "Redo", true, Some("CmdOrCtrl+Shift+Z"))?;
+    let undo = MenuItem::with_id(handle, "undo", l("Undo"), true, Some("CmdOrCtrl+Z"))?;
+    let redo = MenuItem::with_id(handle, "redo", l("Redo"), true, Some("CmdOrCtrl+Shift+Z"))?;
     let prefs = MenuItem::with_id(
         handle,
         "preferences",
-        "Preferences…",
+        l("Preferences…"),
         true,
         Some("CmdOrCtrl+,"),
     )?;
     let edit = Submenu::with_items(
         handle,
-        "Edit",
+        l("Edit"),
         true,
         &[
             &undo,
@@ -634,8 +645,8 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
 
     // MIDI in and out: the tuning travels as pitch bends, which is what lets a
     // song leave this app and still be the music it was written as.
-    let open = MenuItem::with_id(handle, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
-    let save = MenuItem::with_id(handle, "save", "Save", true, Some("CmdOrCtrl+S"))?;
+    let open = MenuItem::with_id(handle, "open", l("Open…"), true, Some("CmdOrCtrl+O"))?;
+    let save = MenuItem::with_id(handle, "save", l("Save"), true, Some("CmdOrCtrl+S"))?;
     // Save As is its own item because it does its own thing: it names a file in
     // a folder of its own choosing, while Save writes the project it already
     // opened. A name that is already taken there is confirmed, never truncated
@@ -643,22 +654,22 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let save_as = MenuItem::with_id(
         handle,
         "save-as",
-        "Save As…",
+        l("Save As…"),
         true,
         Some("CmdOrCtrl+Shift+S"),
     )?;
-    let midi_out = MenuItem::with_id(handle, "export-midi", "Export MIDI…", true, None::<&str>)?;
-    let midi_in = MenuItem::with_id(handle, "import-midi", "Import MIDI…", true, None::<&str>)?;
+    let midi_out = MenuItem::with_id(handle, "export-midi", l("Export MIDI…"), true, None::<&str>)?;
+    let midi_in = MenuItem::with_id(handle, "import-midi", l("Import MIDI…"), true, None::<&str>)?;
     let export = MenuItem::with_id(
         handle,
         "export",
-        "Export…",
+        l("Export…"),
         true,
         Some("CmdOrCtrl+Shift+E"),
     )?;
     let file = Submenu::with_items(
         handle,
-        "File",
+        l("File"),
         true,
         &[
             &open,
@@ -680,34 +691,34 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let view_pattern = MenuItem::with_id(
         handle,
         "view-pattern",
-        "Pattern",
+        l("Pattern"),
         true,
         Some("CmdOrCtrl+1"),
     )?;
     let view_roll = MenuItem::with_id(
         handle,
         "view-roll",
-        "Piano Roll",
+        l("Piano Roll"),
         true,
         Some("CmdOrCtrl+3"),
     )?;
     let view_arranger = MenuItem::with_id(
         handle,
         "view-arranger",
-        "Arranger",
+        l("Arranger"),
         true,
         Some("CmdOrCtrl+2"),
     )?;
     let arranger_vertical = MenuItem::with_id(
         handle,
         "arranger-vertical",
-        "Vertical Arranger",
+        l("Vertical Arranger"),
         true,
         Some("CmdOrCtrl+Alt+V"),
     )?;
     let view = Submenu::with_items(
         handle,
-        "View",
+        l("View"),
         true,
         &[
             &view_pattern,
@@ -720,76 +731,76 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let chord = MenuItem::with_id(
         handle,
         "pattern-chord",
-        "Chord Wheel",
+        l("Chord Wheel"),
         true,
         Some("CmdOrCtrl+K"),
     )?;
     let spiral = MenuItem::with_id(
         handle,
         "pattern-spiral",
-        "Spiral Keyboard",
+        l("Spiral Keyboard"),
         true,
         Some("CmdOrCtrl+J"),
     )?;
     let euclid = MenuItem::with_id(
         handle,
         "pattern-euclid",
-        "Euclidean Generator…",
+        l("Euclidean Generator…"),
         true,
         Some("CmdOrCtrl+E"),
     )?;
     let generative = MenuItem::with_id(
         handle,
         "pattern-generate",
-        "PolyMetatron…",
+        l("PolyMetatron…"),
         true,
         Some("CmdOrCtrl+G"),
     )?;
     let automation = MenuItem::with_id(
         handle,
         "pattern-automation",
-        "Automation Canvas…",
+        l("Automation Canvas…"),
         true,
         None::<&str>,
     )?;
     let auto_record = MenuItem::with_id(
         handle,
         "pattern-auto-record",
-        "Automation Record",
+        l("Automation Record"),
         true,
         Some("Alt+R"),
     )?;
     let pattern_new = MenuItem::with_id(
         handle,
         "pattern-new",
-        "New Pattern",
+        l("New Pattern"),
         true,
         None::<&str>,
     )?;
     let pattern_dupe = MenuItem::with_id(
         handle,
         "pattern-dupe",
-        "Duplicate Pattern",
+        l("Duplicate Pattern"),
         true,
         None::<&str>,
     )?;
     let order_add = MenuItem::with_id(
         handle,
         "order-add",
-        "Add to Order",
+        l("Add to Order"),
         true,
         None::<&str>,
     )?;
     let order_del = MenuItem::with_id(
         handle,
         "order-del",
-        "Remove from Order",
+        l("Remove from Order"),
         true,
         None::<&str>,
     )?;
     let pattern = Submenu::with_items(
         handle,
-        "Pattern",
+        l("Pattern"),
         true,
         &[
             &chord,
@@ -807,32 +818,32 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
         ],
     )?;
 
-    let follow = MenuItem::with_id(handle, "follow", "Follow Playhead", true, None::<&str>)?;
-    let song_loop = MenuItem::with_id(handle, "song-loop", "Loop Song", true, None::<&str>)?;
+    let follow = MenuItem::with_id(handle, "follow", l("Follow Playhead"), true, None::<&str>)?;
+    let song_loop = MenuItem::with_id(handle, "song-loop", l("Loop Song"), true, None::<&str>)?;
     let pattern_loop = MenuItem::with_id(
         handle,
         "pattern-loop",
-        "Loop Pattern",
+        l("Loop Pattern"),
         true,
         None::<&str>,
     )?;
     let video_load = MenuItem::with_id(
         handle,
         "video-load",
-        "Load Reference Video…",
+        l("Load Reference Video…"),
         true,
         None::<&str>,
     )?;
     let video_remove = MenuItem::with_id(
         handle,
         "video-remove",
-        "Remove Reference Video",
+        l("Remove Reference Video"),
         true,
         None::<&str>,
     )?;
     let song = Submenu::with_items(
         handle,
-        "Song",
+        l("Song"),
         true,
         &[
             &follow,
@@ -847,28 +858,28 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let matrix = MenuItem::with_id(
         handle,
         "instrument-matrix",
-        "Modulation Matrix",
+        l("Modulation Matrix"),
         true,
         Some("CmdOrCtrl+Alt+M"),
     )?;
     let params = MenuItem::with_id(
         handle,
         "instrument-params",
-        "Plugin Parameters…",
+        l("Plugin Parameters…"),
         true,
         Some("CmdOrCtrl+Alt+P"),
     )?;
-    let test = MenuItem::with_id(handle, "instrument-test", "Test Note", true, None::<&str>)?;
+    let test = MenuItem::with_id(handle, "instrument-test", l("Test Note"), true, None::<&str>)?;
     let browser = MenuItem::with_id(
         handle,
         "plugin-browser",
-        "Plugin Browser…",
+        l("Plugin Browser…"),
         true,
         Some("CmdOrCtrl+P"),
     )?;
     let instrument = Submenu::with_items(
         handle,
-        "Instrument",
+        l("Instrument"),
         true,
         &[
             &matrix,
@@ -879,15 +890,15 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
         ],
     )?;
 
-    let guide = MenuItem::with_id(handle, "guide", "Workflow Guide", true, Some("F1"))?;
+    let guide = MenuItem::with_id(handle, "guide", l("Workflow Guide"), true, Some("F1"))?;
     let keymap = MenuItem::with_id(
         handle,
         "keymap",
-        "Keyboard & Manual",
+        l("Keyboard & Manual"),
         true,
         Some("CmdOrCtrl+/"),
     )?;
-    let help = Submenu::with_items(handle, "Help", true, &[&guide, &keymap])?;
+    let help = Submenu::with_items(handle, l("Help"), true, &[&guide, &keymap])?;
 
     Menu::with_items(
         handle,
@@ -902,6 +913,22 @@ fn build_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<taur
             &help,
         ],
     )
+}
+
+/* -------------------------------------------------------------------- menu */
+
+/// Replace the native menu bar with one in the page's chosen language. The page
+/// sends its translated labels keyed by the English label; any label it does not
+/// send stays English. Menu item ids do not change, so the same event handler
+/// keeps routing every command to the page.
+#[tauri::command]
+fn set_menu_locale(
+    app: tauri::AppHandle,
+    labels: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let menu = build_menu_with(&app, &labels).map_err(|e| e.to_string())?;
+    app.set_menu(menu).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /* ------------------------------------------------------------------- saving */
@@ -1246,6 +1273,7 @@ fn hide_native_traffic_lights(window: &tauri::WebviewWindow) {
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            set_menu_locale,
             save_begin,
             save_chunk,
             save_end,

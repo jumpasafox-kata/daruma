@@ -588,6 +588,7 @@ export class Studio {
         'font-size': 11,
         'font-family': 'ui-monospace, monospace',
       });
+      text.dataset.noI18n = '';
       text.textContent = node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name;
       g.append(text);
       el.append(g);

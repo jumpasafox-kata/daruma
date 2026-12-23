@@ -396,9 +396,9 @@
     <div id="help-modal" class="modal hidden">
       <div class="modal-box">
         <button id="btn-help-close" class="modal-close">×</button>
-        <h2>Daruma — keys</h2>
+        <h2 data-help="0">Daruma — keys</h2>
         <div id="keymap" class="keymap" role="group" aria-label="Computer keyboard note map"></div>
-        <div class="chips">
+        <div class="chips" data-help="1">
           <span class="chip"><kbd>↑ ↓ ← →</kbd> move</span>
           <span class="chip"><kbd>Tab</kbd> next track</span>
           <span class="chip"><kbd>PgUp</kbd><kbd>PgDn</kbd> ±16 rows</span>
@@ -416,14 +416,14 @@
         </div>
         <div class="help-grid">
           <div class="help-col">
-            <h3>Notes</h3>
-            <p><kbd>0</kbd> note cut · <kbd>1</kbd> note off — in the note column only</p>
-            <p>Each key is one <em>degree</em> of the current tuning, so a 31-EDO octave spans 31 keys.</p>
-            <p>
+            <h3 data-help="2">Notes</h3>
+            <p data-help="3"><kbd>0</kbd> note cut · <kbd>1</kbd> note off — in the note column only</p>
+            <p data-help="4">Each key is one <em>degree</em> of the current tuning, so a 31-EDO octave spans 31 keys.</p>
+            <p data-help="5">
               A MIDI controller auditions the instrument and writes the note at the cursor, so
               recording with the transport running follows the playhead.
             </p>
-            <p>
+            <p data-help="6">
               <em>Pattern → Chord Wheel</em> — or <kbd>⌘K</kbd>, which opens and closes it — opens a wheel:
               every shape sits on the ring drawn as its
               Lissajous signature — the figure its intervals make in the tuning that is loaded, so a
@@ -431,7 +431,7 @@
               from a 12-EDO one. The panel beside the ring names the shape under the pointer, its
               intervals in the loaded tuning, and its mood.
             </p>
-            <p>
+            <p data-help="7">
               Picking a shape writes it into the pattern at the cursor: the root goes on the cursor's
               track (the note already there stays the root, so a chord harmonises the row) and the other
               voices onto the tracks beside it, replacing the notes they land on. That is one undo step.
@@ -439,7 +439,7 @@
               following tracks on that row, replacing what was there. Shapes are fractions of the
               period, so a major third is a major third in any EDO.
             </p>
-            <p>
+            <p data-help="8">
               A shape can also be <b>dragged out of the ring</b> and let go on any row of the pattern:
               the cell under the pointer is outlined while you carry it, the row you drop on is the
               chord's row and the track you drop on is its bass. Arrow keys walk the ring, <kbd>Enter</kbd>
@@ -447,14 +447,14 @@
               shape rests a moment and then auditions it, through the instrument the cursor's track is
               set to, so the tuning's intervals are heard before anything is written.
             </p>
-            <p>
+            <p data-help="9">
               Both panels carry a <b>rec</b> switch beside their readout. Armed, the hover stops
               being a preview: whatever the pointer rests on long enough to be auditioned is also
               written on the row the transport is sounding, so sweeping the ring or the spiral
               while the song plays builds the pattern in time. Each write is its own undo step, and
               with the transport stopped there is no playhead to land on, so nothing is written.
             </p>
-            <p>
+            <p data-help="10">
               <kbd>⌘J</kbd> or <em>Pattern → Spiral Keyboard</em> opens the spiral keyboard: the same
               degrees laid out as piano keys, wound an octave to a turn. A row of keys runs out of
               room — a 31-EDO octave has 31 of them — so the spiral keeps each octave as one lap and
@@ -468,7 +468,7 @@
               key under the pointer and <kbd>Esc</kbd> closes it. Its <b>rec</b> switch records the
               hovered key at the playhead, the same as the wheel's.
             </p>
-            <p>
+            <p data-help="11">
               <kbd>⌘3</kbd>, <em>View → Piano Roll</em>, or <kbd>Alt</kbd>+<kbd>P</kbd> shows the
               same pattern as a vertical piano roll, the way Radium draws one: time runs down the
               page, the tuning runs across it, and every cell with a note becomes a bar whose length
@@ -492,13 +492,13 @@
               move is one undo step, and the grid, the chord wheel and the spiral read the change
               as soon as it lands.
             </p>
-            <p>
+            <p data-help="12">
               The strip between the row numbers and the first track is the chord column: a row whose
               tracks hold more than one note draws that row's Lissajous signature there, the same
               figure the wheel draws for the shape it spells, and names it — <b>maj</b>, or <b>≈sus2</b>
               with a dashed rule under it when the row is that shape only to within 60 cents.
             </p>
-            <p>
+            <p data-help="13">
               <b>Scale explorer…</b> in the Tuning panel lists every degree of the tuning that is
               loaded: its name, cents, the nearest simple ratio and the gap to it, the nearest 12-TET
               note and how far off it is, and the maqam degree where one names that pitch. The line
@@ -507,7 +507,7 @@
               <code>.scl</code> scale, which has no notation of its own, gets its degrees read out in
               names it can be compared against. Clicking a row sounds that degree.
             </p>
-            <p>
+            <p data-help="14">
               <b>Edit tuning…</b> opens the tuning editor: name an equal division or a scale,
               enter each step in cents or as a ratio, set the period and root, and attach a Scala
               keyboard map. <b>Save to bank</b> keeps the result in <b>My tunings</b> for other songs;
@@ -515,20 +515,20 @@
               hardware. Scala files omit the implicit root and put the period last, so the editor
               writes that form for you.
             </p>
-            <h3>Editing</h3>
-            <p><kbd>↑ ↓ ← →</kbd> move · <kbd>Tab</kbd> next track</p>
-            <p><kbd>PgUp PgDn</kbd> ±16 rows · <kbd>Home End</kbd></p>
-            <p><kbd>Shift</kbd>+arrows extend selection</p>
-            <p><kbd>⌘C</kbd> / <kbd>⌘V</kbd> copy &amp; paste block</p>
-            <p><kbd>Alt</kbd>+<kbd>↑↓</kbd> transpose the block a degree · with <kbd>Shift</kbd> a whole period</p>
-            <p><kbd>Alt</kbd>+<kbd>I</kbd> interpolate volume/FX · <kbd>Alt</kbd>+<kbd>[</kbd> shrink · <kbd>Alt</kbd>+<kbd>]</kbd> expand</p>
-            <p><b>Ops ▾</b> reverse · invert · glissando · humanize (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R/I/G/H</kbd>)</p>
-            <p><kbd>Delete</kbd> clear field · <kbd>Space</kbd> play/stop</p>
-            <p>
+            <h3 data-help="15">Editing</h3>
+            <p data-help="16"><kbd>↑ ↓ ← →</kbd> move · <kbd>Tab</kbd> next track</p>
+            <p data-help="17"><kbd>PgUp PgDn</kbd> ±16 rows · <kbd>Home End</kbd></p>
+            <p data-help="18"><kbd>Shift</kbd>+arrows extend selection</p>
+            <p data-help="19"><kbd>⌘C</kbd> / <kbd>⌘V</kbd> copy &amp; paste block</p>
+            <p data-help="20"><kbd>Alt</kbd>+<kbd>↑↓</kbd> transpose the block a degree · with <kbd>Shift</kbd> a whole period</p>
+            <p data-help="21"><kbd>Alt</kbd>+<kbd>I</kbd> interpolate volume/FX · <kbd>Alt</kbd>+<kbd>[</kbd> shrink · <kbd>Alt</kbd>+<kbd>]</kbd> expand</p>
+            <p data-help="22"><b>Ops ▾</b> reverse · invert · glissando · humanize (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R/I/G/H</kbd>)</p>
+            <p data-help="23"><kbd>Delete</kbd> clear field · <kbd>Space</kbd> play/stop</p>
+            <p data-help="24">
               <b>Edit → Clear Lane…</b> (<kbd>⌘⌫</kbd>) wipes a lane or the pattern (one undo step);
               <b>Preferences…</b> is in the menu bar under <b>Edit</b> (<kbd>⌘,</kbd>).
             </p>
-            <p>
+            <p data-help="25">
               <b>View → Arranger</b> (<kbd>⌘2</kbd>) is the timeline; <b>View → Vertical Arranger</b>
               (<kbd>⌘⌥V</kbd>) turns time down, with the video, patterns, automation and clips as
               columns. <b>Instrument → Modulation Matrix</b> (<kbd>⌘⌥M</kbd>) brings the matrix into
@@ -536,34 +536,34 @@
               commands whose buttons left the writing surface; their accelerators still work with
               the grid focused.
             </p>
-            <p>
+            <p data-help="26">
               <b>Motion.</b> <b>Instrument → Modulation Matrix</b> routes an LFO, envelope,
               random source or note velocity to pitch, volume, pan, filter, sample start, any of
               the six vector-shape parameters, or a hosted plugin parameter. Shape routes run per
               voice in the synth; plugin routes are applied from the host while the transport runs
               and return to their base value when it stops.
             </p>
-            <p><kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo — every pattern, instrument and song edit</p>
+            <p data-help="27"><kbd>⌘Z</kbd> undo · <kbd>⇧⌘Z</kbd> redo — every pattern, instrument and song edit</p>
           </div>
           <div class="help-col">
-            <h3>Effects (FX column)</h3>
-            <p><code>0xy</code> arpeggio +x/+y degrees</p>
-            <p><code>1xx</code> pitch slide up (¢/tick)</p>
-            <p><code>2xx</code> pitch slide down (¢/tick)</p>
-            <p><code>3xx</code> portamento (xx ticks)</p>
-            <p><code>4xy</code> vibrato speed x, depth y</p>
-            <p><code>5xy</code> volume slide up x / down y</p>
-            <p><code>6xx</code> panning (00–FF) · <code>7xx</code> sample end · <code>8xx</code> loop start · <code>9xx</code> sample start · <code>Dxx</code> loop end</p>
-            <p><code>Axx</code> volume, 00–40 = 0–100% and 41–80 = 100–200% · <code>Exx</code> detune ±cents</p>
-            <p><code>Bxx</code> jump order · <code>Cxx</code> break row</p>
-            <p><code>Fxx</code> set speed / tempo</p>
-            <p><code>Gxx</code> low-pass · <code>Hxx</code> high-pass · <code>Ixx</code> band-pass at a cutoff (20 Hz–20 kHz)</p>
-            <p><code>Jxx</code> drive · <code>Lxx</code> fade out over xx ticks (0 = one row)</p>
-            <p>The value effects — the slides, vibrato, the volume slide, pan, volume, detune, G–J and L — hold until the next note on the track; the next note ends them. New songs hold them; the Song panel’s <b>Hold step effects</b> switch turns the rule on for an older song, and Undo turns it back.</p>
-            <h3>Columns</h3>
-            <p>Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
-            <h3>Instruments</h3>
-            <p>
+            <h3 data-help="28">Effects (FX column)</h3>
+            <p data-help="29"><code>0xy</code> arpeggio +x/+y degrees</p>
+            <p data-help="30"><code>1xx</code> pitch slide up (¢/tick)</p>
+            <p data-help="31"><code>2xx</code> pitch slide down (¢/tick)</p>
+            <p data-help="32"><code>3xx</code> portamento (xx ticks)</p>
+            <p data-help="33"><code>4xy</code> vibrato speed x, depth y</p>
+            <p data-help="34"><code>5xy</code> volume slide up x / down y</p>
+            <p data-help="35"><code>6xx</code> panning (00–FF) · <code>7xx</code> sample end · <code>8xx</code> loop start · <code>9xx</code> sample start · <code>Dxx</code> loop end</p>
+            <p data-help="36"><code>Axx</code> volume, 00–40 = 0–100% and 41–80 = 100–200% · <code>Exx</code> detune ±cents</p>
+            <p data-help="37"><code>Bxx</code> jump order · <code>Cxx</code> break row</p>
+            <p data-help="38"><code>Fxx</code> set speed / tempo</p>
+            <p data-help="39"><code>Gxx</code> low-pass · <code>Hxx</code> high-pass · <code>Ixx</code> band-pass at a cutoff (20 Hz–20 kHz)</p>
+            <p data-help="40"><code>Jxx</code> drive · <code>Lxx</code> fade out over xx ticks (0 = one row)</p>
+            <p data-help="41">The value effects — the slides, vibrato, the volume slide, pan, volume, detune, G–J and L — hold until the next note on the track; the next note ends them. New songs hold them; the Song panel’s <b>Hold step effects</b> switch turns the rule on for an older song, and Undo turns it back.</p>
+            <h3 data-help="42">Columns</h3>
+            <p data-help="43">Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
+            <h3 data-help="44">Instruments</h3>
+            <p data-help="45">
               The panel along the bottom lists every instrument, and beside it the selected
               instrument's <b>device chain</b>: the <em>Sound</em> device first — the internal synth or a
               hosted plugin — then the effects. <em>+ effect</em> adds one, the arrows in a device's head
@@ -585,7 +585,7 @@
               master level. Each channel keeps its own clock <em>Div</em> and pattern <em>Length</em> as well) and <b>Scopes</b>
               (waveform, sonogram, L/R figure). <b>Sidechain</b> ducks this instrument from another channel, a return or the master, and <b>Lissajous</b> is a colour-grid XY figure with its own presets and drawing modes. A device chain is saved with the song.
             </p>
-            <p>
+            <p data-help="46">
               An internal instrument's voice is the <b>Voice</b> device beside the Sound device. Its
               <em>Model</em> row picks one of Mutable Instruments' Plaits engines — twenty-four of them,
               from the classic waveforms through the six-operator FM banks to the drum models — or a
@@ -605,7 +605,7 @@
               keeps the voice its waveform name implied: the Voice card says so, and the first control
               you touch stores the voice with the song.
             </p>
-            <p>
+            <p data-help="47">
               When an instrument plays a plugin, the Sound device shows the plugin and its level and
               position only: the oscillator, envelope and filter settings are not in that signal path,
               so they are not shown. <kbd>⌘P</kbd> opens the plugin browser for the selected instrument,
@@ -625,8 +625,8 @@
               <strong>Autosave</strong>: the session is written a moment after every edit. If it was never saved,
               the Welcome window offers it back on the next launch under “Pick up where you left off”.
             </p>
-            <h3>Euclidean lines</h3>
-            <p>
+            <h3 data-help="48">Euclidean lines</h3>
+            <p data-help="49">
               <kbd>⌘E</kbd> or <em>Pattern → Euclidean Generator…</em> opens the Euclid tab of the
               rhythm window; <kbd>⌘G</kbd> opens the PolyMetatron tab of the same window. Each line is a
               number of <b>pulses</b> spread over <b>steps</b> rows by Bjorklund's algorithm, with a
@@ -640,21 +640,21 @@
           </div>
         </div>
 
-        <h3>Notation — braille, scripts and names</h3>
-        <p class="dim">
+        <h3 data-help="50">Notation — braille, scripts and names</h3>
+        <p data-help="51" class="dim">
           One cell is one degree of the tuning that is loaded now: dots fill as the step rises, and
           the digit after it is the period, so <b>⠁0</b> is step 1 of the first period and
           <b>⠁1</b> the same step one period up. With <code>Notes: Glyphs</code> the pattern column
           writes pitches this way instead of naming them.
         </p>
-        <p class="dim">
+        <p data-help="52" class="dim">
           With <code>Notes: I Ching</code> a step is written as a hexagram of two trigrams: the left
           (upper) trigram is the step divided by eight, the right (lower) one the step modulo eight, and
           the digit after them is the period. So in 31-EDO there are 31 distinct figures, one per step.
           The eight trigrams are listed below in binary order; past 64 steps in a period the column
           falls back to hex, because a hexagram has no 65th figure.
         </p>
-        <p class="dim">
+        <p data-help="53" class="dim">
           With <code>Notes: Maqam</code> the column writes the seven degrees of the Arabic maqam —
           rast, dukah, sikah, jaharkah, nawa, husayni, awj — with the period digit after them, so a
           seven-note maqam scale reads <b>RST0 DUK0 SIK0 JAH0 NAW0 HUS0 AWJ0</b>. The names sit at their
@@ -663,7 +663,7 @@
           with staff accidentals rather than with a maqam degree. The Tuning panel has the common
           maqamat as presets, written in 24-EDO.
         </p>
-        <p class="dim">
+        <p data-help="54" class="dim">
           <b>Runic</b>, <b>Ogham</b>, <b>Old Hungarian</b>, <b>Coptic</b> and <b>Gothic</b> write one
           glyph of the script per degree of the period, in the script's order, with the period digit
           after it as in braille: <b>ᚠ0</b> is the first step, <b>ᚢ0</b> the second, and so on.
@@ -675,7 +675,7 @@
           running text, but each cell is a single glyph, so the column is not reversed. The five Noto
           faces are bundled with the app, so the columns render offline.
         </p>
-        <p class="dim">
+        <p data-help="55" class="dim">
           <b>Sargam</b> and <b>Jianpu</b> are the twelve-pitch tables of Hindustani and East Asian
           practice: <b>Sa re Re ga Ga Ma Ma' Pa dha Dha ni Ni</b> and
           <b>1 ♯1 2 ♯2 3 4 ♯4 5 ♯5 6 ♯6 7</b>, at the same twelve positions as the other named
@@ -686,14 +686,14 @@
           <b>1/1</b> is 1 one period up and can never be read as eleven. The slash is the tracker's
           separator, not Jianpu's duration dot.
         </p>
-        <p class="dim">
+        <p data-help="56" class="dim">
           More than one spelling can be shown at once: <em>Tuning → First column</em> picks the first
           note column, and every chip beside it adds another spelling, so a row can read
           <b>A-4  9C-2  ⠁4</b> — the name, the hex degree and the braille glyph of one pitch. The choice
           is made in the Tuning panel only; the pattern toolbar does not repeat it. The track head
           above each track labels its columns in that order.
         </p>
-        <p class="dim">
+        <p data-help="57" class="dim">
           The twelve-pitch tables name the notes in the languages that name them.
           <b>Arabic</b> is دو ري مي فا صول لا سي and <b>Farsi</b> the Persian spelling of the same names;
           <b>Maqam</b> above is the other thing — the degrees of a mode, not the notes.
@@ -730,6 +730,19 @@
         <button id="btn-prefs-close" class="modal-close">×</button>
         <h2>Preferences</h2>
 
+        <h3>Language</h3>
+        <div class="param">
+          <label for="in-language">Language</label>
+          <select id="in-language" title="Interface language" data-no-i18n>
+            <option value="en">English</option>
+            <option value="ru">Русский</option>
+            <option value="zh">简体中文</option>
+            <option value="es">Español</option>
+            <option value="fr">Français</option>
+            <option value="ar">العربية</option>
+          </select>
+        </div>
+
         <h3>Audio engine</h3>
         <div id="engine-ui"></div>
 
@@ -738,6 +751,8 @@
           <label for="in-theme">Theme</label>
           <select id="in-theme" title="Renoise colour theme"></select>
         </div>
+
+        <p class="prefs-version" id="prefs-version" data-no-i18n></p>
       </div>
     </div>
 

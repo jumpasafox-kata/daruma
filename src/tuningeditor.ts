@@ -122,7 +122,10 @@ export class TuningEditor {
     const modal = document.getElementById('tuning-editor-modal');
     if (modal) modal.classList.remove('hidden');
     const title = document.getElementById('tuning-editor-current');
-    if (title) title.textContent = current.name;
+    if (title) {
+      title.dataset.noI18n = '';
+      title.textContent = current.name;
+    }
     this.render();
     document.getElementById('te-name')?.focus();
   }

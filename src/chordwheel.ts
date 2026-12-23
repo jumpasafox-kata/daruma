@@ -378,6 +378,7 @@ export class ChordWheel {
     const ghost = document.createElement('div');
     ghost.className = 'cw-drag';
     const name = document.createElement('b');
+    name.dataset.noI18n = '';
     name.textContent = resolved.shape.name;
     const pitch = document.createElement('span');
     pitch.textContent = noteName(this.tuning(), resolved.root);
@@ -570,10 +571,12 @@ export class ChordWheel {
       mood.textContent = '';
       text.textContent = 'hover a shape to see its intervals in this tuning and how it feels.';
       writes.textContent = '';
+      tune.dataset.noI18n = '';
       tune.textContent = t.name;
       return;
     }
     const readout = chordReadout(t, focus, builtOn);
+    name.dataset.noI18n = '';
     name.textContent = focus.name;
     // One row per voice: what the tuning plays, and the just ratio nearest it.
     // A 350¢ third sitting next to 11/9 (347¢) instead of 5/4 (386¢) is the

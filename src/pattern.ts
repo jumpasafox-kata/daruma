@@ -436,6 +436,7 @@ export class PatternView {
       if (!t) return;
       el.style.width = `${this.trackW}px`;
       const name = el.querySelector('.tname') as HTMLElement;
+      name.dataset.noI18n = '';
       name.textContent = t.name;
       // A fader at the bottom reads like a mute: the track is in the song but
       // nothing it holds is heard.

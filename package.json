@@ -1,7 +1,7 @@
 {
   "name": "daruma",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "GPL-3.0-or-later",
   "author": "Rose and Daruma contributors",
   "type": "module",
@@ -11,7 +11,8 @@
     "roto": "vite --config roto/vite.config.ts",
     "roto:check": "tsc -p roto/tsconfig.json && vite build --config roto/vite.config.ts",
     "manual": "bun scripts/manual.ts",
-    "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:stepfx && bun run check:samples && bun run check:demos && bun run check:vector && bun run check:tuning && bun run check:chords && bun run check:cpu && bun run check:generative && bun run check:kijambiya && bun run check:themes && tsc --noEmit && vite build",
+    "check:i18n": "python3 scripts/check-i18n.py",
+    "build": "bun run manual && bun run check:notation && bun run check:blockops && bun run check:pianoroll && bun run check:stepfx && bun run check:samples && bun run check:demos && bun run check:vector && bun run check:tuning && bun run check:chords && bun run check:cpu && bun run check:generative && bun run check:kijambiya && bun run check:themes && bun run check:i18n && tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "host": "cd native && cargo run --release -- --serve",
     "host:build": "cd native && cargo build --release",

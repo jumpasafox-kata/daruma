@@ -271,6 +271,7 @@ export class ChordLibraryUI {
       const row = el('div', 'cl-row cl-saved-row');
       const copy = el('div', 'cl-row-copy');
       const name = el('strong');
+      name.dataset.noI18n = '';
       name.textContent = chord.name;
       const sub = el('span', 'cl-hint');
       sub.textContent = chordDescription(chord);
@@ -335,6 +336,7 @@ export class ChordLibraryUI {
       const row = el('div', 'cl-row cl-saved-row');
       const copy = el('div', 'cl-row-copy');
       const name = el('strong');
+      name.dataset.noI18n = '';
       name.textContent = motion.name;
       const sub = el('span', 'cl-hint');
       sub.textContent = motionLabel(motion.motion);
@@ -417,6 +419,7 @@ export class ChordLibraryUI {
         order.textContent = String(i + 1);
         const copy = el('div', 'cl-row-copy');
         const name = el('strong');
+        name.dataset.noI18n = '';
         name.textContent = step.chord.name;
         const sub = el('span', 'cl-hint');
         sub.textContent = `${shapeLabel(step.chord)} · ${inversionLabel(step.chord.inversion)} · ${step.chord.spread}`;
@@ -603,6 +606,7 @@ export class ChordLibraryUI {
       const row = el('div', 'cl-row cl-saved-row');
       const copy = el('div', 'cl-row-copy');
       const name = el('strong');
+      name.dataset.noI18n = '';
       name.textContent = progression.name;
       const sub = el('span', 'cl-hint');
       const roots = progression.steps.map((step) => motionLabel(step.motion)).join(' · ');

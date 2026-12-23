@@ -6421,3 +6421,44 @@ body.native-shell .menu-only {
     flex-basis: 100%;
   }
 }
+
+/* ----------------------------------------------------- interface languages */
+
+.prefs-version {
+  margin: 18px 0 2px;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.prefs-box #in-language {
+  max-width: 100%;
+  min-width: 190px;
+}
+
+/* Arabic is right-to-left. The layout follows the document direction, so the
+   work is in the exceptions: names, shortcuts, code and numbers stay
+   left-to-right, and the sheet close buttons move to the other corner. */
+html[dir='rtl'] {
+  direction: rtl;
+}
+
+html[dir='rtl'] .modal-close {
+  right: auto;
+  left: 12px;
+}
+
+html[dir='rtl'] code,
+html[dir='rtl'] kbd,
+html[dir='rtl'] pre,
+html[dir='rtl'] input[type='number'],
+html[dir='rtl'] .splash-wordmark,
+html[dir='rtl'] .brand {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir='rtl'] input[type='text'],
+html[dir='rtl'] input[type='search'] {
+  text-align: right;
+}

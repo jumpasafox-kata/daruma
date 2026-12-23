@@ -5,6 +5,7 @@
 // 12-EDO to 31-EDO re-pitches the whole piece instead of breaking it.
 
 import type { Kbm } from './kbm';
+import { t as translate } from './i18n';
 
 export type TuningType = 'edo' | 'scale';
 
@@ -1174,9 +1175,10 @@ export function sclText(t: Tuning): string {
 
 export function tuningSummary(t: Tuning): string {
   const period = (t.periodCents / 1200).toFixed(3);
+  const tail = t.periodCents === 1200 ? translate('octave') : `${period} ${translate('period')}`;
   if (t.type === 'scale') {
-    return `${t.name} · ${t.divisions} notes / ${t.periodCents === 1200 ? 'octave' : period}`;
+    return translate(`${t.name} · ${t.divisions} notes / ${tail}`);
   }
   const s = stepCents(t);
-  return `${t.divisions}-EDO · step ${s.toFixed(3)}¢ · ${t.periodCents === 1200 ? 'octave' : period + ' period'}`;
+  return translate(`${t.divisions}-EDO · step ${s.toFixed(3)}¢ · ${tail}`);
 }

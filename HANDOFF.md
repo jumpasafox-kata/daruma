@@ -792,18 +792,51 @@ African social platforms and groups shortlist (Reddit, Facebook groups, TSA
 Hub, Music In Africa, and others). Join the groups, read their rules, and ask
 admins before posting a download link.
 
-### Languages, social array and mirrors (0.1.0)
+### Languages, social array and mirrors (0.2.0 update)
 
-The app interface is English-only in 0.1.0: `index.html` is `<html lang="en">` and
-`src/` has no locale files. The 21 notation views (Arabic, Farsi, Russian,
-Chinese, Japanese, Korean, French, Spanish, Inuktitut and others) change note
-names only, not UI copy. The social kit has short bios in English, Spanish,
-Brazilian Portuguese, Portuguese (Portugal), Japanese, Simplified Chinese,
-German and French. `brand/social/languages-and-locales.md` records this audit
-and adds locale rules, priority tiers, separate French variants (`fr-FR`,
-West/Central Africa with a `fr-SN` example, Maghreb with a `fr-MA` example),
-and draft bios for Arabic, Kiswahili and Afrikaans. "African French" is not one
-locale; use country tags and local reviewers.
+The 0.2.0 update adds the in-app language layer (`package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` now read 0.2.0; Preferences shows the version and calls it the Language update; the page reads the version through `vite.config.ts`).
+
+The app interface now has an in-app language layer. Preferences → Language
+switches the interface between English, Russian, Simplified Chinese
+(`zh-Hans`), Spanish, French and Arabic; the choice is saved in `localStorage`
+as `daruma.locale`, and with no saved choice the app follows
+`navigator.languages`, then falls back to English. `src/i18n.ts` translates the
+rendered DOM (text nodes plus `title`, `placeholder`, `aria-label` and
+`aria-description`) from a source-keyed catalog: `src/locales/en.json` is the
+English key list (1,804 strings) and `src/locales/{ru,zh,es,fr,ar}.json` hold
+parallel translations of the same length and order. Arabic sets `dir="rtl"`.
+`python3 scripts/i18n-catalog.py --write` rebuilds `en.json` from `index.html`
+and `src/*.ts`; `python3 scripts/check-i18n.py` (`bun run check:i18n`, part of
+`bun run build`) checks length, non-empty single-line strings and placeholder
+parity. The translations are a first pass and need native review before a
+release claim.
+
+The native desktop menu follows the chosen language: `initI18n()` sends the
+translated menu labels to the `set_menu_locale` command in
+`src-tauri/src/main.rs`, which rebuilds the menu bar with `build_menu_with`.
+Item ids stay the same, so `window.darumaMenu` routing is unchanged; a label
+the page does not send stays English.
+
+The Help sheet is translated as whole HTML blocks (`data-help`), so sentences
+keep their inline `<kbd>`/`<code>` markup: `python3 scripts/i18n-help.py
+--write` rebuilds `src/locales/help-en.json` (58 blocks) from `index.html`, and
+`src/locales/help-{ru,zh,es,fr,ar}.json` hold the translations that
+`src/i18n.ts` swaps in. The Guide tutorial steps (`src/demos.ts` and the Guided
+sequence panel in `src/main.ts`) are translated through the main catalog; the
+dynamically rendered keymap and notation legend inside the Help sheet follow
+the same language.
+
+Still English on purpose: the Workflow/Guide manual prose, `docs/MANUAL.md`,
+canvas-drawn labels, print/score output, and data names (themes, tunings, instruments, samples, plugins, vector figures). The 21
+notation views (Arabic, Farsi, Russian, Chinese, Japanese, Korean, French,
+Spanish, Inuktitut and others) change note names only, not UI copy. The social
+kit has short bios in English, Spanish, Brazilian Portuguese, Portuguese
+(Portugal), Japanese, Simplified Chinese, German and French.
+`brand/social/languages-and-locales.md` records the audit and adds locale
+rules, priority tiers, separate French variants (`fr-FR`, West/Central Africa
+with a `fr-SN` example, Maghreb with a `fr-MA` example), and draft bios for
+Arabic, Kiswahili and Afrikaans. "African French" is not one locale; use
+country tags and local reviewers.
 
 `brand/social/README.md` now has the full platform array: Wave 1 (X,
 Instagram, TikTok, YouTube, Bluesky, Mastodon, Discord), Wave 2 (Threads,

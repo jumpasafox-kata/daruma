@@ -1,4 +1,5 @@
 import './style.css';
+import { activeLocale, initI18n, setLocale, t as translate, type Locale } from './i18n';
 import type { TrackerEngine } from './backend';
 import type { MeterState } from './sequencer';
 import { MAX_INSERTS, NativeEngine, type PluginInfo, type PluginParam } from './native';
@@ -661,7 +662,7 @@ function loadDemo(kind: DemoKind): void {
   const tutorial = tutorialFor(kind);
   setStatus(
     tutorial
-      ? `${tutorial.title} — ${tutorial.note}`
+      ? `${translate(tutorial.title)} — ${translate(tutorial.note)}`
       : `Demo loaded: ${state.song.title} — ${tuningSummary(state.song.tuning)}`,
   );
 }
@@ -814,6 +815,7 @@ function renderPluginList(): void {
     row.className = 'plugin-row' + (p.id === current ? ' current' : '');
     const name = document.createElement('span');
     name.className = 'plugin-name';
+    name.dataset.noI18n = '';
     name.textContent = p.name;
     const meta = document.createElement('span');
     meta.className = 'plugin-meta';
@@ -1152,6 +1154,7 @@ function renderParams(): void {
     const row = div('param-row');
     row.dataset.id = String(p.id);
     const label = document.createElement('label');
+    label.dataset.noI18n = '';
     label.textContent = p.name;
     label.title = `${p.name} · parameter ${p.id}`;
     const input = document.createElement('input');
@@ -1977,6 +1980,7 @@ function renderGenerativePreview(result: GenerativeResult): void {
     const row = div(`gen-voice${voice.active ? '' : ' off'}`);
     const name = document.createElement('span');
     name.className = 'gen-voice-name';
+    name.dataset.noI18n = '';
     name.textContent = voice.name;
     const meta = document.createElement('span');
     meta.className = 'gen-voice-meta';
@@ -2079,8 +2083,8 @@ function updateStatusLine(): void {
   const pat = state.song.patterns[state.patternIndex];
   const cell = pat?.rows[view.cursor.row]?.[view.cursor.track];
   const parts: string[] = [];
-  parts.push(`row ${view.cursor.row}`);
-  parts.push(`trk ${trackNum(view.cursor.track)}`);
+  parts.push(translate(`row ${view.cursor.row}`));
+  parts.push(translate(`trk ${trackNum(view.cursor.track)}`));
   if (cell && cell.note !== null && cell.note >= 0) {
     const hz = hzOf(t, cell.note);
     parts.push(noteName(t, cell.note), `${hz.toFixed(2)} Hz`, `+${centsOf(t, cell.note).toFixed(1)}¢`);
@@ -2091,7 +2095,7 @@ function updateStatusLine(): void {
       parts.push(`${state.chord.name}: ${degrees.map((d) => noteLabel(t, d, state.notation)).join(' ')}`);
     }
   } else if (state.chord) {
-    parts.push(`chord ${state.chord.name}`);
+    parts.push(translate(`chord ${state.chord.name}`));
   }
   parts.push(tuningSummary(t));
   const line = parts.join('   ·   ');
@@ -2123,10 +2127,6 @@ function applyTuning(t: Tuning): void {
 
 /** Rows the current tuning change un-spelled, until the dialog is answered. */
 let driftRows: Array<{ pattern: number; drift: RowDrift }> = [];
-
-function plural(n: number, one: string, many = `${one}s`): string {
-  return n === 1 ? one : many;
-}
 
 function ordinal(n: number): string {
   return ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
@@ -2166,7 +2166,7 @@ function showTuningDrift(before: Tuning, after: Tuning): void {
   const list = document.getElementById('drift-list');
   const action = document.getElementById('btn-drift-revoice');
   if (lead) {
-    lead.textContent = `${driftRows.length} ${plural(driftRows.length, 'row')} spelled a chord in ${before.name} that ${after.name} plays at different intervals — the cells hold degrees, and the scale underneath them moved.`;
+    lead.textContent = `${driftRows.length} row${driftRows.length === 1 ? '' : 's'} spelled a chord in ${before.name} that ${after.name} plays at different intervals — the cells hold degrees, and the scale underneath them moved.`;
   }
   if (list) {
     list.innerHTML = '';
@@ -2184,7 +2184,7 @@ function showTuningDrift(before: Tuning, after: Tuning): void {
       list.appendChild(li);
     }
   }
-  if (action) action.textContent = `Re-voice ${driftRows.length} ${plural(driftRows.length, 'row')}`;
+  if (action) action.textContent = `Re-voice ${driftRows.length} row${driftRows.length === 1 ? '' : 's'}`;
   modal.classList.remove('hidden');
 }
 
@@ -2224,9 +2224,11 @@ function revoiceDrifts(): void {
   commit('re-voice chords');
   view.draw();
   const closest =
-    residual > 1 ? ` · closest this scale allows: up to ${Math.round(residual)}\u00a2 from the old intervals` : '';
+    residual > 1
+      ? translate(`· closest this scale allows: up to ${Math.round(residual)}\u00a2 from the old intervals`)
+      : '';
   setStatus(
-    `Re-voiced ${pending.length} ${plural(pending.length, 'row')} · ${moved} ${plural(moved, 'note')} moved${closest} · ⌘Z to undo`,
+    `Re-voiced ${pending.length} row${pending.length === 1 ? '' : 's'} · ${moved} note${moved === 1 ? '' : 's'} moved${closest} · ⌘Z to undo`,
   );
 }
 
@@ -2242,6 +2244,7 @@ function renderInstrumentList(): void {
     idx.textContent = i.toString(16).toUpperCase().padStart(2, '0');
     const nm = document.createElement('span');
     nm.className = 'nm';
+    nm.dataset.noI18n = '';
     nm.textContent = inst.name;
     b.append(idx, waveGlyph(inst.source === 'sample' ? 'sample' : inst.wave), nm);
     // A dot marks the instruments that run a loaded plugin rather than the
@@ -4667,7 +4670,8 @@ function renderSampleZones(parent: HTMLElement, inst: Instrument, instIndex: num
 
     const name = document.createElement('span');
     name.className = 'zone-name';
-    name.textContent = sample?.name ?? '(missing sample)';
+    name.dataset.noI18n = '';
+    name.textContent = sample?.name ?? translate('(missing sample)');
     name.title = sample
       ? `${sampleFrames(sample)} frames · ${sample.rate} Hz`
       : 'the bank has no audio under this zone’s id';
@@ -5355,6 +5359,7 @@ function renderInstrumentEditor(): void {
     VECTOR_SHAPES.forEach((s, i) => {
       const o = document.createElement('option');
       o.value = `figure:${i}`;
+      o.dataset.noI18n = '';
       o.textContent = s.name;
       figures.appendChild(o);
     });
@@ -6390,7 +6395,7 @@ function closeScaleExplorer(): void {
 function renderScaleExplorer(): void {
   const t = state.song.tuning;
   const rows = scaleRows(t, { notation: state.notation });
-  $('scale-title').textContent = `${t.name} \u00b7 ${t.divisions} ${plural(t.divisions, 'degree')}`;
+  $('scale-title').textContent = `${t.name} \u00b7 ${t.divisions} degree${t.divisions === 1 ? '' : 's'}`;
 
   const lead = $('scale-lead');
   const missing = missingTetNotes(rows);
@@ -6477,7 +6482,7 @@ function renderScaleExplorer(): void {
   grid.appendChild(table);
 
   $('scale-count').textContent =
-    `${rows.length} ${plural(rows.length, 'degree')} \u00b7 ${missing.length === 0 ? 'all twelve 12-TET notes present' : `${missing.length} of 12 12-TET notes missing`}`;
+    `${rows.length} degree${rows.length === 1 ? '' : 's'} · ${missing.length === 0 ? 'all twelve 12-TET notes present' : `${missing.length} of 12 12-TET notes missing`}`;
 }
 
 function renderTuningPanel(): void {
@@ -6488,6 +6493,8 @@ function renderTuningPanel(): void {
   // is in, so the name, step and A4 sit above every group.
   const info = div('tune-info');
   info.innerHTML = `<div class="tune-name">${t.name}</div><div class="dim">step ${stepCents(t).toFixed(3)}¢ · A4 ≈ ${a4Hz(t).toFixed(2)} Hz · ${t.divisions} keys / period</div>`;
+  const tuneName = info.querySelector('.tune-name');
+  if (tuneName) (tuneName as HTMLElement).dataset.noI18n = '';
   box.appendChild(info);
 
   // Each family of presets is one collapsible group whose label names the one in
@@ -6551,6 +6558,7 @@ function renderTuningPanel(): void {
       const row = div('preset-row tune-bank-row');
       const active = t.name === saved.tuning.name;
       const load = button(saved.tuning.name, active ? 'preset active' : 'preset');
+      load.dataset.noI18n = '';
       load.title = `${tuningSummary(saved.tuning)} — click to load`;
       load.onclick = () => applyTuning(saved.tuning);
       const remove = button('×', 'preset');
@@ -7188,6 +7196,7 @@ function renderTutorialGuide(tutorial?: TutorialInfo): void {
   host.setAttribute('aria-labelledby', 'tutorial-guide-title tutorial-guide-song');
 
   const guide = tutorial.guide;
+  const viewLabel = (view: TutorialView) => translate(TUTORIAL_VIEW_LABEL[view]);
   const head = div('tutorial-path-head');
   const heading = document.createElement('h2');
   heading.id = 'tutorial-guide-title';
@@ -7196,7 +7205,8 @@ function renderTutorialGuide(tutorial?: TutorialInfo): void {
   const songTitle = document.createElement('span');
   songTitle.id = 'tutorial-guide-song';
   songTitle.className = 'tutorial-path-song';
-  songTitle.textContent = tutorial.title;
+  songTitle.dataset.noI18n = '';
+  songTitle.textContent = translate(tutorial.title);
   const count = document.createElement('span');
   count.className = 'tutorial-path-count';
   count.textContent = '3 steps';
@@ -7230,7 +7240,7 @@ function renderTutorialGuide(tutorial?: TutorialInfo): void {
       text: guide.listen,
       action: 'Play A',
       title: 'Play from the opening A block, or stop the transport',
-      aria: `Play ${tutorial.title} from the opening A block, or stop`,
+      aria: translate(`Play ${translate(tutorial.title)} from the opening A block, or stop`),
       run: () => {
         if (engine.playing) {
           stopPlayback();
@@ -7247,8 +7257,8 @@ function renderTutorialGuide(tutorial?: TutorialInfo): void {
       label: 'Open',
       text: guide.view,
       action: 'Open',
-      title: `Open ${TUTORIAL_VIEW_LABEL[guide.openView]}`,
-      aria: `Open ${TUTORIAL_VIEW_LABEL[guide.openView]} for ${tutorial.title}`,
+      title: translate(`Open ${viewLabel(guide.openView)}`),
+      aria: translate(`Open ${viewLabel(guide.openView)} for ${translate(tutorial.title)}`),
       run: () => {
         if (guide.openFocus) applyTutorialFocus(guide.openFocus);
         openTutorialView(guide.openView);
@@ -7258,12 +7268,12 @@ function renderTutorialGuide(tutorial?: TutorialInfo): void {
       label: 'Edit to try',
       text: guide.edit,
       action: 'Set up',
-      title: `Select the tutorial cell and open ${TUTORIAL_VIEW_LABEL[guide.editView]}`,
-      aria: `Set up the tutorial edit in ${TUTORIAL_VIEW_LABEL[guide.editView]}`,
+      title: translate(`Select the tutorial cell and open ${viewLabel(guide.editView)}`),
+      aria: translate(`Set up the tutorial edit in ${viewLabel(guide.editView)}`),
       run: () => {
         applyTutorialFocus(guide.focus);
         openTutorialView(guide.editView);
-        setStatus(`Tutorial edit — ${guide.edit}`);
+        setStatus(translate(`Tutorial edit — ${translate(guide.edit)}`));
       },
     },
   ];
@@ -7357,7 +7367,7 @@ function renderSongInfo(): void {
   for (const tutorial of TUTORIALS) {
     const active = activeTutorial?.kind === tutorial.kind;
     const b = button(tutorial.label, active ? 'preset active' : 'preset');
-    b.title = `${tutorial.title} — ${tutorial.note}`;
+    b.title = `${translate(tutorial.title)} — ${translate(tutorial.note)}`;
     b.onclick = () => loadDemo(tutorial.kind);
     tutorials.appendChild(b);
   }
@@ -7481,6 +7491,7 @@ function renderMixer(): void {
     // their slot is already their name.
     if (v.name && v.name !== slot) {
       const caption = div('vca-caption');
+      caption.dataset.noI18n = '';
       caption.textContent = v.name;
       caption.title = `${slot} group · ${v.name}`;
       vcas.appendChild(caption);
@@ -7549,6 +7560,7 @@ function renderMixer(): void {
     (state.song.vcas ?? []).forEach((v, i) => {
       const o = document.createElement('option');
       o.value = String(i);
+      o.dataset.noI18n = '';
       o.textContent = v.name;
       vcaSel.appendChild(o);
     });
@@ -9013,7 +9025,8 @@ async function showWelcome(): Promise<void> {
     resumeLabel.className = 'recover-label';
     resumeLabel.textContent = 'Pick up where you left off';
     const resumeName = document.createElement('b');
-    resumeName.textContent = saved.title.trim() || 'Untitled';
+    resumeName.dataset.noI18n = '';
+    resumeName.textContent = saved.title.trim() || translate('Untitled');
     const resumeWhen = document.createElement('small');
     resumeWhen.textContent = `Autosaved ${new Date(saved.savedAt).toLocaleString()}`;
     resumeCopy.append(resumeLabel, resumeName, resumeWhen);
@@ -9076,7 +9089,7 @@ async function showWelcome(): Promise<void> {
   const tutorialActions = div('welcome-actions');
   for (const tutorial of TUTORIALS) {
     const action = welcomeAction(tutorial.label, tutorial.note);
-    action.title = `${tutorial.title} — ${tutorial.note}`;
+    action.title = `${translate(tutorial.title)} — ${translate(tutorial.note)}`;
     action.onclick = () => {
       dismissWelcome();
       loadDemo(tutorial.kind);
@@ -9103,6 +9116,7 @@ async function showWelcome(): Promise<void> {
       row.title = entry.path;
       const recentCopy = div('welcome-recent-copy');
       const name = document.createElement('b');
+      name.dataset.noI18n = '';
       name.textContent = entry.title;
       const path = document.createElement('small');
       path.textContent = entry.path;
@@ -9747,9 +9761,11 @@ function renderKeymap(): void {
 
   const caption = div('keymap-caption');
   caption.textContent =
-    `${t.name} · octave ${octave} · ${t.divisions} degrees to the octave — ` +
-    'each named key writes one degree, bottom row first (0–11, then 12–23). ' +
-    'Darkened keys are the ones a piano would call black; hover a key for its cents.';
+    translate(`${t.name} · octave ${octave} · ${t.divisions} degrees to the octave —`) +
+    ' ' +
+    translate('each named key writes one degree, bottom row first (0–11, then 12–23).') +
+    ' ' +
+    translate('Darkened keys are the ones a piano would call black; hover a key for its cents.');
   box.appendChild(caption);
 }
 
@@ -10351,7 +10367,10 @@ function renderVideoPanel(): void {
     empty.textContent = error ?? (track ? 'Loading video…' : 'No reference video. Load a clip to score against it.');
   }
   if (picture) picture.hidden = !ready;
-  if (title) title.textContent = track?.name || 'No video';
+  if (title) {
+    title.dataset.noI18n = '';
+    title.textContent = track?.name || translate('No video');
+  }
   if (note) {
     note.textContent = track
       ? track.path || 'Browser preview only — this path is not stored in the project'
@@ -10482,6 +10501,7 @@ function removeVideo(): void {
 }
 
 function init(): void {
+  initI18n();
   initTheme();
 
   // The bundle and an open window both wear the one-eyed face. The shell does
@@ -11233,6 +11253,16 @@ function init(): void {
   history.reset(snapshot());
   updateHistoryButtons();
 
+  // Interface language: the picker saves the choice and reloads the window;
+  // before the reload the page is English source text, so everything starts
+  // from the same DOM. Native language names stay as written.
+  const languageSel = $('in-language') as HTMLSelectElement;
+  languageSel.value = activeLocale();
+  languageSel.onchange = () => setLocale(languageSel.value as Locale);
+
+  const versionEl = document.getElementById('prefs-version');
+  if (versionEl) versionEl.textContent = translate(`Version ${__APP_VERSION__} — Language update`);
+
   const themeSel = $('in-theme') as HTMLSelectElement;
   for (const { label, match } of themeGroups()) {
     const group = document.createElement('optgroup');
@@ -11240,6 +11270,7 @@ function init(): void {
     for (const t of themes().filter(match)) {
       const opt = document.createElement('option');
       opt.value = t.id;
+      opt.dataset.noI18n = '';
       opt.textContent = t.name;
       group.append(opt);
     }

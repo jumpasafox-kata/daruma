@@ -7,7 +7,7 @@ Run this audit again before any release that claims a new language.
 
 | Surface | Current state |
 | --- | --- |
-| App interface | **English only.** `index.html` is `<html lang="en">`; `src/` has no i18n, locale or translation files. UI strings live in `index.html` and TypeScript. |
+| App interface | **Six interface languages (draft translations):** English, Russian, Simplified Chinese (`zh-Hans`), Spanish, French and Arabic (right-to-left). Preferences → Language stores `daruma.locale`; with no saved choice the app follows the system language. Source: `src/i18n.ts` and `src/locales/`. Interface chrome, the native desktop menu (rebuilt in the chosen language through `set_menu_locale`), the Help sheet (58 translated HTML blocks) and the Guide tutorial steps: the Workflow/Guide manual prose and canvas labels stay English. Native review pending. |
 | App note names | **21 notation views**, not UI languages: Names, Glyphs, Hex, I Ching, Maqam, Arabic, Farsi, Russian, Chinese, Japanese, Korean, French, Spanish, Inuktitut, Runic, Ogham, Old Hungarian, Coptic, Gothic, Sargam, Jianpu. They change note labels only. French uses fixed-do (`Do Ré Mi Fa Sol La Si`, sharp = `dièse`) and works for France and francophone Africa; no separate note-name table is needed for African French. |
 | Manual (`docs/MANUAL.md`) | English only. |
 | Project page (`brand/site/`) | English only. |
@@ -16,10 +16,13 @@ Run this audit again before any release that claims a new language.
 | Social kit bios | English, Spanish, Brazilian Portuguese, Portuguese (Portugal), Japanese, Simplified Chinese, German, French (France, West/Central Africa example, Maghreb example), plus draft Arabic, Kiswahili and Afrikaans bios. No human review of the drafts yet. |
 | Social captions and calendar | English launch copy; draft localized launch captions for the French variants, Spanish, Portuguese (Portugal), Arabic, Kiswahili and Afrikaans are in `calendar-and-posts.md`. The Week 2 localization test schedules `fr-FR`, `fr-SN`, `es` and `ja` clip captions; none posted yet. |
 
-**Answer: no.** The app UI is not localized at all. The social kit has partial
-language coverage: bios and draft launch captions now exist for the priority
-locales below, but no single "all languages" set can ship at once. The tiers
-below set a realistic order.
+**Answer: partly.** The app UI switches between English, Russian, Simplified
+Chinese, Spanish, French and Arabic (draft interface translations; the Workflow
+manual prose, `docs/MANUAL.md` and canvas labels stay English; the native
+desktop menu, the Help sheet and the Guide tutorial steps follow the chosen
+language). The social kit has partial language coverage: bios and draft launch
+captions now exist for the priority locales below, but no single "all
+languages" set can ship at once. The tiers below set a realistic order.
 
 ## Locale rules
 
@@ -90,8 +93,11 @@ country tag when a caption is written.
 
 ## Caption adaptation rules
 
-- Say "the app interface is in English for 0.1.0" in long descriptions or
-  replies when someone asks. Do not imply the UI is translated.
+- For 0.1.0, say the app has English plus draft interface translations in
+  Russian, Simplified Chinese, Spanish, French and Arabic; the native desktop
+  menu, the Help sheet and the Guide tutorial steps follow the chosen language,
+  while the Workflow manual and `docs/MANUAL.md` stay English. Do not imply the
+  translations are reviewed.
 - Keep product facts exact in every language: free, GPL-3.0-or-later, macOS 12+
   (Apple silicon and Intel), Windows x86_64, Linux x86_64/arm64, unsigned
   macOS/Windows builds.
@@ -103,14 +109,29 @@ country tag when a caption is written.
 - Link to GitHub Releases in every language. The link and the checksums are
   language-neutral.
 
-## App localization — next step, not done
+## App localization — first pass done, review pending
 
-The 0.1.0 app has no translation layer. Adding one is a separate code change:
+The 0.1.0 app has a source-keyed translation layer (`src/i18n.ts`):
 
-1. Move UI strings from `index.html` and `src/` into one English source file.
-2. Add a language picker that stores a BCP 47 locale, starting with `en`.
-3. Add `fr-FR`, `fr-SN`, `es`, `pt-BR`, `ja`, `zh-Hans` UI files only after a
-   reviewer checks the main workflow (tracker grid, tuning panel, export).
-4. Keep note-name notation tables as they are; they are musical notation, not
-   UI copy.
+1. `src/locales/en.json` is the English catalog (1,804 strings), extracted by
+   `python3 scripts/i18n-catalog.py --write` from `index.html` and `src/*.ts`.
+2. Preferences → Language selects English, Russian, Simplified Chinese
+   (`zh-Hans`), Spanish, French or Arabic. The choice is stored as
+   `daruma.locale`; the system language is the fallback. Arabic sets
+   `dir="rtl"`.
+3. `src/locales/{ru,zh,es,fr,ar}.json` hold parallel translations, checked by
+   `python3 scripts/check-i18n.py` (`bun run check:i18n`, part of the build).
+4. These are first-pass translations and need a native or local reviewer on the
+   main workflow (tracker grid, tuning panel, export) before any release claim.
+   The native Tauri menu follows the chosen language (the page sends its menu
+   labels to the `set_menu_locale` command, which rebuilds the menu bar with
+   the same item ids). The Help sheet is translated as whole HTML blocks:
+   `python3 scripts/i18n-help.py --write` rebuilds `help-en.json` (58 blocks)
+   and `help-{ru,zh,es,fr,ar}.json` hold the translations, checked by
+   `scripts/check-i18n.py`. The Guide tutorial steps are in the main catalog.
+   The Workflow manual prose, `docs/MANUAL.md`, canvas-drawn labels and data
+   names stay English for now. Note-name notation tables stay as they are;
+   they are musical notation, not UI copy.
 5. Keep the manual and store pages in step with the app's language list.
+   Further locales (`pt-BR`, `ja`, `de`, `pt-PT`, `sw`, ...) need the same
+   catalog pass plus a reviewer.

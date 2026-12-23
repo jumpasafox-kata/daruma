@@ -8,8 +8,13 @@ archive). It does not link Catbox or bundle local release archives.
 
 ## Files
 
-- `index.html` — page markup and links.
-- `styles.css` — page styles.
+- `index.html` — page markup and links. English is the source text; `data-i18n*`
+  attributes name the translation keys.
+- `styles.css` — page styles, including right-to-left rules for Arabic.
+- `i18n.js` — language switcher: reads `localStorage` (`daruma.site.locale`) or
+  the browser languages, sets `lang`/`dir`, and swaps the text from the JSON
+  file. Arabic sets `dir="rtl"`.
+- `i18n/{en,ru,zh-Hans,es,fr,ar}.json` — page text and metadata per language.
 - `assets/` — icon and screenshots (`1482x947` screenshots, `512x512` icon).
 - `LICENSE`, `CREDITS.md` — copies of the repo root files.
 - `.vercelignore` — keeps this README, env files and git metadata out of the

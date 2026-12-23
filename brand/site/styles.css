@@ -59,7 +59,7 @@ a {
 .skip-link {
   position: absolute;
   top: -100px;
-  left: 16px;
+  inset-inline-start: 16px;
   z-index: 10;
   padding: 10px 16px;
   border-radius: 8px;
@@ -153,6 +153,33 @@ a {
 .site-nav .nav-cta:focus-visible {
   background: var(--red);
   color: #fff;
+}
+
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.lang-switcher label {
+  font-weight: 600;
+}
+
+.lang-switcher select {
+  padding: 6px 10px;
+  border: 1px solid var(--line-dark);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lang-switcher select:hover,
+.lang-switcher select:focus-visible {
+  border-color: var(--orange);
 }
 
 .hero {
@@ -348,6 +375,52 @@ h2 {
   margin: 0;
   color: var(--muted);
   font-size: 0.94rem;
+}
+
+.language-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px 32px;
+  margin-top: 18px;
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 16px 40px -32px rgba(45, 32, 18, 0.45);
+}
+
+.language-strip > div {
+  max-width: 40rem;
+}
+
+.language-strip h3 {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.language-strip p:not(.eyebrow) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.language-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.language-list li {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.9rem;
 }
 
 .screen-grid {
@@ -547,7 +620,7 @@ h2 {
   }
 
   .site-nav .nav-cta {
-    margin-left: auto;
+    margin-inline-start: auto;
     padding: 8px 14px;
   }
 
@@ -646,6 +719,31 @@ h2 {
   color: rgba(248, 240, 228, 0.66);
   font-size: 0.76rem;
   line-height: 1.35;
+}
+
+html[lang="zh-Hans"] {
+  --font-display: ui-serif, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+}
+
+html[lang="ar"] {
+  --font-body: -apple-system, BlinkMacSystemFont, "Geeza Pro", "Segoe UI", Tahoma, Arial, sans-serif;
+  --font-display: ui-serif, "Geeza Pro", "Noto Naskh Arabic", "Amiri", Georgia, serif;
+}
+
+html[dir="rtl"] :is(.eyebrow, .note, .brand-name span, .archive-arch) {
+  letter-spacing: 0;
+}
+
+html[dir="rtl"] :is(h1, h2, h3, .brand-name strong) {
+  letter-spacing: 0;
+}
+
+html[dir="rtl"] h1 {
+  line-height: 1.2;
+}
+
+html[dir="rtl"] .mirror-link .archive-arrow {
+  transform: scaleX(-1);
 }
 
 @media (prefers-reduced-motion: reduce) {

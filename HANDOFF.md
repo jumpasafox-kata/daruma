@@ -792,6 +792,19 @@ African social platforms and groups shortlist (Reddit, Facebook groups, TSA
 Hub, Music In Africa, and others). Join the groups, read their rules, and ask
 admins before posting a download link.
 
+### Language-update promotion (0.2.0)
+
+The promotion kit is in `brand/social/language-update.md`: announcement copy in
+English, Russian, Simplified Chinese, Spanish, French and Arabic, a five-day
+update sequence, hooks, carousel slides, a Short script and reply lines. It is
+linked from `brand/social/calendar-and-posts.md` and `brand/social/README.md`.
+`README.md` now names the six interface languages, and the project page
+(`brand/site/index.html`) has a "Six interface languages" strip and a new meta
+description. The site change is staged for the 0.2.0 release: do not push it
+before the `v0.2.0` builds exist, because the page's download links still point
+to `v0.1.0`. No social accounts exist yet, so nothing was posted; posts also
+wait on native review of the draft translations.
+
 ### Languages, social array and mirrors (0.2.0 update)
 
 The 0.2.0 update adds the in-app language layer (`package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` now read 0.2.0; Preferences shows the version and calls it the Language update; the page reads the version through `vite.config.ts`).

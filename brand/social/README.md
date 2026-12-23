@@ -19,7 +19,8 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 ## Product facts to use in posts
 
 - Daruma is a **free, open-source microtonal tracker sequencer** with **any-EDO tuning**.
-- Version: **0.1.0**. License: **GPL-3.0-or-later**.
+- Version: **0.2.0** (language update). License: **GPL-3.0-or-later**.
+- Interface languages: **English, Russian, Simplified Chinese, Spanish, French and Arabic** (right to left). Preferences → Language picks one; the Help sheet, Guide tutorial steps and desktop menu follow it. Translations are a draft and need native review. The 0.2.0 promotion kit is in [language-update.md](language-update.md).
 - Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries the macOS DMG and the source archive. The Gitee mirror is an optional China copy with no Windows file; it is not public yet because the Gitee account needs a bound phone number. Mirror status and Africa options: [../dist/MIRRORS.md](../dist/MIRRORS.md).
 - **Verify the release before you post.** Open the GitHub Release in a private window, confirm every asset downloads without login, and check `SHA256SUMS`. Do not promise a one-click Linux installer or list on Flathub.
 - Features: any-EDO tuning, maqam, Scala `.scl` files, keyboard maps, pattern tracker, piano roll, chord wheel, spiral keyboard, built-in synth/samples/FX, CLAP plugin hosting (Audio Unit and VST3 on macOS), `.drmi` projects, Standard MIDI, WAV bounce, and stems.
@@ -43,7 +44,7 @@ Ready-to-post copy and the four-week calendar are in [calendar-and-posts.md](cal
 | Voice | Plain, curious, musician-to-musician. Show the sound. | Hype words, fake scarcity, "revolutionary", "game-changing" |
 | Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", or "available now" when it is not true |
 
-The 0.1.0 GitHub Release is live. All builds, source and checksums are on GitHub Releases.
+The 0.1.0 GitHub Release is live. All builds, source and checksums are on GitHub Releases. Do not post the 0.2.0 language-update copy until the 0.2.0 release exists; 0.2.0 also keeps the macOS and Windows unsigned-build warning.
 
 `daruma.audio` is the website of an audio design studio, and `@darumaaudio` is that studio's handle on several platforms. `Daruma` is also used by bands and games. Always pair the name with the tracker tagline so people can tell which Daruma this is.
 

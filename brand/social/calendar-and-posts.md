@@ -2,6 +2,12 @@
 
 Companion to [README.md](README.md). Replace anything in square brackets before posting.
 
+**Language update (0.2.0):** the six-language interface campaign is in
+[language-update.md](language-update.md): announcement copy in English, Russian,
+Simplified Chinese, Spanish, French and Arabic, a five-day launch sequence,
+hooks, carousel slides and replies. Post it only after the 0.2.0 builds exist on
+GitHub Releases.
+
 ## Content pillars
 
 Rotate these so the feed does not become a list of download links.

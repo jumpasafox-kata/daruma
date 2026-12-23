@@ -4,6 +4,11 @@ Daruma is a free and open-source microtonal tracker sequencer with any-EDO
 tuning, a pattern grid, piano roll, chord wheel, spiral keyboard, built-in synth
 and native CLAP plugin hosting. It builds for macOS, Linux and Windows.
 
+The interface comes in English, Russian, Simplified Chinese, Spanish, French and
+Arabic (right to left). Pick a language in Preferences → Language. The Help
+sheet, Guide tutorial steps and native menu follow it. The translations are a
+first pass and need native review.
+
 Daruma is a human-and-machine collaboration. Rose directs the project, design
 and product decisions. Buffy, the Freebuff coding agent (an AI), wrote most of
 the implementation. AI systems make mistakes, so review the code and test the
@@ -24,7 +29,7 @@ The `com.roseaudio.daruma` app ID is a legacy identifier kept for compatibility.
 - **All builds:** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the macOS, Windows and Linux builds, the source archive, and `SHA256SUMS`.
 - Downloads and project page: <https://daruma-releases.vercel.app/>
 - **Earlier builds with their own checksums:** The [Yandex Disk mirror](https://disk.yandex.ru/d/FoTy6WKyVnLP1A) carries earlier macOS, Linux and source files (no Windows installer), with its own `SHA256SUMS`. The optional [Gumroad listing](https://strangeloops.gumroad.com/l/daruma) carries an earlier macOS DMG and the source archive, with its own checksums on the listing page.
-- Source archive for 0.1.0: `daruma-0.1.0-source.tar.gz` on GitHub Releases and the Gumroad listing. The Yandex Disk mirror carries an earlier source archive with its own `SHA256SUMS`.
+- Source archive: `daruma-0.2.0-source.tar.gz` on GitHub Releases for 0.2.0; `daruma-0.1.0-source.tar.gz` stays on the `v0.1.0` GitHub Release and the Gumroad listing. The Yandex Disk mirror carries an earlier source archive with its own `SHA256SUMS`.
 
 The reference folders `inspiration/` and `research/` are not part of Daruma.
 They keep their own terms and are excluded from the source archive.
@@ -40,6 +45,23 @@ bun run build       # type-check, checks and web build
 bun run dev         # frontend on http://127.0.0.1:5177
 bun run host:build  # Rust audio host
 bun run app:build   # Tauri desktop app
+bun run native:run  # native Rust app (Daruma Native)
 ```
+
+## Native app and web app
+
+Daruma ships in two forms:
+
+- **Daruma Native** (`native-app/`): the native Rust desktop app, forked from
+  the HTML interface. This first pass opens, edits and saves `.drmi` projects
+  and plays them through `edo-host`. Build with `bun run native:build`; test with
+  `bun run native:test`. See `docs/NATIVE_APP.md` for limits and keys.
+- **Web app** (`dist/`): the HTML interface, still built and shipped as
+  `daruma-web-<version>.tar.gz` (`bun run web:package`). The project page keeps
+  working as a website.
+
+Release assets add `daruma-native-<version>-{macos-arm64,linux-x86_64}.tar.gz`,
+`daruma-native-<version>-windows-x86_64.zip` and `daruma-web-<version>.tar.gz`
+next to the Tauri packages.
 
 More detail is in `HANDOFF.md` and `docs/`.

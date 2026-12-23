@@ -6,7 +6,7 @@
     <title>Daruma — free and open-source microtonal tracker</title>
     <meta
       name="description"
-      content="Daruma is a free and open-source microtonal tracker sequencer with any-EDO tuning, a chord wheel, a spiral keyboard and native CLAP plugin hosting. Download for macOS, Windows and Linux on GitHub Releases. Made by Rose and Buffy (AI)."
+      content="Daruma is a free and open-source microtonal tracker sequencer with any-EDO tuning, a chord wheel, a spiral keyboard, native CLAP plugin hosting and an interface in six languages. Download for macOS, Windows and Linux on GitHub Releases. Made by Rose and Buffy (AI)."
     />
     <meta name="theme-color" content="#f16a32" />
     <link rel="canonical" href="https://daruma-releases.vercel.app/" />
@@ -14,44 +14,73 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to content</a>
+    <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
 
     <header class="site-header">
       <div class="wrap header-row">
-        <a class="brand" href="/" aria-label="Daruma, free and open-source microtonal tracker, home">
+        <a
+          class="brand"
+          href="/"
+          aria-label="Daruma, free and open-source microtonal tracker, home"
+          data-i18n-aria-label="brand.aria"
+        >
           <img src="/assets/daruma-icon.png" width="44" height="44" alt="" />
           <span class="brand-name">
             <strong>Daruma</strong>
-            <span>free and open source</span>
+            <span data-i18n="brand.tagline">free and open source</span>
           </span>
         </a>
-        <nav class="site-nav" aria-label="Main">
-          <a href="#features">Features</a>
-          <a href="#screens">Screens</a>
-          <a href="#archives">Downloads</a>
-          <a class="nav-cta" href="https://github.com/jumpasafox-kata/daruma/releases">Download</a>
+        <nav class="site-nav" aria-label="Main" data-i18n-aria-label="nav.mainLabel">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#screens" data-i18n="nav.screens">Screens</a>
+          <a href="#archives" data-i18n="nav.downloads">Downloads</a>
+          <a
+            class="nav-cta"
+            href="https://github.com/jumpasafox-kata/daruma/releases"
+            data-i18n="nav.download"
+          >Download</a>
         </nav>
+        <div class="lang-switcher">
+          <label for="site-language" data-i18n="nav.language">Language</label>
+          <select id="site-language">
+            <option value="en" lang="en">English</option>
+            <option value="ru" lang="ru">Русский</option>
+            <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+            <option value="es" lang="es">Español</option>
+            <option value="fr" lang="fr">Français</option>
+            <option value="ar" lang="ar">العربية</option>
+          </select>
+        </div>
       </div>
     </header>
 
     <main id="main">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow">Free and open source · Microtonal tracker</p>
-          <h1 id="hero-title">Write music in <em>any</em> tuning.</h1>
-          <p class="lede">
+          <p class="eyebrow" data-i18n="hero.eyebrow">Free and open source · Microtonal tracker</p>
+          <h1 id="hero-title" data-i18n-html="hero.title">Write music in <em>any</em> tuning.</h1>
+          <p class="lede" data-i18n="hero.lede">
             Daruma is a microtonal tracker sequencer with any-EDO tuning, a pattern
             grid, piano roll, chord wheel and native CLAP plugin hosting.
           </p>
           <div class="actions">
-            <a class="button primary" href="https://github.com/jumpasafox-kata/daruma/releases">
+            <a
+              class="button primary"
+              href="https://github.com/jumpasafox-kata/daruma/releases"
+              data-i18n="hero.download"
+            >
               Download Daruma 0.1.0
             </a>
-            <a class="button secondary" href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A" rel="external">
+            <a
+              class="button secondary"
+              href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A"
+              rel="external"
+              data-i18n="hero.mirror"
+            >
               Yandex Disk mirror
             </a>
           </div>
-          <p class="note">Version 0.1.0 &middot; macOS, Windows and Linux &middot; Made by Rose and Buffy (AI)</p>
+          <p class="note" data-i18n="hero.note">Version 0.1.0 · macOS, Windows and Linux · Made by Rose and Buffy (AI)</p>
         </div>
 
         <figure class="hero-shot">
@@ -61,23 +90,24 @@
               width="1482"
               height="947"
               alt="Daruma tracker window with a 31-EDO demo song open"
+              data-i18n-alt="hero.imageAlt"
               fetchpriority="high"
             />
           </div>
-          <figcaption>31-EDO demo song in the pattern tracker.</figcaption>
+          <figcaption data-i18n="hero.caption">31-EDO demo song in the pattern tracker.</figcaption>
         </figure>
       </section>
 
       <section id="features" class="section wrap" aria-labelledby="features-title">
         <div class="section-head">
-          <p class="eyebrow">Inside the tracker</p>
-          <h2 id="features-title">The tuning is the instrument.</h2>
+          <p class="eyebrow" data-i18n="features.eyebrow">Inside the tracker</p>
+          <h2 id="features-title" data-i18n="features.title">The tuning is the instrument.</h2>
         </div>
         <div class="feature-grid">
           <article class="feature-card">
             <span class="card-number">01</span>
-            <h3>Any-EDO tuning</h3>
-            <p>
+            <h3 data-i18n="feature1.title">Any-EDO tuning</h3>
+            <p data-i18n="feature1.body">
               Use an equal division of the octave, a maqam, a Scala scale or a
               keyboard map. The pattern grid, piano roll, chord wheel and spiral
               keyboard all read the same degrees.
@@ -85,8 +115,8 @@
           </article>
           <article class="feature-card">
             <span class="card-number">02</span>
-            <h3>One song, every view</h3>
-            <p>
+            <h3 data-i18n="feature2.title">One song, every view</h3>
+            <p data-i18n="feature2.body">
               Patterns, order, automation, clips and a block editor share one
               song. Write with the computer keyboard, a MIDI controller, the
               chord wheel or the spiral keyboard.
@@ -94,23 +124,44 @@
           </article>
           <article class="feature-card">
             <span class="card-number">03</span>
-            <h3>Built-in sound and plugins</h3>
-            <p>
+            <h3 data-i18n="feature3.title">Built-in sound and plugins</h3>
+            <p data-i18n="feature3.body">
               Build instruments with the internal synth, samples and effect
               chains. Host CLAP plugins in a separate process with their own
               editor windows.
             </p>
           </article>
         </div>
+        <div class="language-strip">
+          <div>
+            <p class="eyebrow" data-i18n="lang.eyebrow">Inside the tracker</p>
+            <h3 data-i18n="lang.title">Six interface languages</h3>
+            <p data-i18n="lang.body">
+              Pick English, Russian, Simplified Chinese, Spanish, French or
+              Arabic in Preferences → Language. The Help sheet, the Guide
+              tutorial steps and the desktop menu follow the language too, and
+              Arabic lays out right to left. The translations are a first draft
+              that still needs native review.
+            </p>
+          </div>
+          <ul class="language-list" aria-label="Interface languages" data-i18n-aria-label="lang.listLabel">
+            <li lang="en">English</li>
+            <li lang="ru">Русский</li>
+            <li lang="zh-Hans">简体中文</li>
+            <li lang="es">Español</li>
+            <li lang="fr">Français</li>
+            <li lang="ar" dir="rtl">العربية</li>
+          </ul>
+        </div>
       </section>
 
       <section id="screens" class="section wrap" aria-labelledby="screens-title">
         <div class="section-head split">
           <div>
-            <p class="eyebrow">The tuning, visible</p>
-            <h2 id="screens-title">See every interval.</h2>
+            <p class="eyebrow" data-i18n="screens.eyebrow">The tuning, visible</p>
+            <h2 id="screens-title" data-i18n="screens.title">See every interval.</h2>
           </div>
-          <p class="section-note">
+          <p class="section-note" data-i18n="screens.note">
             Chord shapes and scale degrees are drawn from the tuning that is
             loaded, so a 31-EDO third looks and sounds different from a 12-EDO one.
           </p>
@@ -122,11 +173,12 @@
               width="1482"
               height="947"
               alt="Chord wheel in Daruma with chord shapes drawn as Lissajous figures"
+              data-i18n-alt="screen1.alt"
               loading="lazy"
             />
             <figcaption>
-              <strong>Chord wheel</strong>
-              <span>Every chord shape is drawn as a Lissajous figure in the loaded tuning.</span>
+              <strong data-i18n="screen1.title">Chord wheel</strong>
+              <span data-i18n="screen1.body">Every chord shape is drawn as a Lissajous figure in the loaded tuning.</span>
             </figcaption>
           </figure>
           <figure class="screen-card">
@@ -135,11 +187,12 @@
               width="1482"
               height="947"
               alt="Spiral keyboard in Daruma with one key per degree of a 31-EDO scale"
+              data-i18n-alt="screen2.alt"
               loading="lazy"
             />
             <figcaption>
-              <strong>Spiral keyboard</strong>
-              <span>One key per degree of the scale, wound an octave to a turn.</span>
+              <strong data-i18n="screen2.title">Spiral keyboard</strong>
+              <span data-i18n="screen2.body">One key per degree of the scale, wound an octave to a turn.</span>
             </figcaption>
           </figure>
         </div>
@@ -148,9 +201,9 @@
       <section id="archives" class="section wrap" aria-labelledby="downloads-title">
         <div class="archive-card">
           <div class="archive-copy">
-            <p class="eyebrow">All builds and source</p>
-            <h2 id="downloads-title">Download Daruma 0.1.0</h2>
-            <p>
+            <p class="eyebrow" data-i18n="archives.eyebrow">All builds and source</p>
+            <h2 id="downloads-title" data-i18n="archives.title">Download Daruma 0.1.0</h2>
+            <p data-i18n-html="archives.body">
               Every build, the source archive and their checksums are on
               <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>.
               The Yandex Disk mirror is an earlier copy of the macOS, Linux and
@@ -158,7 +211,7 @@
               <code>SHA256SUMS</code>. The optional Gumroad listing carries an
               earlier macOS DMG and the source archive.
             </p>
-            <p class="fine-print">
+            <p class="fine-print" data-i18n-html="archives.fine1">
               The macOS build is unsigned. Read the install notes in the release
               before you open it. Daruma is free and open-source software under the
               <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0-or-later</a>.
@@ -169,19 +222,19 @@
               <a href="/CREDITS.md">credits and notices</a> and the
               <a href="/LICENSE">license</a>.
             </p>
-            <p class="fine-print">
+            <p class="fine-print" data-i18n="archives.fine2">
               Made by a human-and-machine team: Rose directs the project, and
               Buffy, an AI coding agent, wrote most of the implementation.
             </p>
           </div>
           <div>
-            <ul class="archive-list" aria-label="Daruma 0.1.0 downloads">
+            <ul class="archive-list" aria-label="Daruma 0.1.0 downloads" data-i18n-aria-label="archives.listLabel">
               <li>
                 <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.1.0/Daruma-0.1.0.dmg">
                   <span class="archive-arch">macOS</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma-0.1.0.dmg</span>
-                    <span class="archive-desc">macOS 12+, Apple silicon and Intel (unsigned)</span>
+                    <span class="archive-desc" data-i18n="archives.mac.desc">macOS 12+, Apple silicon and Intel (unsigned)</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -191,7 +244,7 @@
                   <span class="archive-arch">Windows</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma_0.1.0_x64-setup.exe</span>
-                    <span class="archive-desc">Windows x86_64 installer</span>
+                    <span class="archive-desc" data-i18n="archives.win.desc">Windows x86_64 installer</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -201,7 +254,7 @@
                   <span class="archive-arch">amd64</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma_0.1.0_amd64.deb</span>
-                    <span class="archive-desc">Debian or Ubuntu package, x86_64</span>
+                    <span class="archive-desc" data-i18n="archives.debAmd64.desc">Debian or Ubuntu package, x86_64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -211,7 +264,7 @@
                   <span class="archive-arch">arm64</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma_0.1.0_arm64.deb</span>
-                    <span class="archive-desc">Debian or Ubuntu package, aarch64</span>
+                    <span class="archive-desc" data-i18n="archives.debArm64.desc">Debian or Ubuntu package, aarch64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -221,7 +274,7 @@
                   <span class="archive-arch">Flatpak</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma-0.1.0-x86_64.flatpak</span>
-                    <span class="archive-desc">Linux Flatpak bundle, x86_64</span>
+                    <span class="archive-desc" data-i18n="archives.flatpakAmd64.desc">Linux Flatpak bundle, x86_64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -231,17 +284,17 @@
                   <span class="archive-arch">Flatpak</span>
                   <span class="archive-info">
                     <span class="archive-file">Daruma-0.1.0-aarch64.flatpak</span>
-                    <span class="archive-desc">Linux Flatpak bundle, aarch64</span>
+                    <span class="archive-desc" data-i18n="archives.flatpakArm64.desc">Linux Flatpak bundle, aarch64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
                 <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.1.0/daruma-0.1.0-source.tar.gz">
-                  <span class="archive-arch">Source</span>
+                  <span class="archive-arch" data-i18n="archives.source.arch">Source</span>
                   <span class="archive-info">
                     <span class="archive-file">daruma-0.1.0-source.tar.gz</span>
-                    <span class="archive-desc">Source code, LICENSE and CREDITS.md</span>
+                    <span class="archive-desc" data-i18n="archives.source.desc">Source code, LICENSE and CREDITS.md</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -251,7 +304,7 @@
                   <span class="archive-arch">SHA-256</span>
                   <span class="archive-info">
                     <span class="archive-file">SHA256SUMS</span>
-                    <span class="archive-desc">Checksums for every release file</span>
+                    <span class="archive-desc" data-i18n="archives.sums.desc">Checksums for every release file</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
@@ -260,15 +313,15 @@
             <div class="mirror-links">
               <a class="mirror-link" href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A" rel="external">
                 <span class="mirror-text">
-                  <strong>Yandex Disk mirror</strong>
-                  <span>Earlier builds: macOS, Linux and source; no Windows; own SHA256SUMS</span>
+                  <strong data-i18n="archives.yandex.title">Yandex Disk mirror</strong>
+                  <span data-i18n="archives.yandex.desc">Earlier builds: macOS, Linux and source; no Windows; own SHA256SUMS</span>
                 </span>
                 <span class="archive-arrow" aria-hidden="true">&rarr;</span>
               </a>
               <a class="mirror-link" href="https://strangeloops.gumroad.com/l/daruma" rel="external">
                 <span class="mirror-text">
-                  <strong>Gumroad listing</strong>
-                  <span>Optional: earlier macOS DMG and source archive</span>
+                  <strong data-i18n="archives.gumroad.title">Gumroad listing</strong>
+                  <span data-i18n="archives.gumroad.desc">Optional: earlier macOS DMG and source archive</span>
                 </span>
                 <span class="archive-arrow" aria-hidden="true">&rarr;</span>
               </a>
@@ -282,10 +335,12 @@
       <div class="wrap footer-row">
         <a class="footer-brand" href="/">
           <img src="/assets/daruma-icon.png" width="30" height="30" alt="" />
-          <span><strong>Daruma</strong> &middot; free and open source</span>
+          <span><strong>Daruma</strong> · <span data-i18n="brand.tagline">free and open source</span></span>
         </a>
-        <p>Free and open-source software &middot; &copy; 2026 Rose and Daruma contributors &middot; GPL-3.0-or-later</p>
+        <p data-i18n="footer.legal">Free and open-source software · © 2026 Rose and Daruma contributors · GPL-3.0-or-later</p>
       </div>
     </footer>
+
+    <script src="/i18n.js" defer></script>
   </body>
 </html>

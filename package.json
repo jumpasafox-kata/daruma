@@ -32,6 +32,7 @@
     "app:dmg:unsigned": "sh scripts/make-unsigned-dmg.sh",
     "app:dmg:unsigned:universal": "ARCH=universal sh scripts/make-unsigned-dmg.sh",
     "gumroad:art": "python3 brand/tools/gumroad_art.py",
+    "itch:art": "python3 brand/tools/itch_art.py",
     "social:art": "python3 brand/tools/social_art.py",
     "video:build": "python3 brand/tools/video/build.py all",
     "gumroad:dry": "bun scripts/gumroad-release.ts --dry-run",

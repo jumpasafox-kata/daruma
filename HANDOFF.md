@@ -658,6 +658,16 @@ SHA-256 values. It points Windows, Linux, and checksums to GitHub Releases at
 mirror. The copy was re-synced after the Gitee link was removed because the
 Gitee mirror is still private.
 
+### itch.io page (0.1.0)
+
+The itch.io page is not created yet. The page copy, upload checksums and upload
+checklist are in `brand/dist/itch/README.md` and
+`brand/dist/itch/description.html`. The cover is
+`brand/dist/itch/cover-630x500.png` (630×500, 315:250). It uses the one-eyed
+idle icon and names macOS, Windows and Linux. Rebuild it with
+`python3 brand/tools/itch_art.py` (or `bun run itch:art`). Do not upload the
+16:9 Gumroad cover: it says macOS only.
+
 ### GitHub Releases (0.1.0)
 
 The GitHub release is live at

@@ -4,8 +4,8 @@ Copy and upload checklist for a free **Downloadable / Tools** page on itch.io.
 The long description is in [description.html](description.html). It is ready to
 paste into the page editor's HTML mode (`<>` button).
 
-Status: copy only. No itch.io account, page, or upload exists yet. Keep the page
-as a draft until the uploads and checks below are done.
+Status: copy and cover only. No itch.io account, page, or upload exists yet. Keep
+the page as a draft until the uploads and checks below are done.
 
 ## Page fields
 
@@ -77,11 +77,12 @@ if one of these does not appear.
 
 ## Cover, screenshots, and trailer
 
-- **Cover image:** 315:250 ratio. Use 630×500 or larger at the same ratio. Do
-  not use `brand/dist/gumroad/cover-1280x720.png` unchanged: it is 16:9 and says
-  macOS only. The 1:1 `brand/dist/gumroad/thumbnail-1024.png` has no platform
-  text, but it still needs a 315:250 crop. Make a cross-platform cover from the
-  one-eyed idle art (`brand/png/daruma-icon-idle-1024.png` or the brand tools).
+- **Cover image:** `cover-630x500.png` (630×500, 315:250), built from the
+  one-eyed idle icon by `python3 brand/tools/itch_art.py` (or `bun run itch:art`).
+  It names macOS, Windows, and Linux. Do not use
+  `brand/dist/gumroad/cover-1280x720.png`: it is 16:9 and says macOS only. The
+  1:1 `brand/dist/gumroad/thumbnail-1024.png` has no platform text, but it still
+  needs a 315:250 crop.
 - **Screenshots:** itch.io recommends 3–5. These are real 0.1.0 captures
   (2880×1800) in `brand/tools/video/stills/`. That folder is not tracked in git
   yet, so copy or commit it before using this checklist from a clone:
@@ -114,7 +115,8 @@ if one of these does not appear.
       Windows (1), macOS (1), Linux (4), source code (1), documentation or
       instructions (1).
 - [ ] `daruma-0.1.0-source.tar.gz` and `SHA256SUMS` have no platform selected.
-- [ ] Cover is 315:250 (630×500 or larger) and has no macOS-only text.
+- [ ] Cover is `brand/dist/itch/cover-630x500.png` (630×500, 315:250) and has
+      no macOS-only text.
 - [ ] 3–5 screenshots are attached.
 - [ ] The description was pasted in HTML mode and the preview looks right.
 - [ ] The unsigned-build warning and the per-system install steps are visible

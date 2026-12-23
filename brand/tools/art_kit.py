@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Shared palette, type, and compositing helpers for Daruma distribution art.
 
-Used by gumroad_art.py and social_art.py. The mascot source is always the
-one-eyed idle app icon; this module only composites it, never redraws it.
+Used by gumroad_art.py, itch_art.py and social_art.py. The mascot source is
+always the one-eyed idle app icon; this module only composites it, never
+redraws it.
 """
 
 from pathlib import Path

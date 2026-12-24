@@ -178,6 +178,7 @@ import {
   VECTOR_SHAPES,
   vectorName,
   songDurationSeconds,
+  songUsesVst2,
   orderStartRow,
   type Instrument,
   type SampleData,
@@ -616,7 +617,7 @@ function updateHistoryButtons(): void {
 
 /** Put a snapshot back and rebuild every part of the UI that shows the song. */
 /** Rebuild every panel that shows the song, after it has been replaced. */
-function refreshSongUI(): void {
+function refreshSongUI(syncHost = true): void {
   pushBaseTempo();
   invalidateModParams();
   state.instrument = Math.max(0, Math.min(state.instrument, state.song.instruments.length - 1));
@@ -638,8 +639,10 @@ function refreshSongUI(): void {
   renderSongInfo();
   renderLegend();
   updateStatusLine();
-  engine.sendSongState(state.song);
-  pushAllChains();
+  if (syncHost) {
+    engine.sendSongState(state.song);
+    pushAllChains();
+  }
   videoSync?.setTrack(state.song.video);
   renderVideoPanel();
   arranger?.invalidate();
@@ -655,7 +658,9 @@ function loadDemo(kind: DemoKind): void {
   state.assignments = {};
   view.cursor.row = 0;
   view.cursor.track = 0;
-  refreshSongUI();
+  nativeEngine.forgetLiveState();
+  const switching = hostForSong(state.song);
+  refreshSongUI(!switching);
   // A demo has no file of its own: Save must ask, never write the demo over the
   // project that was open before it.
   sessionPath = null;
@@ -683,9 +688,12 @@ function restoreSong(json: string): void {
   state.song.instruments.forEach((inst, i) => {
     if (inst.plugin) state.assignments[i] = inst.plugin;
   });
-  refreshSongUI();
+  const switching = hostForSong(state.song);
+  // A host switch means the old host's sampled patches are for the old song.
+  if (switching) nativeEngine.forgetLiveState();
+  refreshSongUI(!switching);
   // Undoing past a change of plugin has to re-open what the instrument held.
-  if (JSON.stringify(state.assignments) !== before) {
+  if (!switching && JSON.stringify(state.assignments) !== before) {
     void restorePlugins(state.song);
   }
   updateHistoryButtons();
@@ -910,24 +918,38 @@ function pluginTitle(inst: number): string {
 
 /** The shell restart that is in flight, shared by everything that asks for it. */
 let hostSwitch: Promise<boolean> | null = null;
+/** The host backend the plugin list in `state.plugins` belongs to. */
+let scannedBackend: string | null = null;
 /** Why the last requested host switch did not happen, kept until the editor
  *  fallback can show it instead of replacing it with a parameter count. */
 let hostSwitchError: string | null = null;
+/** A VST2 song adopted before the host hello named its backend. */
+let pendingVst2Switch = false;
 
 /**
- * Restart the audio host under Rosetta, or back on this Mac's own architecture.
+ * Restart the audio host: under Rosetta on macOS, under Wine on Linux, or on
+ * this machine's own host.
  *
  * macOS hands an Intel-only Audio Unit's editor to an arm64 host as a remote
- * view that does not draw, while an Intel host loads the plugin itself and
- * draws its own window. The patches live in the host being replaced, so they are
- * read into the song first; recovery then puts the session back on the new one.
- * False when the switch did not happen, with the reason left in the status line.
+ * view that does not draw, so an Intel host loads it in-process instead. On
+ * Linux the Windows host run through Wine loads Windows VST2 DLLs; the native
+ * Linux host keeps CLAP and LADSPA. The patches live in the host being
+ * replaced, so they are read into the song first; recovery then puts the
+ * session back on the new one. False when the switch did not happen, with the
+ * reason left in the status line. `capture` is false when a song is replacing
+ * the session in the same breath: the old host's patches belong to the old
+ * song and must not be saved into the new one.
  */
-async function restartHostArch(arch: 'intel' | 'native'): Promise<boolean> {
+async function restartHostArch(
+  arch: 'intel' | 'native' | 'wine',
+  capture = true,
+): Promise<boolean> {
   hostSwitchError = null;
   const bridge = appBridge();
   if (!bridge) return false;
-  if (arch === 'intel') await capturePluginState();
+  if (capture && (arch === 'intel' || arch === 'wine' || nativeEngine.hostBackend === 'wine')) {
+    await capturePluginState();
+  }
   // The close this is about to cause is deliberate. Recovery would otherwise
   // take the plugin that was loaded for the thing that crashed the host and
   // leave it out of the restored session — the very plugin whose window the
@@ -945,7 +967,9 @@ async function restartHostArch(arch: 'intel' | 'native'): Promise<boolean> {
   setStatus(
     arch === 'intel'
       ? 'Audio host restarting under Rosetta…'
-      : 'Audio host restarting on this Mac’s architecture…',
+      : arch === 'wine'
+        ? 'Audio host restarting under Wine…'
+        : 'Audio host restarting natively…',
   );
   // The socket to the old host is dead, but WebKit does not always deliver its
   // close after the shell stops that host. Recover here instead of waiting for
@@ -960,12 +984,100 @@ async function restartHostArch(arch: 'intel' | 'native'): Promise<boolean> {
  * otherwise stop the new host and start it again, and the shell refuses two at
  * once anyway; joining the first is what the second click meant.
  */
-async function switchHostArch(arch: 'intel' | 'native'): Promise<boolean> {
+async function switchHostArch(
+  arch: 'intel' | 'native' | 'wine',
+  capture = true,
+): Promise<boolean> {
   if (hostSwitch) return hostSwitch;
-  hostSwitch = restartHostArch(arch).finally(() => {
+  hostSwitch = restartHostArch(arch, capture).finally(() => {
     hostSwitch = null;
   });
   return hostSwitch;
+}
+
+/**
+ * Choose the Linux Wine host for a song that names Windows VST2 plugins.
+ * Returns true when the song must wait for a host switch (or for the hello
+ * that will decide it), so the caller must not restore it on this host yet.
+ */
+function hostForSong(song: Song): boolean {
+  if (!songUsesVst2(song)) {
+    pendingVst2Switch = false;
+    return false;
+  }
+  if (!appBridge()) return false;
+  if (!nativeEngine.connected) {
+    pendingVst2Switch = true;
+    return true;
+  }
+  const platform = nativeEngine.hostPlatform;
+  const backend = nativeEngine.hostBackend;
+  if (platform === 'linux') {
+    if (backend === 'wine') {
+      pendingVst2Switch = false;
+      return false;
+    }
+    if (backend === 'native') {
+      if (hostSwitch) {
+        // A switch is already running; check again when its host answers.
+        pendingVst2Switch = true;
+        return true;
+      }
+      pendingVst2Switch = false;
+      void startWineSwitchForSong();
+      return true;
+    }
+  }
+  if (platform === 'macos' || platform === 'windows') {
+    pendingVst2Switch = false;
+    return false;
+  }
+  // Connected, but the hello that names the platform and backend has not
+  // arrived yet; the connect/restart path checks again after the scan.
+  pendingVst2Switch = true;
+  return true;
+}
+
+/**
+ * Ask the shell for the Wine host for the current song. The old host's patches
+ * are not captured: the new song is already in state and the old patches belong
+ * to the old song.
+ */
+async function startWineSwitchForSong(): Promise<void> {
+  setStatus('Audio host restarting under Wine…');
+  const ok = await switchHostArch('wine', false);
+  if (!ok && nativeEngine.connected) {
+    // The switch was refused before the host was replaced (for example Wine is
+    // not installed). Put the whole song back on the host that is still
+    // running without trying its VST2 plugins there, then leave the switch
+    // error in the status line.
+    nativeEngine.sendSongState(state.song);
+    pushAllChains(true);
+    await restorePlugins(state.song, true);
+    if (hostSwitchError) setStatus(`The audio host was not switched: ${hostSwitchError}`);
+  }
+}
+
+/**
+ * Check the pending VST2 song request once the host hello and scan have named
+ * the backend. Returns true when a Wine switch has started, so the caller must
+ * not restore the song on the current host.
+ */
+function applyPendingHostForSong(): boolean {
+  if (!pendingVst2Switch) return false;
+  pendingVst2Switch = false;
+  const song = state.song;
+  if (!songUsesVst2(song)) return false;
+  if (!appBridge()) return false;
+  if (nativeEngine.hostPlatform !== 'linux') return false;
+  if (nativeEngine.hostBackend === 'wine') return false;
+  if (nativeEngine.hostBackend !== 'native') return false;
+  if (hostSwitch) {
+    pendingVst2Switch = true;
+    return true;
+  }
+  void startWineSwitchForSong();
+  return true;
 }
 
 /**
@@ -1016,7 +1128,9 @@ async function openEditorWindow(
     setStatus('Native host not reachable — start it with "bun run host"');
     return;
   }
-  const intel = intelHost || nativeEngine.hostArch === 'x86_64';
+  const intel =
+    intelHost ||
+    (nativeEngine.hostPlatform === 'macos' && nativeEngine.hostArch === 'x86_64');
   setStatus(
     intel
       ? `Opening ${name}… an Intel editor can take a while, and the plugin may open its own first-run window first`
@@ -1035,7 +1149,12 @@ async function openEditorWindow(
   // restart as an Intel process and draw the window in-process. Only a host
   // that has said it is native is switched — an answer before its hello must
   // not start a restart loop.
-  if (r.intel && nativeEngine.hostArch === 'aarch64' && appBridge()) {
+  if (
+    r.intel &&
+    nativeEngine.hostPlatform === 'macos' &&
+    nativeEngine.hostArch === 'aarch64' &&
+    appBridge()
+  ) {
     await openEditorOnIntel(inst, fx, name);
     return;
   }
@@ -3679,14 +3798,19 @@ function pushChain(): void {
  * filled in chain order, so reordering the chain moves the plugins with it; the
  * host only loads what actually changed.
  */
-function syncInserts(instIndex: number): void {
+function syncInserts(instIndex: number, skipVst2 = false): void {
   const chain = chainOf(state.song.instruments[instIndex]);
   const devices = chain.filter((d) => d.kind === 'plugin');
   // A deactivated device sends an empty id, which clears its slot: the host
   // drops the plugin, so it cannot cost CPU or add its latency. The slot is
   // still that device's — every other plugin keeps the slot it had — so parking
-  // one never reloads the rest of the chain.
-  const ids = devices.map((d) => (d.active === false ? '' : d.pluginId ?? ''));
+  // one never reloads the rest of the chain. `skipVst2` is for a refused
+  // Wine switch on the native host, which cannot load Windows VST2 DLLs.
+  const ids = devices.map((d) =>
+    d.active === false || (skipVst2 && d.pluginId?.startsWith('vst2:'))
+      ? ''
+      : d.pluginId ?? '',
+  );
   const bypass = devices.map((d) => (d.active === false ? false : !d.on));
   // A parked device's patch goes back with it, so it returns on its own sound.
   const patches = devices.map((d) => d.pluginState);
@@ -3703,13 +3827,13 @@ function syncInserts(instIndex: number): void {
 }
 
 /** After a song is replaced (undo, project load, demo), every chain is resent. */
-function pushAllChains(): void {
+function pushAllChains(skipVst2 = false): void {
   // A restored song can point at different plugins in the same slots.
   invalidateModParams();
   state.song.instruments.forEach((inst, i) => {
     const chain = filterChain(inst, null, state.song.bpm);
     nativeEngine.setChain(i, chain, voiceModel(inst), ampSpec(inst), inst.smpLfo ?? null, inst.vector ?? null);
-    syncInserts(i);
+    syncInserts(i, skipVst2);
   });
 }
 
@@ -6318,7 +6442,7 @@ function renderInstrumentEditor(): void {
   modCard.body.appendChild(routesBox);
   const modHint = div('tune-info');
   modHint.innerHTML =
-    '<div class="dim">Shape routes move the vector figure per voice. Plugin-parameter routes move a knob on the host at about 30 Hz while the transport runs; the same source and depth, no modal window, and no waiting for the next note. Audio Units, VST3 controllers and CLAP plugins publish their lists here.</div>';
+    '<div class="dim">Shape routes move the vector figure per voice. Plugin-parameter routes move a knob on the host at about 30 Hz while the transport runs; the same source and depth, no modal window, and no waiting for the next note. Audio Units, VST3 controllers, CLAP plugins and VST2 plugins publish their lists here.</div>';
   modCard.body.appendChild(modHint);
   drawRoutes();
   if (matrix.routes.some((r) => r.dest === MOD_PLUGIN_PARAM) && !modParamCache.has(state.instrument)) {
@@ -6412,11 +6536,25 @@ function testInstrument(): void {
 }
 
 /** Sound one degree of the loaded tuning in the selected instrument. */
+let previewTimer = 0;
+let previewInst = -1;
 function previewDegree(degree: number): void {
-  const inst = state.song.instruments[state.instrument];
+  const instIndex = state.instrument;
+  const inst = state.song.instruments[instIndex];
   if (!inst) return;
-  void engine.noteOn(hzOf(state.song.tuning, degree), state.instrument, inst, 1);
-  window.setTimeout(() => engine.noteOff(state.instrument), 900);
+  if (inst.plugin && !nativeEngine.connected) {
+    setStatus(`${inst.name} is a plugin — the audio host is not connected`);
+    return;
+  }
+  window.clearTimeout(previewTimer);
+  previewInst = instIndex;
+  void engine.noteOn(hzOf(state.song.tuning, degree), instIndex, inst, 1);
+  // Each click gets its own full gate: an earlier click's timer must not cut
+  // off the note the latest click started.
+  previewTimer = window.setTimeout(() => {
+    previewTimer = 0;
+    engine.noteOff(instIndex);
+  }, 900);
 }
 
 /** Redraw the explorer when it is open, so it follows a tuning or notation change. */
@@ -6431,6 +6569,11 @@ function openScaleExplorer(): void {
 }
 
 function closeScaleExplorer(): void {
+  if (previewTimer) {
+    window.clearTimeout(previewTimer);
+    previewTimer = 0;
+    engine.noteOff(previewInst);
+  }
   $('scale-modal').classList.add('hidden');
 }
 
@@ -9214,11 +9357,12 @@ async function showWelcome(): Promise<void> {
 }
 
 /** Re-load each instrument's plugin and hand it back its saved patch. */
-async function restorePlugins(song: Song): Promise<void> {
+async function restorePlugins(song: Song, skipVst2 = false): Promise<void> {
   if (!nativeEngine.connected) return;
   for (let i = 0; i < song.instruments.length; i++) {
     const inst = song.instruments[i];
     if (!inst?.plugin) continue;
+    if (skipVst2 && inst.plugin.startsWith('vst2:')) continue;
     if (nativeEngine.crashedPlugins.has(inst.plugin)) {
       setStatus(`${inst.plugin} crashed the audio host — left on the internal synth`);
       continue;
@@ -9537,6 +9681,9 @@ function adoptSong(song: Song, message: string): void {
   // overwrite the project the previous song came from.
   sessionPath = null;
   state.song = song;
+  // Patches sampled from the old song's plugins must not be applied to the new
+  // song's VST2 plugin at the same index after the host switches to Wine.
+  nativeEngine.forgetLiveState();
   state.assignments = {};
   song.instruments.forEach((inst, i) => {
     if (inst.plugin) state.assignments[i] = inst.plugin;
@@ -9564,11 +9711,16 @@ function adoptSong(song: Song, message: string): void {
   // Whatever was open before is now replaced, so an older recovery would be a
   // session from a different song.
   markSessionSaved();
-  // The host still holds the previous song's instrument chains and insert
-  // slots; an opened project has to send its own before its plugins load.
-  pushAllChains();
+  // On Linux a native host cannot load Windows VST2 plugins: switch to Wine
+  // first and let the host-restart path restore the song on the new host.
+  const switching = hostForSong(song);
+  if (!switching) {
+    // The host still holds the previous song's instrument chains and insert
+    // slots; an opened project has to send its own before its plugins load.
+    pushAllChains();
+    void restorePlugins(song);
+  }
   cpuPanel?.render();
-  void restorePlugins(song);
 }
 
 async function loadProject(file: File): Promise<void> {
@@ -10144,34 +10296,67 @@ function renderEnginePanel(): void {
   scanBtn.onclick = () => void doScan();
   box.appendChild(scanBtn);
 
-  // The host's architecture. An Intel-only plugin's editor can only be drawn by
-  // an Intel host, so this is the switch that makes those windows possible —
-  // and the way back, since a plugin with no Intel slice cannot load under it.
+  // Which host is running and how to switch it. macOS has the Rosetta switch
+  // for Intel-only editors; Linux has the Wine switch for Windows VST2 DLLs.
   const arch = nativeEngine.hostArch;
-  const intel = arch === 'x86_64';
-  const archBtn = button(
-    intel ? 'Use the native plugin host' : 'Use the Rosetta plugin host',
-    'preset wide',
-  );
-  archBtn.disabled = !nativeEngine.connected || arch === null;
-  archBtn.title = intel
-    ? 'Restart the audio host on this Mac’s own architecture'
-    : 'Restart the audio host under Rosetta so Intel-only plugin editors can open in their own window';
-  archBtn.onclick = () => {
-    // The restart rebuilds this panel; until then one click is the whole request,
-    // not a second one asking for the opposite host.
-    archBtn.disabled = true;
-    void switchHostArch(intel ? 'native' : 'intel');
-  };
-  box.appendChild(archBtn);
-
+  const platform = nativeEngine.hostPlatform;
+  const backend = nativeEngine.hostBackend;
+  let archLine = 'plugin host: not connected';
+  if (backend === 'wine') {
+    archLine =
+      'plugin host: Windows under Wine — loads Windows VST2 DLLs; Linux CLAP and LADSPA plugins are not loaded in this mode';
+    if (nativeEngine.connected && appBridge()) {
+      const btn = button('Use the Linux plugin host', 'preset wide');
+      btn.title = 'Restart the audio host natively to load Linux CLAP and LADSPA plugins';
+      btn.onclick = () => {
+        btn.disabled = true;
+        void switchHostArch('native');
+      };
+      box.appendChild(btn);
+    }
+  } else if (platform === 'linux') {
+    archLine =
+      'plugin host: Linux — loads CLAP and LADSPA plugins; switch to Wine for Windows VST2 plugins';
+    if (nativeEngine.connected && appBridge()) {
+      const btn = button('Use Windows plugins (Wine)', 'preset wide');
+      btn.title =
+        'Restart the audio host under Wine to load Windows VST2 DLLs (Wine must be installed)';
+      btn.onclick = () => {
+        btn.disabled = true;
+        void switchHostArch('wine');
+      };
+      box.appendChild(btn);
+    }
+  } else if (platform === 'windows') {
+    archLine = 'plugin host: Windows — loads CLAP, VST2 and LADSPA plugins';
+  } else if (platform === 'macos') {
+    // An Intel-only plugin's editor can only be drawn by an Intel host, so this
+    // is the switch that makes those windows possible — and the way back, since
+    // a plugin with no Intel slice cannot load under it.
+    const intel = arch === 'x86_64';
+    const archBtn = button(
+      intel ? 'Use the native plugin host' : 'Use the Rosetta plugin host',
+      'preset wide',
+    );
+    archBtn.disabled = !nativeEngine.connected || arch === null;
+    archBtn.title = intel
+      ? 'Restart the audio host on this Mac’s own architecture'
+      : 'Restart the audio host under Rosetta so Intel-only plugin editors can open in their own window';
+    archBtn.onclick = () => {
+      // The restart rebuilds this panel; until then one click is the whole request,
+      // not a second one asking for the opposite host.
+      archBtn.disabled = true;
+      void switchHostArch(intel ? 'native' : 'intel');
+    };
+    box.appendChild(archBtn);
+    archLine =
+      arch === 'x86_64'
+        ? 'plugin host: Intel (Rosetta) — Intel-only editors draw their own window; plugins with no Intel slice cannot load'
+        : arch
+          ? 'plugin host: native — an Intel-only editor is opened by switching this host to Rosetta'
+          : 'plugin host: not connected';
+  }
   const archInfo = div('tune-info');
-  const archLine =
-    arch === 'x86_64'
-      ? 'plugin host: Intel (Rosetta) — Intel-only editors draw their own window; plugins with no Intel slice cannot load'
-      : arch
-        ? 'plugin host: native — an Intel-only editor is opened by switching this host to Rosetta'
-        : 'plugin host: not connected';
   archInfo.innerHTML = `<div class="dim">${archLine}</div>`;
   box.appendChild(archInfo);
 
@@ -10221,6 +10406,11 @@ async function connectHost(): Promise<boolean> {
   // The scan can take a few seconds and is the only step that talks back; it
   // must not stop the chains from being sent if a plugin misbehaves.
   await doScan();
+  // A song opened before the host answered may need the Linux Wine host.
+  if (applyPendingHostForSong()) {
+    renderEnginePanel();
+    return true;
+  }
   // The chains go out at once (they are what makes the session audible), while
   // the plugins and their patches load in the background of this wait.
   const restored = restorePlugins(state.song);
@@ -10299,9 +10489,10 @@ async function doScan(): Promise<void> {
       return;
     }
   }
-  setStatus('Scanning AU and CLAP plugins…');
+  setStatus('Scanning plugins…');
   try {
     state.plugins = await nativeEngine.scan();
+    scannedBackend = nativeEngine.hostBackend;
     setStatus(`${state.plugins.length} plugins found`);
   } catch (err) {
     console.error(err);
@@ -12146,6 +12337,17 @@ function init(): void {
     setStatus(m);
     cpuPanel?.render();
   };
+  // A slow Wine scan can finish after the scan wait timed out. Adopt its list
+  // when it arrives so the browser and plugin titles are not left on the old
+  // host's plugins.
+  nativeEngine.onPlugins = (list) => {
+    state.plugins = list;
+    scannedBackend = nativeEngine.hostBackend;
+    renderEnginePanel();
+    renderInstrumentEditor();
+    if (!$('plugin-modal').classList.contains('hidden')) renderPluginList();
+    setStatus(`${list.length} plugins found`);
+  };
   nativeEngine.setScopeStream(true);
   // The shell restarts the host after a crash; put the session back.
   nativeEngine.onHostRestarted = () => {
@@ -12155,10 +12357,20 @@ function init(): void {
     // reload — a keyboard audition during the restore is not silent, and a
     // crash restart and an architecture switch are put back the same way.
     nativeEngine.sendSongState(state.song);
+    // Switching between the native Linux host and the Wine host changes which
+    // plugin formats exist: scan the new host before restoring so VST2 names
+    // and the browser reflect it, not the old host's list.
+    const needScan = nativeEngine.hostBackend !== scannedBackend;
     // The transport is the page's, the playhead was the old host's: once the
     // session is back on the new host, pick the transport up where it stopped,
     // instead of leaving a lit play button over a silent engine.
-    void restorePlugins(state.song).then(async () => {
+    void (async () => {
+      if (needScan) await doScan();
+      if (applyPendingHostForSong()) return false;
+      await restorePlugins(state.song);
+      return true;
+    })().then(async (restoredHere) => {
+      if (!restoredHere) return;
       pushAllChains();
       // A quarantined insert has to show as such on its card.
       renderInstrumentEditor();

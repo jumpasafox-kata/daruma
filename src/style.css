@@ -506,9 +506,16 @@ body.tauri .main-lights {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace, 'Noto Naskh Arabic', 'Euphemia UCAS', 'Noto Sans Runic', 'Noto Sans Ogham', 'Noto Sans Old Hungarian', 'Noto Sans Coptic', 'Noto Sans Gothic';
   font-size: 12px;
   line-height: 1.4;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  max-width: calc(100vw - 16px);
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.cell-tip.hidden {
+  /* Keep it measurable for edge clamping; only take it out of sight. */
+  visibility: hidden;
 }
 
 /* Braille legend inside the keys modal. */

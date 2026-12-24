@@ -116,6 +116,9 @@ impl NativeApp {
             || self.show_guide
             || self.chord_wheel.open
             || self.chord_library.open
+            || self.rhythm.open
+            || self.scale_explorer.open
+            || self.spiral.open
     }
 
     /// One CC from the host. While a Learn button is armed the next CC becomes
@@ -236,6 +239,8 @@ impl NativeApp {
             && !self.show_guide
             && !self.chord_wheel.open
             && !self.chord_library.open
+            && !self.rhythm.open
+            && !self.scale_explorer.open
             && self.project.pattern_count() > 0
         {
             self.write_degree(degree);
@@ -293,10 +298,7 @@ impl NativeApp {
     /// open song before a live note plays; the host may not have seen it yet.
     fn live_prelude(&mut self, inst: usize) -> Vec<Value> {
         let mut msgs = Vec::new();
-        if !self.host_samples_sent {
-            msgs.extend(self.project.sample_messages());
-            self.host_samples_sent = true;
-        }
+        self.append_samples(&mut msgs);
         msgs.push(chain_message(&self.project, inst));
         msgs.push(self.project.mod_message(inst));
         msgs.push(json!({

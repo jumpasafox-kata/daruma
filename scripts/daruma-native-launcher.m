@@ -11,6 +11,7 @@
 #import <fcntl.h>
 #import <signal.h>
 #import <sys/socket.h>
+#import <sys/time.h>
 #import <unistd.h>
 
 static volatile sig_atomic_t gHostPid = 0;
@@ -179,6 +180,140 @@ static BOOL portIsOpen(uint16_t port) {
   }
 }
 
+// The open window writes its port and token here (see native-app/src/instance.rs).
+- (NSString *)openEndpointPath {
+  NSArray<NSString *> *dirs =
+      NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+  if (dirs.count > 0) {
+    return [dirs[0] stringByAppendingPathComponent:@"daruma-native/daruma-native-open.json"];
+  }
+  NSString *tmp = NSTemporaryDirectory();
+  if (tmp.length == 0) tmp = @"/tmp";
+  return [tmp stringByAppendingPathComponent:@"daruma-native-open.json"];
+}
+
+// Hand a document to the window that is already open. Returns NO when no
+// window answers, so the caller can retry or start one.
+- (BOOL)sendOpenRequest:(NSString *)path {
+  NSData *data = [NSData dataWithContentsOfFile:[self openEndpointPath]];
+  if (data.length == 0) return NO;
+  id info = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+  if (![info isKindOfClass:[NSDictionary class]]) return NO;
+  NSNumber *port = ((NSDictionary *)info)[@"port"];
+  NSString *token = ((NSDictionary *)info)[@"token"];
+  if (![port isKindOfClass:[NSNumber class]] || ![token isKindOfClass:[NSString class]]) {
+    return NO;
+  }
+
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return NO;
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons((uint16_t)port.unsignedShortValue);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  int flags = fcntl(fd, F_GETFL, 0);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  BOOL connected = NO;
+  int r = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+  if (r == 0) {
+    connected = YES;
+  } else if (errno == EINPROGRESS) {
+    fd_set wfds;
+    FD_ZERO(&wfds);
+    FD_SET(fd, &wfds);
+    struct timeval tv = {0, 500000};
+    if (select(fd + 1, NULL, &wfds, NULL, &tv) > 0) {
+      int err = 0;
+      socklen_t len = sizeof(err);
+      if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0) {
+        connected = YES;
+      }
+    }
+  }
+  if (!connected) {
+    close(fd);
+    return NO;
+  }
+  fcntl(fd, F_SETFL, flags);
+  struct timeval io = {0, 800000};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &io, sizeof(io));
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &io, sizeof(io));
+
+  NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"token" : token, @"open" : path}
+                                                 options:0
+                                                   error:NULL];
+  if (json == nil) {
+    close(fd);
+    return NO;
+  }
+  NSMutableData *message = [json mutableCopy];
+  [message appendBytes:"\n" length:1];
+  const char *bytes = message.bytes;
+  size_t left = message.length;
+  BOOL wrote = YES;
+  while (left > 0) {
+    ssize_t n = send(fd, bytes, left, 0);
+    if (n <= 0) {
+      wrote = NO;
+      break;
+    }
+    bytes += n;
+    left -= (size_t)n;
+  }
+  BOOL ok = NO;
+  if (wrote) {
+    char reply[256];
+    ssize_t n = recv(fd, reply, sizeof(reply) - 1, 0);
+    if (n > 0) {
+      NSData *replyData = [NSData dataWithBytes:reply length:(NSUInteger)n];
+      id answer = [NSJSONSerialization JSONObjectWithData:replyData options:0 error:NULL];
+      if ([answer isKindOfClass:[NSDictionary class]] &&
+          [((NSDictionary *)answer)[@"ok"] isEqual:@YES]) {
+        ok = YES;
+      }
+    }
+  }
+  close(fd);
+  return ok;
+}
+
+// Bring the app window forward after a document was handed to it.
+- (void)activateRunningChild {
+  for (NSTask *task in self.children) {
+    if (!task.running) continue;
+    NSRunningApplication *app =
+        [NSRunningApplication runningApplicationWithProcessIdentifier:task.processIdentifier];
+    [app activateWithOptions:0];
+    break;
+  }
+}
+
+// Give a document to the running window instead of starting a second process.
+// A window that was just launched may still be registering its endpoint, so
+// retry briefly. Starting another process cannot help when the open window
+// never answers, because it cannot take over the single-window lock.
+- (void)deliverOpenPath:(NSString *)path attempt:(int)attempt {
+  if (self.children.count == 0) {
+    [self startChildWithPath:path];
+    return;
+  }
+  if ([self sendOpenRequest:path]) {
+    [self activateRunningChild];
+    return;
+  }
+  if (attempt < 20) {
+    __weak DarumaLauncher *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                     DarumaLauncher *strongSelf = weakSelf;
+                     if (strongSelf) [strongSelf deliverOpenPath:path attempt:attempt + 1];
+                   });
+    return;
+  }
+  NSLog(@"Daruma Native: the open window did not answer the open request for %@", path);
+}
+
 - (void)queueOpenPaths:(NSArray<NSString *> *)paths {
   NSFileManager *fm = NSFileManager.defaultManager;
   for (NSString *path in paths) {
@@ -200,7 +335,7 @@ static BOOL portIsOpen(uint16_t port) {
       [strongSelf startHostIfNeeded];
     }
     for (NSString *path in open) {
-      [strongSelf startChildWithPath:path];
+      [strongSelf deliverOpenPath:path attempt:0];
     }
   });
 }

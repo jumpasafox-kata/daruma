@@ -1543,6 +1543,17 @@ export function blankSong(lines = 64): Song {
   };
 }
 
+/** True when the song names a Windows VST2 plugin, as an instrument or a live insert. */
+export function songUsesVst2(song: Song): boolean {
+  return song.instruments.some((inst) => {
+    if (inst.plugin?.startsWith('vst2:')) return true;
+    return (inst.fx ?? []).some(
+      (device) =>
+        device.kind === 'plugin' && Boolean(device.pluginId?.startsWith('vst2:')),
+    );
+  });
+}
+
 /** The 12-EDO demo: the blank song with a short pentatonic arrangement in it. */
 export function defaultSong(): Song {
   const song = blankSong();

@@ -6,7 +6,9 @@
 #
 # Output name: daruma-native-<version>-<os>-<arch>.tar.gz (or .zip on Windows).
 # Each archive holds the daruma-native binary, the edo-host audio host, and
-# README.txt. Run it from the repository root on macOS, Linux or Windows.
+# README.txt. Linux archives also hold edo-host-windows.exe, the Windows host
+# that runs through Wine to load Windows VST2 plugins. Run it from the
+# repository root on macOS, Linux or Windows.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -30,12 +32,21 @@ esac
 echo "Building daruma-native $VERSION for $PLATFORM-$ARCH_NAME"
 cargo build --release --locked --manifest-path native/Cargo.toml --bin edo-host
 cargo build --release --locked --manifest-path native-app/Cargo.toml
+WIN_HOST=""
+if [ "$PLATFORM" = "linux" ]; then
+  # Needs `gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`.
+  cargo build --release --locked --manifest-path native/Cargo.toml --bin edo-host --target x86_64-pc-windows-gnu
+  WIN_HOST="native/target/x86_64-pc-windows-gnu/release/edo-host.exe"
+fi
 
 STAGE_PARENT=$(mktemp -d)
 NAME="daruma-native-$VERSION-$PLATFORM-$ARCH_NAME"
 STAGE="$STAGE_PARENT/$NAME"
 mkdir -p "$STAGE" brand/dist/native
 cp "native/target/release/edo-host$EXE" "$STAGE/"
+if [ -n "$WIN_HOST" ]; then
+  cp "$WIN_HOST" "$STAGE/edo-host-windows.exe"
+fi
 cp "native-app/target/release/daruma-native$EXE" "$STAGE/"
 cp docs/NATIVE_APP.md "$STAGE/README.txt"
 

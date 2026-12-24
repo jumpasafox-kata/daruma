@@ -68,6 +68,7 @@ pub struct Palette {
     pub pat_cut: Color32,
     pub pat_inst: Color32,
     pub pat_vol: Color32,
+    pub pat_fx: Color32,
     pub pat_empty: Color32,
     pub pat_sel: Color32,
     pub pat_sel_line: Color32,
@@ -221,6 +222,7 @@ fn default_palette() -> Palette {
         pat_cut: rgb(0xe05a4f),
         pat_inst: yellow,
         pat_vol: green,
+        pat_fx: purple,
         pat_empty: rgb(0x4a4a4a),
         pat_sel: rgb(0x3a241a),
         pat_sel_line: accent_line,
@@ -373,6 +375,7 @@ fn daruma_palette(
         pat_cut: pat(accent),
         pat_inst: pat(accent2),
         pat_vol: pat(ok),
+        pat_fx: pat(fx),
         pat_empty,
         pat_sel,
         pat_sel_line,
@@ -718,6 +721,94 @@ pub fn tab(ui: &mut Ui, label: &str, active: bool) -> Response {
     resp
 }
 
+/// Direction of the painted chevron on a fold control.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FoldDir {
+    Down,
+    Left,
+    Right,
+}
+
+/// Paint a small chevron centered at `center`.
+pub fn paint_fold_chevron(p: &egui::Painter, center: egui::Pos2, dir: FoldDir, color: Color32) {
+    let r = 3.6;
+    let stroke = Stroke::new(1.6_f32, color);
+    let (a, tip, b) = match dir {
+        FoldDir::Down => (
+            egui::pos2(center.x - r, center.y - r * 0.5),
+            egui::pos2(center.x, center.y + r * 0.5),
+            egui::pos2(center.x + r, center.y - r * 0.5),
+        ),
+        FoldDir::Right => (
+            egui::pos2(center.x - r * 0.5, center.y - r),
+            egui::pos2(center.x + r * 0.5, center.y),
+            egui::pos2(center.x - r * 0.5, center.y + r),
+        ),
+        FoldDir::Left => (
+            egui::pos2(center.x + r * 0.5, center.y - r),
+            egui::pos2(center.x - r * 0.5, center.y),
+            egui::pos2(center.x + r * 0.5, center.y + r),
+        ),
+    };
+    p.line_segment([a, tip], stroke);
+    p.line_segment([tip, b], stroke);
+}
+
+/// A non-clickable chevron glyph that keeps its 18×18 space inside a row.
+pub fn fold_icon(ui: &mut Ui, dir: FoldDir, color: Color32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+    paint_fold_chevron(ui.painter(), rect.center(), dir, color);
+    resp
+}
+
+/// A small square chevron button that folds or restores a panel.
+pub fn fold_button(ui: &mut Ui, dir: FoldDir, tooltip: &str) -> Response {
+    let c = pal();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    let active = resp.hovered() || resp.is_pointer_button_down_on();
+    let p = ui.painter();
+    if resp.is_pointer_button_down_on() {
+        p.rect_filled(rect, CornerRadius::same(4), c.accent_bg);
+    } else if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(4), c.panel_2);
+    }
+    paint_fold_chevron(
+        p,
+        rect.center(),
+        dir,
+        if active { c.bright } else { c.dim },
+    );
+    resp.on_hover_text(tooltip)
+}
+
+/// Draw a short label stacked one character per line for a folded side rail.
+pub fn paint_stacked_label(
+    p: &egui::Painter,
+    x: f32,
+    top: f32,
+    text: &str,
+    size: f32,
+    color: Color32,
+) -> f32 {
+    let font = FontId::new(size, FontFamily::Proportional);
+    let mut y = top;
+    for ch in text.chars() {
+        if ch == ' ' {
+            y += size * 0.6;
+            continue;
+        }
+        p.text(
+            egui::pos2(x, y + size * 0.5),
+            egui::Align2::CENTER_CENTER,
+            ch.to_string(),
+            font.clone(),
+            color,
+        );
+        y += size * 1.15;
+    }
+    y
+}
+
 pub fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> Response {
     let text = tr(text);
     Frame::new()
@@ -764,7 +855,12 @@ pub fn meter(ui: &mut Ui, width: f32, height: f32, level: f32, vertical: bool, c
         StrokeKind::Inside,
     );
     let level = level.clamp(0.0, 1.0);
-    let segments = if vertical { 18 } else { 24 };
+    let segments = if vertical {
+        // Scale with height so tall mixer strips keep the same segment size.
+        ((height / 11.0).round() as usize).clamp(12, 48)
+    } else {
+        24
+    };
     let gap = 1.5;
     let seg_len = if vertical {
         (height - 4.0 - gap * (segments as f32 - 1.0)) / segments as f32

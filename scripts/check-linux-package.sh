@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check the Linux .deb that Tauri builds: both ELF binaries must match this
-# machine, the sidecar must start, and the package must carry the desktop entry,
-# icons and Tauri asset plugin. It is the package gate for both CI jobs and
+# machine, the sidecar must start, the Windows host for Wine must be a PE file,
+# and the package must carry the desktop entry, icons and Tauri asset plugin. It is the package gate for both CI jobs and
 # checks the host's Debian architecture by default.
 #
 # Usage: sh scripts/check-linux-package.sh [path/to/Daruma_<version>_<arch>.deb]
@@ -74,6 +74,12 @@ for dep in libpulse0 libx11-6 libasound2 libwebkit2gtk-4.1-0 libgtk-3-0; do
     bad "missing dependency $dep"
   fi
 done
+recs=$(field Recommends)
+if printf '%s\n' "$recs" | tr ',' '\n' | sed 's/^[[:space:]]*//' | cut -d' ' -f1 | grep -qx "wine"; then
+  ok "recommends wine"
+else
+  bad "missing recommendation wine"
+fi
 
 installed=$(field Installed-Size)
 case "$installed" in
@@ -111,6 +117,7 @@ check_elf() {
 
 app="$tmp/root/usr/bin/daruma"
 sidecar="$tmp/root/usr/bin/edo-host"
+winehost="$tmp/root/usr/bin/edo-host-wine.exe"
 asset="$tmp/root/usr/lib/Daruma/gstreamer-1.0/libgsttauriasset.so"
 desktop="$tmp/root/usr/share/applications/Daruma.desktop"
 icon512="$tmp/root/usr/share/icons/hicolor/512x512/apps/daruma.png"
@@ -120,6 +127,16 @@ check_elf "$sidecar"
 check_elf "$asset"
 [ -x "$app" ] && ok "daruma is executable" || bad "daruma is not executable"
 [ -x "$sidecar" ] && ok "edo-host is executable" || bad "edo-host is not executable"
+if [ -f "$winehost" ]; then
+  magic=$(dd if="$winehost" bs=1 count=2 2>/dev/null || true)
+  if [ "$magic" = "MZ" ]; then
+    ok "Windows host is a PE binary: usr/bin/edo-host-wine.exe"
+  else
+    bad "usr/bin/edo-host-wine.exe is not a PE binary"
+  fi
+else
+  bad "missing usr/bin/edo-host-wine.exe"
+fi
 [ -f "$desktop" ] && ok "desktop entry is present" || bad "desktop entry is missing"
 [ -f "$icon512" ] && ok "512 px icon is present" || bad "512 px icon is missing"
 

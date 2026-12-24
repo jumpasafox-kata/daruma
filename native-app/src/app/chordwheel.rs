@@ -107,7 +107,7 @@ pub(crate) fn chord_by_id(id: &str) -> Option<ChordShape> {
     chords().iter().find(|c| c.id == id).cloned()
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct JustRatio {
     pub n: u32,
     pub d: u32,
@@ -531,10 +531,7 @@ impl NativeApp {
             return;
         }
         let mut msgs = Vec::new();
-        if !self.host_samples_sent {
-            msgs.extend(self.project.sample_messages());
-            self.host_samples_sent = true;
-        }
+        self.append_samples(&mut msgs);
         // The host may not have seen this project yet (no Play), so refresh
         // the voice and chain before the audition notes.
         msgs.push(chain_message(&self.project, inst));

@@ -1,10 +1,10 @@
 //! Uniform interface over the supported plugin formats so the engine does not
 //! care which one a slot runs.
 //!
-//! Audio Units and VST3 exist only on macOS. On Windows the enum carries CLAP
-//! and sandboxed CLAP, and the compiler enforces that no other branch is
-//! reachable: a match without a platform's variants cannot be written by
-//! accident.
+//! Audio Units and VST3 exist only on macOS. On Windows the enum carries CLAP,
+//! VST2 (also used by the Windows host under Wine on Linux) and sandboxed CLAP,
+//! and the compiler enforces that no other branch is reachable: a match without
+//! a platform's variants cannot be written by accident.
 
 use crate::clap::ClapInstance;
 use crate::ladspa::LadspaInstance;
@@ -13,6 +13,8 @@ use crate::sandbox::Sandbox;
 use crate::au::AuInstance;
 #[cfg(target_os = "macos")]
 use crate::vst3::Vst3Instance;
+#[cfg(windows)]
+use crate::vst2::Vst2Instance;
 
 /// Why a plugin's editor could not be embedded in one of this host's windows.
 #[derive(Debug)]
@@ -56,6 +58,10 @@ pub enum Plugin {
     Ladspa(Box<LadspaInstance>),
     #[cfg(target_os = "macos")]
     Vst3(Box<Vst3Instance>),
+    /// A Windows VST2 DLL: native on Windows, and through Wine in the Windows
+    /// host that the Linux desktop app runs for Windows plugins.
+    #[cfg(windows)]
+    Vst2(Box<Vst2Instance>),
     /// A plugin living in its own process. It answers the same interface, but
     /// its audio arrives through a pipe and a crash only silences this slot.
     Sandbox(Box<Sandbox>),
@@ -70,6 +76,8 @@ impl Plugin {
             Plugin::Ladspa(p) => &p.name,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => &p.name,
+            #[cfg(windows)]
+            Plugin::Vst2(p) => &p.name,
             Plugin::Sandbox(p) => &p.name,
         }
     }
@@ -82,6 +90,8 @@ impl Plugin {
             Plugin::Ladspa(_) => 0,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.last_status,
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.last_status,
             Plugin::Sandbox(_) => 0,
         }
     }
@@ -94,6 +104,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.renders,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.renders,
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.renders,
             Plugin::Sandbox(_) => 0,
         }
     }
@@ -115,9 +127,21 @@ impl Plugin {
             ),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.attach_editor(parent, window),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.attach_editor(parent, window),
             Plugin::Sandbox(_) => Err(
                 "this plugin runs in a separate process, so its editor cannot be embedded".into(),
             ),
+        }
+    }
+
+    /// The thread-safe VST2 editor handle for idle/resize callbacks. The editor
+    /// window timer uses it on the editor thread without taking the audio gate.
+    #[cfg(windows)]
+    pub fn editor_idle_handle(&self) -> Option<std::sync::Arc<crate::vst2::Vst2EditorHandle>> {
+        match self {
+            Plugin::Vst2(p) => p.editor_idle_handle(),
+            _ => None,
         }
     }
 
@@ -132,6 +156,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.parameters(),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.parameters(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.parameters(),
             Plugin::Sandbox(p) => p.parameters(),
         }
     }
@@ -147,6 +173,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.set_parameter(id, value),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.set_parameter(id, value),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.set_parameter(id, value),
             Plugin::Sandbox(p) => p.set_parameter(id, value),
         }
     }
@@ -165,6 +193,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.resize_editor(w, h),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.resize_editor(w, h),
             Plugin::Sandbox(_) => {}
         }
     }
@@ -177,6 +207,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.detach_editor(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.detach_editor(),
             Plugin::Sandbox(_) => {}
         }
     }
@@ -190,6 +222,8 @@ impl Plugin {
             Plugin::Ladspa(_) => true,
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.takes_input(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.takes_input(),
             Plugin::Sandbox(_) => false,
         }
     }
@@ -204,6 +238,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.process(l, r),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.process_insert(l, r),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.process_insert(l, r),
             Plugin::Sandbox(_) => false,
         }
     }
@@ -220,6 +256,8 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.bend_cents(ch, cents),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.bend_cents(ch, cents),
             Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.bend_cents(ch, cents),
         }
@@ -242,6 +280,8 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.prepare_channel(ch),
             Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.prepare_channel(ch),
         }
@@ -258,9 +298,21 @@ impl Plugin {
             Plugin::Clap(p) => p.mpe_start(0, members),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(_) => {}
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.mpe_start(0, members),
             Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.enter_mpe(0, members),
         }
+    }
+
+    /// Tell the plugin whether the transport is running and the song tempo.
+    pub fn set_transport(&mut self, playing: bool, bpm: f32) {
+        #[cfg(windows)]
+        if let Plugin::Vst2(p) = self {
+            p.set_transport(playing, bpm);
+            return;
+        }
+        let _ = (playing, bpm);
     }
 
     /// True when this plugin takes per-note events: CLAP's own note dialect,
@@ -309,6 +361,8 @@ impl Plugin {
             Plugin::Clap(p) => p.latency(),
             Plugin::Ladspa(_) => 0,
             Plugin::Sandbox(p) => p.latency_frames() as u32,
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.latency(),
             // The remaining formats report no latency.
             #[cfg(target_os = "macos")]
             _ => 0,
@@ -325,6 +379,8 @@ impl Plugin {
             // MIDI, so every note goes to channel 0 and the bend applies to all.
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.note_on(0, note, vel),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.note_on(ch, note, vel),
             Plugin::Sandbox(p) => p.note_on(ch, note, vel as f32 / 127.0),
         }
     }
@@ -337,6 +393,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.note_off(0, note),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.note_off(ch, note),
             Plugin::Sandbox(p) => p.note_off(ch, note),
         }
     }
@@ -350,6 +408,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.channel_volume(ch, v),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.channel_volume(ch, v),
             Plugin::Sandbox(p) => p.channel_volume(ch, v),
         }
     }
@@ -364,6 +424,8 @@ impl Plugin {
             }
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.all_notes_off(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.all_notes_off(ch),
             Plugin::Ladspa(_) => {}
             Plugin::Sandbox(p) => p.all_notes_off(ch),
         }
@@ -377,6 +439,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.reset(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.reset(),
             Plugin::Sandbox(p) => p.reset(),
         }
     }
@@ -391,6 +455,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.save_state(),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.save_state(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.save_state(),
             // The child owns the patch; nothing is carried across yet, so a
             // sandboxed plugin saves as an empty blob rather than a wrong one.
             Plugin::Sandbox(_) => Vec::new(),
@@ -405,6 +471,8 @@ impl Plugin {
             Plugin::Ladspa(p) => p.load_state(data),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.load_state(data),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.load_state(data),
             Plugin::Sandbox(_) => false,
         }
     }
@@ -417,6 +485,8 @@ impl Plugin {
             Plugin::Ladspa(_) => {}
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.render(frames),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.render(frames),
             Plugin::Sandbox(p) => p.render(frames),
         }
     }
@@ -430,6 +500,8 @@ impl Plugin {
             Plugin::Clap(p) => p.has_pending_parameters(),
             Plugin::Ladspa(_) => false,
             Plugin::Sandbox(p) => p.has_pending_parameters(),
+            #[cfg(windows)]
+            Plugin::Vst2(_) => false,
             #[cfg(target_os = "macos")]
             _ => false,
         }
@@ -443,6 +515,8 @@ impl Plugin {
             Plugin::Ladspa(_) => (&[], &[]),
             #[cfg(target_os = "macos")]
             Plugin::Vst3(p) => p.buffers(),
+            #[cfg(windows)]
+            Plugin::Vst2(p) => p.buffers(),
             Plugin::Sandbox(p) => p.buffers(),
         }
     }

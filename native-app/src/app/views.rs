@@ -3,7 +3,120 @@
 use super::*;
 use crate::automation::{value_at, AutoTarget, TargetGroup};
 use crate::i18n::tr;
+use crate::notation::{degree_info, note_columns, note_label, Notation};
 use egui::{Align2, CornerRadius, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
+
+/// Default 12-EDO grid geometry: one width for drawing and hit-testing, and
+/// the FX text and hit-area offsets inside a track cell. The note block is
+/// `chars * 7 + 18` wide per column (39 for three-character names), so widest
+/// notation wins and every track grows by the same amount.
+#[cfg(test)]
+const PAT_COL_W: f32 = 138.0;
+#[cfg(test)]
+const PAT_FX_TEXT_X: f32 = 99.0;
+#[cfg(test)]
+const PAT_FX_HIT_X: f32 = 92.0;
+
+fn note_col_w(chars: usize) -> f32 {
+    chars as f32 * 7.0 + 18.0
+}
+
+/// Note columns, their total width and the field offsets inside one cell.
+struct PatternGrid {
+    cols: Vec<crate::notation::NoteColumn>,
+    note_w: f32,
+    col_w: f32,
+    inst_text_x: f32,
+    vol_text_x: f32,
+    fx_text_x: f32,
+}
+
+impl PatternGrid {
+    fn new(t: &crate::tuning::Tuning, notations: &[Notation]) -> Self {
+        let cols = note_columns(t, notations);
+        let note_w: f32 = cols.iter().map(|c| note_col_w(c.chars)).sum();
+        let inst_text_x = 8.0 + note_w;
+        let vol_text_x = inst_text_x + 26.0;
+        let fx_text_x = vol_text_x + 26.0;
+        Self {
+            cols,
+            note_w,
+            col_w: 99.0 + note_w,
+            inst_text_x,
+            vol_text_x,
+            fx_text_x,
+        }
+    }
+
+    /// The note column under an x offset inside the cell; the last one wins
+    /// past the block's right edge, matching the hover readout.
+    fn notation_at_x(&self, rel: f32) -> Notation {
+        let mut x = 8.0;
+        for col in &self.cols {
+            let w = note_col_w(col.chars);
+            if rel < x + w {
+                return col.notation;
+            }
+            x += w;
+        }
+        self.cols
+            .last()
+            .map(|c| c.notation)
+            .unwrap_or(Notation::Names)
+    }
+}
+
+/// Tracker sub-field under an x offset inside one track cell.
+fn field_at_x(rel: f32, note_w: f32) -> Field {
+    if rel < 1.0 + note_w {
+        Field::Note
+    } else if rel < 27.0 + note_w {
+        Field::Inst
+    } else if rel < 53.0 + note_w {
+        Field::Vol
+    } else {
+        Field::Fx
+    }
+}
+
+/// Short tag written in the track head above each note column.
+fn note_tag(n: Notation) -> &'static str {
+    match n {
+        Notation::Names => "nms",
+        Notation::Glyph => "brl",
+        Notation::Hex => "hex",
+        Notation::Trigram => "ich",
+        Notation::Maqam => "mqm",
+        Notation::Arabic => "ara",
+        Notation::Farsi => "per",
+        Notation::Cyrillic => "cyr",
+        Notation::Chinese => "chn",
+        Notation::Japanese => "jpn",
+        Notation::Korean => "kor",
+        Notation::French => "fra",
+        Notation::Spanish => "spa",
+        Notation::Inuit => "iku",
+        Notation::Runic => "run",
+        Notation::Ogham => "ogm",
+        Notation::OldHungarian => "rov",
+        Notation::Coptic => "cop",
+        Notation::Gothic => "got",
+        Notation::Sargam => "sar",
+        Notation::Jianpu => "jpu",
+    }
+}
+
+/// Track column under an x position measured from the grid's left edge.
+fn track_at_x(rx: f32, tracks_x: f32, col_w: f32, tracks: usize) -> Option<usize> {
+    if tracks == 0 {
+        return None;
+    }
+    let rel = rx - tracks_x;
+    if rel < 0.0 || rel >= tracks as f32 * col_w {
+        return None;
+    }
+    Some(((rel / col_w).floor() as usize).min(tracks - 1))
+}
 
 #[derive(Clone, Copy, Debug)]
 enum AutoLaneAction {
@@ -82,7 +195,7 @@ impl NativeApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 ui.label(RichText::new("PATTERN").size(9.5).strong().color(pal().dim))
-                    .on_hover_text("Z-M / Q-U notes · Tab track · Enter step · Backspace clear");
+                    .on_hover_text("Z-M / Q-U notes · Tab track · Enter step · Backspace clear · FX: command then two hex digits");
                 let count = self.project.pattern_count();
                 let current = format!("{:02} · {}", self.pattern, self.project.pattern_name(self.pattern));
                 egui::ComboBox::from_id_salt("pat_toolbar_pick")
@@ -126,7 +239,7 @@ impl NativeApp {
                     self.duplicate_current_pattern();
                 }
                 if btn(ui, "Clear lane", false)
-                    .on_hover_text("Clear every note on the cursor track")
+                    .on_hover_text("Clear every note, instrument, volume and effect on the cursor track")
                     .clicked()
                 {
                     clear_lane = true;
@@ -150,6 +263,12 @@ impl NativeApp {
                     .clicked()
                 {
                     self.chord_wheel.open = !self.chord_wheel.open;
+                    if self.chord_wheel.open {
+                        self.close_spiral();
+                        self.close_rhythm();
+                        self.scale_explorer.open = false;
+                        self.chord_library.open = false;
+                    }
                     self.chord_wheel.hover = -1;
                 }
             });
@@ -233,9 +352,11 @@ impl NativeApp {
             return;
         }
         let gutter = 54.0f32;
-        let col_w = 112.0f32;
+        let tuning = self.project.tuning();
+        let grid = PatternGrid::new(&tuning, &self.note_notations());
+        let col_w = grid.col_w;
         let row_h = 20.0f32;
-        let head_h = 28.0f32;
+        let head_h = if grid.cols.len() > 1 { 40.0f32 } else { 28.0f32 };
         let pattern = self.pattern;
         let cursor_row = self.cursor_row;
         let cursor_track = self.cursor_track;
@@ -288,6 +409,7 @@ impl NativeApp {
         let body_h = (ui.available_height() - head_h - 12.0).max(120.0);
         let play_row = self.pattern_playhead();
         let mut clicked: Option<(usize, usize, Field)> = None;
+        let mut header_click: Option<usize> = None;
         let mut drag_row = self.auto_drag_row;
         let mut lane_actions: Vec<AutoLaneAction> = Vec::new();
         let mut clear_scroll_flag = false;
@@ -302,7 +424,13 @@ impl NativeApp {
         }
         pattern_scroll.show(ui, |ui| {
                 ui.set_width(total_w);
-                let (hrect, _) = ui.allocate_exact_size(Vec2::new(total_w, head_h), Sense::hover());
+                let (hrect, hresp) = ui.allocate_exact_size(Vec2::new(total_w, head_h), Sense::click());
+                let hresp = hresp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if hresp.clicked() {
+                    if let Some(pos) = hresp.interact_pointer_pos() {
+                        header_click = track_at_x(pos.x - hrect.left(), tracks_x, col_w, tracks);
+                    }
+                }
                 let hp = ui.painter_at(hrect);
                 hp.rect_filled(hrect, CornerRadius::same(6), pal().panel_2);
                 hp.text(
@@ -321,13 +449,36 @@ impl NativeApp {
                         );
                     }
                     let name = self.project.track_name(tr);
+                    let multi = grid.cols.len() > 1;
                     hp.text(
-                        egui::pos2(x + 9.0, hrect.center().y - 2.0),
+                        egui::pos2(
+                            x + 9.0,
+                            if multi {
+                                hrect.top() + 11.0
+                            } else {
+                                hrect.center().y - 2.0
+                            },
+                        ),
                         Align2::LEFT_CENTER,
                         truncate(&name, 14),
                         prop(11.5),
                         if tr == cursor_track { pal().bright } else { pal().text },
                     );
+                    if multi {
+                        let tags = grid
+                            .cols
+                            .iter()
+                            .map(|c| note_tag(c.notation))
+                            .collect::<Vec<_>>()
+                            .join(" \u{b7} ");
+                        hp.text(
+                            egui::pos2(x + 9.0, hrect.top() + 26.0),
+                            Align2::LEFT_CENTER,
+                            tags,
+                            mono(8.5),
+                            if tr == cursor_track { pal().dim } else { pal().dim_2 },
+                        );
+                    }
                     // Live track meter from the host peaks (replaces the old
                     // static underline); the colour marks the track.
                     let tc = track_color(tr);
@@ -454,53 +605,74 @@ impl NativeApp {
                                 let note = self.project.cell_note(pattern, row, tr);
                                 let inst = self.project.cell_inst(pattern, row, tr);
                                 let vol = self.project.cell_vol(pattern, row, tr);
+                                let fx = self.project.cell_fx_pair(pattern, row, tr);
                                 let ny = y + row_h * 0.5;
-                                // Tracker note names, as in the HTML grid: C-4 and C#4
-                                // in plain 12-EDO, step.octave in every other tuning.
-                                let note_s = match note {
-                                    Some(n) if n <= -1.5 => "CUT".into(),
-                                    Some(n) if n < 0.0 => "OFF".into(),
-                                    Some(n) => degree_name(&self.project, n.round() as i64),
-                                    None => "---".into(),
-                                };
-                                let note_col = match note {
-                                    Some(n) if n <= -1.5 => c.pat_cut,
-                                    Some(n) if n < 0.0 => c.pat_off,
-                                    Some(_) => c.pat_note,
-                                    None => empty_col,
-                                };
                                 let inst_s = inst
                                     .map(|i| format!("{:02X}", i.min(255)))
                                     .unwrap_or_else(|| "--".into());
                                 let vol_s = vol
                                     .map(|v| format!("{:02X}", v.min(0x7F)))
                                     .unwrap_or_else(|| "--".into());
+                                let fx_s = fx
+                                    .map(|(c, v)| crate::model::fx_text(c, v))
+                                    .unwrap_or_else(|| "---".into());
+                                // One label per selected notation; each column has
+                                // its own width so two spellings read against each
+                                // other on the same row.
+                                let mut nx = x + 8.0;
+                                for (ci, col) in grid.cols.iter().enumerate() {
+                                    let (note_s, note_col) = match note {
+                                        Some(n) if n <= -1.5 => ("CUT".to_string(), c.pat_cut),
+                                        Some(n) if n < 0.0 => ("OFF".to_string(), c.pat_off),
+                                        Some(n) => (note_label(&tuning, n, col.notation), c.pat_note),
+                                        None => ("-".repeat(col.chars), empty_col),
+                                    };
+                                    p.text(
+                                        egui::pos2(nx, ny),
+                                        Align2::LEFT_CENTER,
+                                        note_s,
+                                        mono(11.5),
+                                        note_col,
+                                    );
+                                    nx += note_col_w(col.chars);
+                                    if ci + 1 < grid.cols.len() {
+                                        let sx = nx - 1.0;
+                                        p.line_segment(
+                                            [
+                                                egui::pos2(sx, y + 2.0),
+                                                egui::pos2(sx, y + row_h - 2.0),
+                                            ],
+                                            Stroke::new(1.0_f32, c.pat_sep),
+                                        );
+                                    }
+                                }
                                 p.text(
-                                    egui::pos2(x + 8.0, ny),
-                                    Align2::LEFT_CENTER,
-                                    note_s,
-                                    mono(11.5),
-                                    note_col,
-                                );
-                                p.text(
-                                    egui::pos2(x + 47.0, ny),
+                                    egui::pos2(x + grid.inst_text_x, ny),
                                     Align2::LEFT_CENTER,
                                     inst_s,
                                     mono(11.0),
                                     if inst.is_some() { c.pat_inst } else { empty_col },
                                 );
                                 p.text(
-                                    egui::pos2(x + 73.0, ny),
+                                    egui::pos2(x + grid.vol_text_x, ny),
                                     Align2::LEFT_CENTER,
                                     vol_s,
                                     mono(11.0),
                                     if vol.is_some() { c.pat_vol } else { empty_col },
                                 );
+                                p.text(
+                                    egui::pos2(x + grid.fx_text_x, ny),
+                                    Align2::LEFT_CENTER,
+                                    fx_s,
+                                    mono(11.0),
+                                    if fx.is_some() { c.pat_fx } else { empty_col },
+                                );
                                 if selected {
                                     let (off, w) = match edit_field {
-                                        Field::Note => (5.0, 37.0),
-                                        Field::Inst => (44.0, 23.0),
-                                        Field::Vol => (70.0, 25.0),
+                                        Field::Note => (5.0, grid.note_w - 2.0),
+                                        Field::Inst => (5.0 + grid.note_w, 23.0),
+                                        Field::Vol => (grid.note_w + 31.0, 25.0),
+                                        Field::Fx => (grid.note_w + 56.0, 34.0),
                                     };
                                     let fr = Rect::from_min_size(
                                         egui::pos2(x + off, y + 2.0),
@@ -661,21 +833,48 @@ impl NativeApp {
                                 let rx = pos.x - rect.left();
                                 let ry = pos.y - rect.top();
                                 let row = ((ry / row_h).floor() as usize).min(rows - 1);
-                                let (tr, field) = if rx >= tracks_x {
-                                    let tr = (((rx - tracks_x) / col_w).floor() as usize).min(tracks - 1);
+                                let (tr, field) = if let Some(tr) = track_at_x(rx, tracks_x, col_w, tracks) {
                                     let rel = (rx - tracks_x) - tr as f32 * col_w;
-                                    let field = if rel < 40.0 {
-                                        Field::Note
-                                    } else if rel < 66.0 {
-                                        Field::Inst
-                                    } else {
-                                        Field::Vol
-                                    };
-                                    (tr, field)
+                                    (tr, field_at_x(rel, grid.note_w))
                                 } else {
                                     (cursor_track, self.edit_field)
                                 };
                                 clicked = Some((row, tr, field));
+                            }
+                        }
+                        if let Some(pos) = resp.hover_pos() {
+                            let rx = pos.x - rect.left();
+                            let ry = pos.y - rect.top();
+                            if rx >= tracks_x && ry >= 0.0 {
+                                if let Some(tr) = track_at_x(rx, tracks_x, col_w, tracks) {
+                                    let rel = (rx - tracks_x) - tr as f32 * col_w;
+                                    if rel < 8.0 + grid.note_w {
+                                        let row = ((ry / row_h).floor() as usize).min(rows - 1);
+                                        if let Some(n) = self
+                                            .project
+                                            .cell_note(pattern, row, tr)
+                                            .filter(|n| *n >= 0.0)
+                                        {
+                                            let notation = grid.notation_at_x(rel);
+                                            let notes = self.project.cell_notes(pattern, row, tr);
+                                            let mut text = degree_info(&tuning, n, notation);
+                                            if notes.len() > 1 {
+                                                text.push_str(&format!(
+                                                    "\nchord of {} on this track: {}",
+                                                    notes.len(),
+                                                    notes
+                                                        .iter()
+                                                        .map(|d| note_label(&tuning, *d, notation))
+                                                        .collect::<Vec<_>>()
+                                                        .join(" ")
+                                                ));
+                                            }
+                                            resp.clone().on_hover_ui_at_pointer(|ui| {
+                                                ui.label(RichText::new(text).size(11.0));
+                                            });
+                                        }
+                                    }
+                                }
                             }
                         }
                         if follow && playing {
@@ -758,12 +957,13 @@ impl NativeApp {
             }
         }
         self.auto_drag_row = drag_row;
+        if let Some(tr) = header_click {
+            self.select_track(tr, Field::Note);
+        }
         if let Some((row, tr, field)) = clicked {
             if row != self.cursor_row || tr != self.cursor_track || field != self.edit_field {
                 self.cursor_row = row;
-                self.cursor_track = tr;
-                self.edit_field = field;
-                self.hex_first = false;
+                self.select_track(tr, field);
             }
         }
         if clear_scroll_flag {
@@ -996,5 +1196,53 @@ impl NativeApp {
         if let Some(slot) = select {
             self.select_order_slot(slot);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fx_column_hit_area_matches_the_drawn_columns() {
+        let note_w = 39.0;
+        assert_eq!(field_at_x(8.0, note_w), Field::Note);
+        assert_eq!(field_at_x(39.9, note_w), Field::Note);
+        assert_eq!(field_at_x(40.0, note_w), Field::Inst);
+        assert_eq!(field_at_x(66.0, note_w), Field::Vol);
+        assert_eq!(field_at_x(91.9, note_w), Field::Vol);
+        assert_eq!(field_at_x(PAT_FX_HIT_X, note_w), Field::Fx);
+        assert_eq!(field_at_x(PAT_FX_TEXT_X, note_w), Field::Fx);
+        assert_eq!(field_at_x(PAT_COL_W - 1.0, note_w), Field::Fx);
+        // Three monospace FX glyphs fit inside the cell.
+        assert!(PAT_FX_TEXT_X + 3.0 * 7.0 < PAT_COL_W);
+        assert_eq!(track_at_x(54.0 + PAT_COL_W * 1.5, 54.0, PAT_COL_W, 2), Some(1));
+    }
+
+    #[test]
+    fn note_columns_keep_default_geometry_and_widen_extra_columns() {
+        let t = crate::tuning::edotuning(12.0);
+        let grid = PatternGrid::new(&t, &[Notation::Names]);
+        assert_eq!(grid.cols.len(), 1);
+        assert_eq!(grid.note_w, 39.0);
+        assert_eq!(grid.col_w, PAT_COL_W);
+        assert_eq!(grid.inst_text_x, 47.0);
+        assert_eq!(grid.vol_text_x, 73.0);
+        assert_eq!(grid.fx_text_x, PAT_FX_TEXT_X);
+        assert_eq!(grid.notation_at_x(10.0), Notation::Names);
+
+        let two = PatternGrid::new(&t, &[Notation::Names, Notation::Trigram]);
+        assert!(two.cols.len() == 2);
+        assert!(two.col_w > PAT_COL_W);
+        let sum: f32 = two.cols.iter().map(|c| note_col_w(c.chars)).sum();
+        assert_eq!(two.note_w, sum);
+        let first_w = note_col_w(two.cols[0].chars);
+        assert_eq!(two.notation_at_x(8.0 + first_w - 1.0), Notation::Names);
+        assert_eq!(two.notation_at_x(8.0 + first_w + 1.0), Notation::Trigram);
+        assert_eq!(field_at_x(two.note_w, two.note_w), Field::Note);
+        assert_eq!(field_at_x(two.note_w + 1.0, two.note_w), Field::Inst);
+        assert_eq!(field_at_x(two.note_w + 27.0, two.note_w), Field::Vol);
+        assert_eq!(field_at_x(two.note_w + 53.0, two.note_w), Field::Fx);
+        assert_eq!(field_at_x(two.col_w - 1.0, two.note_w), Field::Fx);
     }
 }

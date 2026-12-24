@@ -52,17 +52,17 @@ struct HostState {
     /// drawn by an Intel host, so this is what the app switches when a window
     /// would otherwise come up blank.
     intel: AtomicBool,
+    /// On Linux, run the bundled Windows host under Wine instead of the native
+    /// host. That is what lets the app load Windows VST2 DLLs.
+    wine: AtomicBool,
     /// Set while `host_arch` is replacing the host, so a second request cannot
-    /// stop the replacement and start it again. Only macOS has the switch.
-    #[cfg(target_os = "macos")]
+    /// stop the replacement and start it again.
     relaunching: AtomicBool,
 }
 
 /// Clears the switch flag however `host_arch` returns, errors included.
-#[cfg(target_os = "macos")]
 struct RelaunchFlag<'a>(&'a AtomicBool);
 
-#[cfg(target_os = "macos")]
 impl Drop for RelaunchFlag<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
@@ -265,27 +265,63 @@ fn note(line: &str) {
 
 /// Start the bundled host. `intel` launches it through Rosetta, where an
 /// Intel-only plugin loads in-process and draws its own editor instead of
-/// being served to this arm64 process as a blank remote view.
-fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
+/// being served to this arm64 process as a blank remote view. On Linux, `wine`
+/// launches the bundled Windows host (`edo-host-wine.exe`) under Wine so
+/// Windows VST2 plugins can load.
+fn spawn_host(append_log: bool, intel: bool, wine: bool) -> Option<Child> {
     if host_is_listening() {
         return None;
     }
-    let path = sidecar_path()?;
+    #[cfg(target_os = "linux")]
+    let path = if wine {
+        wine_host_path()?
+    } else {
+        sidecar_path()?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let path = {
+        let _ = wine;
+        sidecar_path()?
+    };
     let log = log_file(append_log);
     let stderr = log.as_ref().and_then(|f| f.try_clone().ok());
     // `arch` execs the host in place, so the parent it watches is still Daruma.
     // Rosetta is macOS' own, and `intel` can only be set there.
     #[cfg(target_os = "macos")]
-    let mut cmd = if intel {
-        let mut cmd = Command::new("/usr/bin/arch");
-        cmd.arg("-x86_64").arg(&path);
-        cmd
-    } else {
-        Command::new(&path)
+    let mut cmd = {
+        let _ = wine;
+        if intel {
+            let mut cmd = Command::new("/usr/bin/arch");
+            cmd.arg("-x86_64").arg(&path);
+            cmd
+        } else {
+            Command::new(&path)
+        }
     };
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let mut cmd = {
         let _ = intel;
+        if wine {
+            let Some(program) = wine_command() else {
+                note("could not start the Windows host: Wine is not installed");
+                return None;
+            };
+            let mut cmd = Command::new(program);
+            cmd.arg(&path);
+            // The host reports this backend in its hello reply, and uses its
+            // value to find Wine's Z: mapping of the Linux VST folders.
+            cmd.env("DARUMA_WINE_HOST", "1");
+            if let Some(home) = std::env::var_os("HOME") {
+                cmd.env("DARUMA_LINUX_HOME", home);
+            }
+            cmd
+        } else {
+            Command::new(&path)
+        }
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let _ = (intel, wine);
         Command::new(&path)
     };
     #[cfg(unix)]
@@ -294,15 +330,34 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
         // Own group, so `stop_host` can take the host's probes and plugin
         // helpers with it.
         cmd.process_group(0);
+        // Under Wine the Windows host cannot open a Windows handle to this
+        // app's Unix process id, so Linux asks the kernel to signal Wine when
+        // Daruma exits instead.
+        #[cfg(target_os = "linux")]
+        if wine {
+            const PR_SET_PDEATHSIG: i32 = 1;
+            const SIGTERM: i32 = 15;
+            extern "C" {
+                fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
+            }
+            unsafe {
+                cmd.pre_exec(move || {
+                    prctl(PR_SET_PDEATHSIG, SIGTERM as u64, 0, 0, 0);
+                    Ok(())
+                });
+            }
+        }
     }
-    cmd.args(["--serve", "--port"])
-        .arg(HOST_PORT.to_string())
+    cmd.args(["--serve", "--port"]).arg(HOST_PORT.to_string());
+    if !wine {
         // The host exits by itself if this app is force-killed. Windows has no
-        // getppid, so it gets this process's id and waits on the handle.
-        .arg("--watch-parent")
-        .arg("--parent-pid")
-        .arg(std::process::id().to_string())
-        .stdin(Stdio::null())
+        // getppid, so it gets this process's id and waits on the handle; under
+        // Wine Linux uses the parent-death signal set above instead.
+        cmd.arg("--watch-parent")
+            .arg("--parent-pid")
+            .arg(std::process::id().to_string());
+    }
+    cmd.stdin(Stdio::null())
         .stdout(log.map(Stdio::from).unwrap_or_else(Stdio::null))
         .stderr(stderr.map(Stdio::from).unwrap_or_else(Stdio::null));
     // The host is a console program. Without this flag Windows gives it a
@@ -314,13 +369,96 @@ fn spawn_host(append_log: bool, intel: bool) -> Option<Child> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    match cmd.spawn() {
+    // Wine's host relies on PR_SET_PDEATHSIG. Linux ties that signal to the
+    // spawning thread, not the whole process, so the spawn runs on one dedicated
+    // thread that lives as long as Daruma; otherwise a short-lived runtime
+    // worker could end the child while the app is still open.
+    #[cfg(target_os = "linux")]
+    let spawned = if wine {
+        spawn_on_keeper_thread(cmd)
+    } else {
+        cmd.spawn()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let spawned = cmd.spawn();
+    match spawned {
         Ok(child) => Some(child),
         Err(e) => {
             note(&format!("could not start {}: {e}", path.display()));
             None
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_on_keeper_thread(cmd: Command) -> std::io::Result<Child> {
+    use std::sync::mpsc;
+    use std::sync::OnceLock;
+    static SPAWNER: OnceLock<std::sync::Mutex<mpsc::Sender<(Command, mpsc::SyncSender<std::io::Result<Child>>)>>> =
+        OnceLock::new();
+    let sender = SPAWNER.get_or_init(|| {
+        let (job_tx, job_rx) =
+            mpsc::channel::<(Command, mpsc::SyncSender<std::io::Result<Child>>)>();
+        let _ = std::thread::Builder::new()
+            .name("wine-host-spawner".into())
+            .spawn(move || {
+                while let Ok((mut cmd, reply)) = job_rx.recv() {
+                    let _ = reply.send(cmd.spawn());
+                }
+            });
+        std::sync::Mutex::new(job_tx)
+    });
+    let (tx, rx) = mpsc::sync_channel(1);
+    sender
+        .lock()
+        .map_err(|_| std::io::Error::other("the Wine spawner lock is poisoned"))?
+        .send((cmd, tx))
+        .map_err(|_| std::io::Error::other("the Wine spawner thread stopped"))?;
+    rx.recv()
+        .map_err(|_| std::io::Error::other("the Wine spawner thread stopped"))?
+}
+
+/// The bundled Windows host, run through Wine on Linux. The Linux package
+/// carries it as `edo-host-wine.exe` next to `daruma`; a development build
+/// falls back to the mingw target output.
+#[cfg(target_os = "linux")]
+fn wine_host_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bundled = exe.parent()?.join("edo-host-wine.exe");
+    if bundled.is_file() {
+        return Some(bundled);
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../native/target/x86_64-pc-windows-gnu/release/edo-host.exe");
+    dev.is_file().then_some(dev)
+}
+
+/// The Wine launcher to use, if one is installed. `DARUMA_WINE_BIN` overrides
+/// the search; Debian and Ubuntu name the command `wine`, older setups may
+/// have only `wine64`.
+#[cfg(target_os = "linux")]
+fn wine_command() -> Option<String> {
+    let works = |program: &str| {
+        Command::new(program)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    if let Some(program) = std::env::var_os("DARUMA_WINE_BIN") {
+        let program = program.to_string_lossy().into_owned();
+        if !program.is_empty() && works(&program) {
+            return Some(program);
+        }
+    }
+    for program in ["wine", "wine64"] {
+        if works(program) {
+            return Some(program.to_string());
+        }
+    }
+    None
 }
 
 /// Whether this installation can run its host under Rosetta: the sidecar must
@@ -401,10 +539,11 @@ async fn host_arch(
         );
     }
     state.intel.store(intel, Ordering::Relaxed);
+    state.wine.store(false, Ordering::Relaxed);
     if let Some(mut old) = guard.take() {
         stop_host(&mut old);
     }
-    match spawn_host(true, intel) {
+    match spawn_host(true, intel, false) {
         Some(child) => {
             note(&format!(
                 "audio host restarted {} (pid {})",
@@ -420,16 +559,131 @@ async fn host_arch(
     }
 }
 
-/// The same command on the platforms without Rosetta. The page may ask (it
-/// does when an editor comes up blank); there is nothing to switch, so say so
-/// instead of pretending the host changed.
-#[cfg(not(target_os = "macos"))]
+/// The saved Linux audio-host backend. A missing or unreadable file means the
+/// native Linux host.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn read_host_choice(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .map(|text| text.trim() == "wine")
+        .unwrap_or(false)
+}
+
+/// Save the Linux audio-host backend. Write a sibling then rename so a crash
+/// mid-write leaves the previous choice readable.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn write_host_choice(path: &Path, wine: bool) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&tmp, if wine { "wine\n" } else { "native\n" })?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn host_choice_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("daruma").join("host-backend"))
+}
+
+#[cfg(target_os = "linux")]
+fn load_host_choice() -> bool {
+    host_choice_path()
+        .map(|p| read_host_choice(&p))
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn save_host_choice(wine: bool) {
+    let Some(path) = host_choice_path() else {
+        note("could not locate a config folder to remember the audio host choice");
+        return;
+    };
+    if let Err(e) = write_host_choice(&path, wine) {
+        note(&format!(
+            "could not remember the audio host choice in {}: {e}",
+            path.display()
+        ));
+    }
+}
+
+/// Switch the Linux audio host between the native Linux host (CLAP and LADSPA)
+/// and the bundled Windows host under Wine (Windows VST2 and Windows CLAP).
+/// The host is replaced as on macOS, and the page restores the session on it.
+/// A successful choice is saved and used on the next launch.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn host_arch(
+    state: tauri::State<'_, HostState>,
+    arch: String,
+) -> Result<String, String> {
+    let wine = match arch.as_str() {
+        "wine" => true,
+        "native" => false,
+        other => return Err(format!("unknown audio host backend: {other}")),
+    };
+    if state.shutting_down.load(Ordering::Relaxed) {
+        return Err("Daruma is quitting".into());
+    }
+    if wine {
+        if wine_host_path().is_none() {
+            return Err("the Windows plugin host (edo-host-wine.exe) is missing from this app".into());
+        }
+        if wine_command().is_none() {
+            return Err(
+                "Wine is not installed — install the wine package to load Windows VST2 plugins"
+                    .into(),
+            );
+        }
+    }
+    if state.relaunching.swap(true, Ordering::SeqCst) {
+        return Err("the audio host is already being restarted".into());
+    }
+    let _relaunching = RelaunchFlag(&state.relaunching);
+    let mut guard = state.child.lock().unwrap();
+    if guard.is_none() && host_is_listening() {
+        return Err(format!(
+            "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma, so its plugin host is not the app's to change"
+        ));
+    }
+    state.wine.store(wine, Ordering::Relaxed);
+    if let Some(mut old) = guard.take() {
+        stop_host(&mut old);
+    }
+    match spawn_host(true, false, wine) {
+        Some(child) => {
+            note(&format!(
+                "audio host restarted {} (pid {})",
+                if wine { "under Wine" } else { "natively" },
+                child.id()
+            ));
+            save_host_choice(wine);
+            *guard = Some(child);
+            *state.spawned_at.lock().unwrap() = Instant::now();
+            state.restarts.store(0, Ordering::Relaxed);
+            Ok(if wine { "wine" } else { "native" }.to_string())
+        }
+        None => Err("the audio host could not be started".into()),
+    }
+}
+
+/// The same command on the platforms without Rosetta or Wine. The page may ask
+/// (it does when an editor comes up blank); there is nothing to switch, so say
+/// so instead of pretending the host changed.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[tauri::command]
 async fn host_arch(
     _state: tauri::State<'_, HostState>,
     _arch: String,
 ) -> Result<String, String> {
-    Err("this build cannot switch the audio host's architecture".into())
+    Err("this build cannot switch the audio host".into())
 }
 
 fn describe(status: &ExitStatus) -> String {
@@ -541,10 +795,11 @@ fn supervise(handle: tauri::AppHandle) {
                 return;
             }
             let intel = state.intel.load(Ordering::Relaxed);
+            let wine = state.wine.load(Ordering::Relaxed);
             let mut respawned = None;
             for _ in 0..20 {
                 std::thread::sleep(Duration::from_millis(150));
-                if let Some(child) = spawn_host(true, intel) {
+                if let Some(child) = spawn_host(true, intel, wine) {
                     respawned = Some(child);
                     break;
                 }
@@ -554,7 +809,13 @@ fn supervise(handle: tauri::AppHandle) {
                     note(&format!(
                         "audio host back up (pid {}{})",
                         child.id(),
-                        if intel { ", Rosetta" } else { "" }
+                        if wine {
+                            ", Wine"
+                        } else if intel {
+                            ", Rosetta"
+                        } else {
+                            ""
+                        }
                     ));
                     *guard = Some(child);
                     *state.spawned_at.lock().unwrap() = Instant::now();
@@ -1312,16 +1573,32 @@ fn main() {
             }
         })
         .setup(|app| {
-            // Always native at launch: a switch is the session's, not the
-            // installation's (see `host_arch`).
-            let child = spawn_host(false, false);
+            // Linux remembers the last chosen audio host across launches. If
+            // that saved Wine host cannot start now (Wine or the Windows host
+            // was removed), fall back to the native Linux host for this launch
+            // and keep the saved choice for when it can run again. macOS still
+            // starts native every time: Rosetta is per session (see `host_arch`).
+            #[cfg(target_os = "linux")]
+            let (child, wine) = {
+                let mut wine = load_host_choice();
+                let mut child = spawn_host(false, false, wine);
+                if child.is_none() && wine && !host_is_listening() {
+                    note("the saved Wine audio host could not start — starting the Linux host instead");
+                    wine = false;
+                    // Append to the first attempt's log so the note above survives.
+                    child = spawn_host(true, false, false);
+                }
+                (child, wine)
+            };
+            #[cfg(not(target_os = "linux"))]
+            let (child, wine) = (spawn_host(false, false, false), false);
             app.manage(HostState {
                 child: Mutex::new(child),
                 spawned_at: Mutex::new(Instant::now()),
                 restarts: AtomicU32::new(0),
                 shutting_down: AtomicBool::new(false),
                 intel: AtomicBool::new(false),
-                #[cfg(target_os = "macos")]
+                wine: AtomicBool::new(wine),
                 relaunching: AtomicBool::new(false),
             });
             supervise(app.handle().clone());
@@ -1413,6 +1690,22 @@ mod tests {
     fn base64_decodes_a_known_string() {
         assert_eq!(decode_base64("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(decode_base64("").unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn host_choice_round_trips_through_a_file() {
+        use super::{read_host_choice, write_host_choice};
+        let path = std::env::temp_dir().join(format!(
+            "daruma-host-choice-test-{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        assert!(!read_host_choice(&path), "a missing file means the Linux host");
+        write_host_choice(&path, true).unwrap();
+        assert!(read_host_choice(&path));
+        write_host_choice(&path, false).unwrap();
+        assert!(!read_host_choice(&path));
+        let _ = std::fs::remove_file(&path);
     }
 
     /// The chunks the page sends land in one file, and the size it is told is

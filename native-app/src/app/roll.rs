@@ -493,10 +493,7 @@ impl NativeApp {
             return;
         }
         let mut msgs = Vec::new();
-        if !self.host_samples_sent {
-            msgs.extend(self.project.sample_messages());
-            self.host_samples_sent = true;
-        }
+        self.append_samples(&mut msgs);
         msgs.push(chain_message(&self.project, inst));
         msgs.push(self.project.mod_message(inst));
         msgs.push(json!({
@@ -1142,7 +1139,10 @@ impl NativeApp {
                 if primary_pressed {
                     let chips = chip_rects(rect, tracks);
                     if let Some((tr, _)) = chips.iter().find(|(_, r)| r.contains(pp)) {
-                        self.cursor_track = *tr;
+                        if *tr != self.cursor_track {
+                            let field = self.edit_field;
+                            self.select_track(*tr, field);
+                        }
                         self.roll.selected.clear();
                         self.roll.focus_key = None;
                         self.status = format!(

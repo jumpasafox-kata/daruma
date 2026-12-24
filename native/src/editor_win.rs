@@ -5,15 +5,25 @@
 //! asks for, and the user can close it with the red button while the host
 //! keeps playing.
 //!
-//! The plugin is only touched while the render thread is held off by
-//! `Shared::hold_plugins`, exactly as on macOS. `open` and `close` must run on
-//! the editor thread (the one serving `win32::run`).
+//! `open`, `close` and detach touch the plugin while the render thread is held
+//! off by `Shared::hold_plugins`, exactly as on macOS. VST2 `effEditIdle` and
+//! `audioMasterSizeWindow` resizes do not take that gate: a repeating timer on
+//! the editor thread (the one serving `win32::run`) calls them beside audio.
 
 use crate::plugin::{EditorError, Plugin};
 use daruma_platform::win32;
 use std::ffi::c_void;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// VST2 editors expect effEditIdle about as often as a screen frame; 16 ms is
+/// smooth for meters without making the editor thread busy.
+const VST2_IDLE_INTERVAL: Duration = Duration::from_millis(16);
+
+fn cancel_idle(window: *mut c_void) {
+    win32::clear_timers_for(window);
+}
 
 pub struct EditorWindow {
     /// The `HWND`, kept as an opaque handle like the NSWindow on macOS.
@@ -51,7 +61,32 @@ pub fn open(
             // destroyed through `close`, and the liveness flag lives in its
             // window data, so it stays valid until the window is destroyed.
             let raw = window.into_raw();
-            Ok((EditorWindow { window: raw, alive }, w, h))
+            let mut size = (w, h);
+            if let Some(handle) = plugin.editor_idle_handle() {
+                // A plugin may have asked for a size between attach and this
+                // point; apply it before the timer starts.
+                if let Some((rw, rh)) = handle.take_resize() {
+                    win32::set_client_size_of(raw, rw, rh);
+                    size = (rw, rh);
+                }
+                let owner = raw as usize;
+                win32::set_interval(raw, VST2_IDLE_INTERVAL, move || {
+                    let hwnd = owner as *mut c_void;
+                    if !win32::is_alive(hwnd) {
+                        return;
+                    }
+                    // Both calls run on the editor thread, without the audio
+                    // gate: effEditIdle keeps the plugin GUI repainting while
+                    // the render thread keeps running at full rate. A resize
+                    // requested from audioMasterSizeWindow is applied here.
+                    if let Some((w, h)) = handle.idle() {
+                        if win32::is_alive(hwnd) {
+                            win32::set_client_size_of(hwnd, w, h);
+                        }
+                    }
+                });
+            }
+            Ok((EditorWindow { window: raw, alive }, size.0, size.1))
         }
         Err(e) => {
             window.close();
@@ -61,13 +96,21 @@ pub fn open(
 }
 
 /// Windows has no host-side scaling canvas: a plugin's window is already the
-/// size of its pixels. Nothing to re-fit after the first layout pass.
+/// size of its pixels. VST2 editors resize through audioMasterSizeWindow, which
+/// the idle timer applies on the editor thread.
 pub fn settle(_plugin: &mut Plugin, _window: *mut c_void) -> bool {
     false
 }
 
 pub fn close(plugin: &mut Plugin, window: *mut c_void) {
+    cancel_idle(window);
     plugin.detach_editor();
+    win32::destroy(window);
+}
+
+/// Release a window whose GUI is already detached (user close or host teardown).
+pub fn release_handle(window: *mut c_void) {
+    cancel_idle(window);
     win32::destroy(window);
 }
 

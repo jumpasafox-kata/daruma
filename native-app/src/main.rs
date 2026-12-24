@@ -7,13 +7,17 @@
 mod app;
 mod automation;
 mod chordlibrary;
+mod generative;
 mod i18n;
+mod instance;
 mod ladspa;
 mod midi;
 mod model;
 mod modparams;
+mod notation;
 mod plugins;
 mod ps;
+mod sampler;
 mod settings;
 mod theme;
 mod tuning;
@@ -35,7 +39,8 @@ fn main() {
         println!(
             "daruma-native — native Rust desktop app for Daruma\n\n\
              USAGE:\n  daruma-native [--open FILE.drmi]\n  daruma-native --check FILE.drmi\n  daruma-native --ladspa-paths | --ladspa-scan | --ladspa-probe FILE\n\n\
-             The audio host (edo-host) must run for playback: `bun run host`."
+             The audio host (edo-host) must run for playback: `bun run host`.\n\
+             One window runs at a time: --open FILE goes to the window that is already open."
         );
         return;
     }
@@ -100,6 +105,14 @@ fn main() {
         return;
     }
     let open = flag_value("--open").map(PathBuf::from);
+    // One window owns edo-host. When a window is already open, it receives
+    // the document (or stays open when no file was given) and this process
+    // exits, so no second window can replace the first window's host plugins.
+    let inbox = match instance::claim(open.as_deref()) {
+        instance::Claim::Forwarded => return,
+        instance::Claim::Failed => std::process::exit(1),
+        instance::Claim::Primary(inbox) => inbox,
+    };
     let (initial, initial_path) = match open {
         Some(path) => match Project::load(&path) {
             Ok(p) => (p, Some(path)),
@@ -124,9 +137,16 @@ fn main() {
     if let Err(e) = eframe::run_native(
         "Daruma Native",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
-            Ok(Box::new(NativeApp::new(&cc.egui_ctx, initial, initial_path, cc.storage)))
+            inbox.attach(&cc.egui_ctx);
+            Ok(Box::new(NativeApp::new(
+                &cc.egui_ctx,
+                initial,
+                initial_path,
+                cc.storage,
+                inbox,
+            )))
         }),
     ) {
         eprintln!("daruma-native: {e}");

@@ -15,8 +15,9 @@
 #![allow(non_snake_case)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub type Hwnd = *mut c_void;
 type Hinstance = *mut c_void;
@@ -131,10 +132,9 @@ const WM_DESTROY: u32 = 0x0002;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_THICKFRAME: u32 = 0x0004_0000;
 const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
-/// Fixed size on purpose. The host does not lay a plugin out at a new size
-/// (there is no scaling canvas on Windows), so a resize grip would only leave
-/// dead space around the plugin. Plugins that resize get a new window when the
-/// app reopens the editor.
+/// No user resize grip: VST2 editors ask for their own new size through
+/// audioMasterSizeWindow, and the host then resizes the client area to match.
+/// A free frame drag would only leave dead space around the plugin's pixels.
 const EDITOR_STYLE: u32 =
     (WS_OVERLAPPEDWINDOW & !WS_THICKFRAME & !WS_MAXIMIZEBOX) | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 const WS_CLIPCHILDREN: u32 = 0x0200_0000;
@@ -159,6 +159,21 @@ static CLASS: OnceLock<Result<(), String>> = OnceLock::new();
 static JOBS: Mutex<Vec<Box<dyn FnOnce() + Send>>> = Mutex::new(Vec::new());
 static WAKE: OnceLock<isize> = OnceLock::new();
 static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Repeating jobs on the editor thread, such as a plugin editor's idle tick.
+/// A job is taken out while it runs so it may add or remove timers itself.
+struct Timer {
+    id: u64,
+    /// HWND as an integer; zero means no owner. A timer whose window is gone
+    /// is dropped before it runs again.
+    owner: usize,
+    interval: Duration,
+    next: Instant,
+    job: Option<Box<dyn FnMut() + Send>>,
+}
+
+static TIMERS: Mutex<Vec<Timer>> = Mutex::new(Vec::new());
+static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
 
 /// One editor window. The plugin is parented into its client area, and the
 /// window is created, served and destroyed on one thread.
@@ -282,15 +297,24 @@ pub fn run() {
         if STOP.load(Ordering::SeqCst) {
             break;
         }
+        run_timers();
+        let timeout = timer_timeout_ms();
         if wake == 0 {
-            // No event could be made: fall back to a short poll so a job still
-            // runs, at the cost of a millisecond or two.
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            // No event could be made: fall back to a short poll so a job or
+            // timer still runs, at the cost of a millisecond or two.
+            let poll = timeout.min(5);
+            std::thread::sleep(Duration::from_millis(poll.max(1) as u64));
             continue;
         }
         let handles = [wake];
         let waited = unsafe {
-            MsgWaitForMultipleObjectsEx(1, handles.as_ptr(), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+            MsgWaitForMultipleObjectsEx(
+                1,
+                handles.as_ptr(),
+                timeout,
+                QS_ALLINPUT,
+                MWMO_INPUTAVAILABLE,
+            )
         };
         if waited == WAIT_OBJECT_0 {
             unsafe {
@@ -320,6 +344,127 @@ pub fn post(job: impl FnOnce() + Send + 'static) {
             SetEvent(wake);
         }
     }
+}
+
+/// Run `job` on the editor thread every `interval` until [`clear_timer`]. If
+/// `owner` is a live window, the timer is dropped once that window is gone.
+/// Returns the timer id.
+pub fn set_interval(owner: Hwnd, interval: Duration, job: impl FnMut() + Send + 'static) -> u64 {
+    let interval = interval.max(Duration::from_millis(1));
+    let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
+    let timer = Timer {
+        id,
+        owner: owner as usize,
+        interval,
+        next: Instant::now() + interval,
+        job: Some(Box::new(job)),
+    };
+    match TIMERS.lock() {
+        Ok(mut timers) => timers.push(timer),
+        Err(poisoned) => poisoned.into_inner().push(timer),
+    }
+    let wake = wake_handle();
+    if wake != 0 {
+        unsafe {
+            SetEvent(wake);
+        }
+    }
+    id
+}
+
+/// Stop a timer made by [`set_interval`]. Safe to call from the timer's own
+/// job; the job is dropped after it returns.
+pub fn clear_timer(id: u64) {
+    match TIMERS.lock() {
+        Ok(mut timers) => timers.retain(|t| t.id != id),
+        Err(poisoned) => poisoned.into_inner().retain(|t| t.id != id),
+    }
+    let wake = wake_handle();
+    if wake != 0 {
+        unsafe {
+            SetEvent(wake);
+        }
+    }
+}
+
+/// Stop every timer owned by `owner`. The window close paths call this so a
+/// dead editor never leaves a timer or a stale bookkeeping entry behind.
+pub fn clear_timers_for(owner: Hwnd) {
+    if owner.is_null() {
+        return;
+    }
+    let removed = match TIMERS.lock() {
+        Ok(mut timers) => {
+            let before = timers.len();
+            timers.retain(|t| t.owner != owner as usize);
+            timers.len() != before
+        }
+        Err(poisoned) => {
+            let mut timers = poisoned.into_inner();
+            let before = timers.len();
+            timers.retain(|t| t.owner != owner as usize);
+            timers.len() != before
+        }
+    };
+    if removed {
+        let wake = wake_handle();
+        if wake != 0 {
+            unsafe {
+                SetEvent(wake);
+            }
+        }
+    }
+}
+
+/// Run every timer that is due now, one job at a time and without holding the
+/// timer lock across the job.
+fn run_timers() {
+    loop {
+        let due = {
+            let mut timers = match TIMERS.lock() {
+                Ok(timers) => timers,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            timers.retain(|t| t.owner == 0 || is_alive(t.owner as Hwnd));
+            let now = Instant::now();
+            timers
+                .iter_mut()
+                .find(|t| t.job.is_some() && t.next <= now)
+                .and_then(|t| t.job.take().map(|job| (t.id, t.interval, job)))
+        };
+        let Some((id, interval, mut job)) = due else {
+            break;
+        };
+        job();
+        let mut timers = match TIMERS.lock() {
+            Ok(timers) => timers,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(timer) = timers.iter_mut().find(|t| t.id == id && t.job.is_none()) {
+            timer.job = Some(job);
+            timer.next = Instant::now() + interval;
+        }
+    }
+}
+
+/// How long the loop may sleep before the next timer is due, or INFINITE when
+/// no timer is registered.
+fn timer_timeout_ms() -> u32 {
+    let timers = match TIMERS.lock() {
+        Ok(timers) => timers,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let now = Instant::now();
+    let Some(next) = timers
+        .iter()
+        .filter(|t| t.job.is_some())
+        .map(|t| t.next.saturating_duration_since(now))
+        .min()
+    else {
+        return INFINITE;
+    };
+    let ms = (next.as_micros() + 999) / 1000;
+    ms.clamp(1, (INFINITE as u128) - 1) as u32
 }
 
 /// End [`run`].
@@ -525,5 +670,65 @@ mod tests {
         // way the loop does.
         drain_jobs();
         assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_interval_timer_registers_and_clears() {
+        let owner = 0x1234 as Hwnd;
+        let id = set_interval(owner, Duration::from_millis(25), || {});
+        assert_ne!(id, 0);
+        assert!(TIMERS
+            .lock()
+            .map(|timers| timers.iter().any(|t| t.id == id))
+            .unwrap_or(false));
+        clear_timers_for(owner);
+        assert!(!TIMERS
+            .lock()
+            .map(|timers| timers.iter().any(|t| t.id == id))
+            .unwrap_or(true));
+        // A null owner is never a valid window key; clearing it does nothing.
+        let id = set_interval(std::ptr::null_mut(), Duration::from_millis(25), || {});
+        clear_timers_for(std::ptr::null_mut());
+        assert!(TIMERS
+            .lock()
+            .map(|timers| timers.iter().any(|t| t.id == id))
+            .unwrap_or(false));
+        clear_timer(id);
+    }
+
+    #[test]
+    fn a_due_timer_runs_and_can_clear_itself() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        let slot = Arc::new(AtomicU64::new(0));
+        let slot_for_job = slot.clone();
+        let id = set_interval(std::ptr::null_mut(), Duration::from_millis(1), move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            clear_timer(slot_for_job.load(Ordering::SeqCst));
+        });
+        slot.store(id, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(10));
+        run_timers();
+        assert!(calls.load(Ordering::SeqCst) >= 1, "the due timer must run");
+        assert!(!TIMERS
+            .lock()
+            .map(|timers| timers.iter().any(|t| t.id == id))
+            .unwrap_or(true));
+    }
+
+    #[test]
+    fn a_timer_for_a_dead_window_is_dropped_unrun() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        let id = set_interval(0x4321 as Hwnd, Duration::from_millis(1), move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        });
+        std::thread::sleep(Duration::from_millis(10));
+        run_timers();
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(!TIMERS
+            .lock()
+            .map(|timers| timers.iter().any(|t| t.id == id))
+            .unwrap_or(true));
     }
 }

@@ -1,6 +1,7 @@
 # Daruma 0.2.0
 
-Release date: 2026-12-23  
+Release date: 2026-12-24
+
 License: GPL-3.0-or-later
 
 Daruma 0.2.0 is the **language update**. It adds a translated interface, Help sheet, Guide tutorial steps and desktop menu in six languages, with right-to-left layout for Arabic. Every feature from 0.1.0 is still here: a free, open-source microtonal tracker sequencer with any-EDO tuning.
@@ -13,6 +14,13 @@ Daruma 0.2.0 is the **language update**. It adds a translated interface, Help sh
 - **Arabic lays out right to left.** Code, shortcut keys and numbers stay readable left to right.
 - **Preferences** shows the version number and labels 0.2.0 as the Language update.
 - **The translations are a first draft and still need native review.** If a music term is wrong, report it in the repository issues.
+
+### More in this 0.2.0 build
+
+- **Windows VST2 and LADSPA plugins.** The Windows host loads 64-bit VST2 DLLs and LADSPA plugins in addition to CLAP. Windows VST2 editors idle and apply resize requests on the editor thread without pausing audio.
+- **Linux Wine VST2 host.** The Linux `.deb` includes a Windows host that runs under Wine to load Windows VST2 DLLs. Engine settings has **Use Windows plugins (Wine)** and **Use the Linux plugin host**. Daruma remembers the choice across launches, and opening or restoring a song with a VST2 instrument or insert switches to Wine automatically. Install Wine separately (`sudo apt install wine`); the `.deb` recommends it.
+- **Daruma Native updates.** The native Rust app adds a sampler with zones and PaulStretch, 21 note-notation spellings with bundled fonts, the Scale explorer, the Spiral keyboard, the Euclidean generator, FX editing and playback in the Pattern grid, and foldable side panels.
+- **Fixes.** The note hover tooltip stays inside the window, and the Spiral keyboard and Scale explorer audition the selected note correctly.
 
 ## Downloads
 
@@ -104,7 +112,7 @@ These checks apply only to the files in this 0.2.0 release. For Yandex Disk file
 - Any-EDO tuning, maqam, Scala `.scl` files, and keyboard maps feed the pattern grid, piano roll, chord wheel, and spiral keyboard.
 - Pattern tracker, order list, automation, clips, and block editor share one song.
 - Built-in synth, samples, and effect chains.
-- Plugin hosting: CLAP on macOS, Linux and Windows; Audio Unit and VST3 on macOS.
+- Plugin hosting: CLAP and LADSPA on all platforms; Audio Unit and VST3 on macOS; VST2 on Windows and on Linux through Wine.
 - Exports: `.drmi` project, Standard MIDI file, WAV bounce, and stems.
 - Four tutorials, including **Techno 01**, plus a 31-EDO demo song.
 
@@ -113,6 +121,7 @@ These checks apply only to the files in this 0.2.0 release. For Yandex Disk file
 - macOS 12 or later, Apple silicon or Intel
 - Windows x86_64
 - Linux x86_64 or aarch64
+- Wine on Linux, only for Windows VST2 plugins
 - An audio output device
 - Plugins that match your platform and plugin format
 
@@ -122,7 +131,8 @@ These checks apply only to the files in this 0.2.0 release. For Yandex Disk file
 - The macOS build is unsigned and not notarized. macOS blocks the first open until you use `Remove Quarantine.app` or approve the app in System Settings.
 - The Windows installer is unsigned.
 - There is no auto-update. Return to this releases page or the official release page for new versions.
-- Audio Unit and VST3 hosting are macOS-only. Windows and Linux host CLAP.
+- Audio Unit and VST3 hosting are macOS-only. Windows hosts CLAP, VST2 and LADSPA. Linux hosts CLAP and LADSPA natively and Windows VST2 through Wine.
+- The Flatpak bundle carries no Wine runtime, so the Wine VST2 host is not available inside it.
 - Linux has no AppImage package. Plugin windows on Wayland use XWayland. The Flatpak is not on Flathub.
 - If you find a problem, report it in the repository issues.
 

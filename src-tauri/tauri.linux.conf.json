@@ -25,8 +25,12 @@
     ],
     "category": "Music",
     "shortDescription": "Microtonal tracker with native plugin hosting",
-    "longDescription": "Daruma is a microtonal tracker with any-EDO tuning, native CLAP plugin hosting and a pattern-based sequencer.",
+    "longDescription": "Daruma is a microtonal tracker with any-EDO tuning, native CLAP plugin hosting, Windows VST2 plugins through Wine, and a pattern-based sequencer.",
     "resources": [],
+    "externalBin": [
+      "binaries/edo-host",
+      "binaries/edo-host-wine.exe"
+    ],
     "linux": {
       "deb": {
         "section": "sound",
@@ -34,6 +38,9 @@
           "libpulse0",
           "libx11-6",
           "libasound2"
+        ],
+        "recommends": [
+          "wine"
         ]
       }
     }

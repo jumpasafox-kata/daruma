@@ -105,12 +105,14 @@ jobs:
             pulseaudio \
             pulseaudio-utils \
             dbus-x11 \
-            xdotool
+            xdotool \
+            gcc-mingw-w64-x86-64
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.92.0
+          targets: x86_64-pc-windows-gnu
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
@@ -125,13 +127,15 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      # This builds the frontend, links the native sidecar under the name Tauri
-      # requires, compiles the shell against WebKitGTK, and writes the .deb.
+      # This builds the frontend, links the native sidecar and the Windows host
+      # (for Wine VST2 support) under the names Tauri requires, compiles the
+      # shell against WebKitGTK, and writes the .deb.
       - name: Build the package
         run: bun run app:build:linux
 
-      # Checks the architecture, both binaries, Tauri and WebKit linkage, the
-      # desktop entry, icons and the sidecar's own startup.
+      # Checks the architecture, both Linux binaries, the Windows host PE file,
+      # Tauri and WebKit linkage, the desktop entry, icons, the Wine
+      # recommendation and the sidecar's own startup.
       - name: Check the package
         run: bun run app:check:linux
 

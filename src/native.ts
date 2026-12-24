@@ -149,6 +149,8 @@ export class NativeEngine implements TrackerEngine {
   midiDevices: string[] = [];
   /** Called when that list arrives or changes. */
   onDevices: (() => void) | null = null;
+  /** A scan finished after its caller had already timed out and stopped waiting. */
+  onPlugins: ((plugins: PluginInfo[]) => void) | null = null;
 
   private auditionInst = 0;
   /** Plugins that took the host down; the UI leaves them unloaded. */
@@ -236,6 +238,10 @@ export class NativeEngine implements TrackerEngine {
   deviceOk: boolean | null = null;
   /** Which slice answered: `x86_64` is the host running under Rosetta. */
   hostArch: string | null = null;
+  /** The host's operating system: `macos`, `linux` or `windows`. */
+  hostPlatform: string | null = null;
+  /** `wine` for the Windows host the Linux app runs under Wine, else `native`. */
+  hostBackend: string | null = null;
   /** Plugin instances the host holds right now: instruments plus inserts. */
   pluginsLoaded = 0;
   /** Sandboxed plugin deaths already reported in the status line. */
@@ -358,6 +364,13 @@ export class NativeEngine implements TrackerEngine {
         // The next host may answer with a different architecture; until its
         // hello arrives, which slice is running is unknown, not the old one.
         this.hostArch = null;
+        this.hostPlatform = null;
+        this.hostBackend = null;
+        // A scan waiting on the old host must not wait out its timeout after
+        // the socket is gone: answer it with the list the host last sent.
+        const scan = this.scanResolve;
+        this.scanResolve = null;
+        scan?.(this.plugins);
         // Keep the sampled patches: the recovery this close may start is the
         // one thing that needs them.
         this.pauseMirror();
@@ -397,6 +410,8 @@ export class NativeEngine implements TrackerEngine {
     this.pauseMirror();
     this.liveState.clear();
     this.hostArch = null;
+    this.hostPlatform = null;
+    this.hostBackend = null;
     this.stop();
     this.ws?.close();
     this.ws = null;
@@ -423,6 +438,16 @@ export class NativeEngine implements TrackerEngine {
   /** The patch the host actually holds for `inst`, or null if never sampled. */
   liveStateFor(inst: number): string | null {
     return this.liveState.get(inst) ?? null;
+  }
+
+  /**
+   * Forget sampled patches and editor watches when another song replaces the
+   * session; those patches belong to the old song's plugins, not the new one.
+   */
+  forgetLiveState(): void {
+    this.liveState.clear();
+    this.stateWatch.clear();
+    this.openInstEditors.clear();
   }
 
   /**
@@ -519,6 +544,8 @@ export class NativeEngine implements TrackerEngine {
     this.connected = false;
     this.playing = false;
     this.hostArch = null;
+    this.hostPlatform = null;
+    this.hostBackend = null;
     this.halt();
     this.pauseMirror();
     if (ws) {
@@ -834,6 +861,8 @@ export class NativeEngine implements TrackerEngine {
     if (t === 'hello') {
       this.sr = (msg.sr as number) || 48000;
       this.hostArch = typeof msg.arch === 'string' ? msg.arch : null;
+      this.hostPlatform = typeof msg.platform === 'string' ? msg.platform : null;
+      this.hostBackend = typeof msg.backend === 'string' ? msg.backend : null;
       this.deviceOk = msg.device === undefined ? null : Boolean(msg.device);
       if (msg.loaded !== undefined) this.pluginsLoaded = Number(msg.loaded) || 0;
       // A sandboxed plugin that died is news: the session kept running, which
@@ -867,7 +896,8 @@ export class NativeEngine implements TrackerEngine {
       this.plugins = list;
       const r = this.scanResolve;
       this.scanResolve = null;
-      r?.(list);
+      if (r) r(list);
+      else this.onPlugins?.(list);
       return;
     }
     if (t === 'log') {
@@ -1037,12 +1067,15 @@ export class NativeEngine implements TrackerEngine {
       this.scanResolve = resolve;
       this.lastAskAt = performance.now();
       this.post({ t: 'scan' });
+      // The Windows host probed under Wine can take much longer: every VST2
+      // DLL starts its own probe process, and the first run also wakes Wine.
+      const waitMs = this.hostBackend === 'wine' ? 120000 : 4000;
       window.setTimeout(() => {
         if (this.scanResolve === resolve) {
           this.scanResolve = null;
           resolve(this.plugins);
         }
-      }, 4000);
+      }, waitMs);
     });
   }
 

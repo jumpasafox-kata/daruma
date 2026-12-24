@@ -4,14 +4,21 @@ mod boards;
 mod chordfigure;
 mod chordlibrary;
 mod chordwheel;
+mod fxfig;
 mod inspector;
 mod menu;
 mod midi;
 mod panels;
+mod rhythm;
 mod roll;
+mod sampler;
+mod sampler_ui;
+mod scale;
 mod scopes;
+mod spiral;
 mod tuningeditor;
 mod views;
+mod voicefig;
 
 use crate::i18n;
 use crate::model::{chain_message, schedule_orders, Project, RowMark};
@@ -102,7 +109,7 @@ pub(crate) enum InstTab {
     Sound,
     Inserts,
     Mod,
-    Zones,
+    Sampler,
 }
 
 impl InstTab {
@@ -110,7 +117,7 @@ impl InstTab {
         InstTab::Sound,
         InstTab::Inserts,
         InstTab::Mod,
-        InstTab::Zones,
+        InstTab::Sampler,
     ];
 
     pub(crate) fn title(self) -> &'static str {
@@ -118,23 +125,26 @@ impl InstTab {
             InstTab::Sound => "Sound",
             InstTab::Inserts => "FX",
             InstTab::Mod => "Mod",
-            InstTab::Zones => "Zones",
+            InstTab::Sampler => "Sampler",
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
     Note,
     Inst,
     Vol,
+    Fx,
 }
 
 /// What the start screen should do once unsaved work is confirmed for discard.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum WelcomeAction {
     NewProject,
     Open,
+    /// Open a specific file sent by Finder's launcher or a second launch.
+    OpenFile(PathBuf),
     Demo,
 }
 
@@ -774,6 +784,16 @@ struct PluginStateTarget {
     uid: Option<String>,
 }
 
+/// One destructive sample edit: the old buffer and the window each affected
+/// zone had before the edit. Only those windows are put back on Undo, so
+/// edits made later on other zones survive.
+struct SamplerUndo {
+    sample_id: String,
+    sample: Value,
+    zones: Vec<(usize, usize, Value)>,
+    label: String,
+}
+
 pub(crate) struct NativeApp {
     pub(crate) project: Project,
     pub(crate) path: Option<PathBuf>,
@@ -808,12 +828,35 @@ pub(crate) struct NativeApp {
     pub(crate) loop_pattern: bool,
     pub(crate) show_prefs: bool,
     pub(crate) show_guide: bool,
+    /// Side panel fold state: both rails and the four left cards.
+    pub(crate) panels: crate::settings::PanelLayout,
     pub(crate) undo: Vec<Value>,
     pub(crate) redo: Vec<Value>,
     pub(crate) roll_track: i64,
     pub(crate) roll_zoom: f32,
     pub(crate) roll: roll::RollState,
     pub(crate) zone_pick: usize,
+    /// The zone selected in the Sampler's sample list.
+    pub(crate) sampler_zone: usize,
+    /// Waveform selection in frames of the zone's sample.
+    pub(crate) sampler_sel: (usize, usize),
+    /// Frame where the current selection drag started, while the button is down.
+    pub(crate) sampler_sel_drag: Option<usize>,
+    /// Marker being dragged on the waveform: 0 start, 1 end, 2 loop start, 3 loop end.
+    pub(crate) sampler_marker: Option<u8>,
+    /// What `sampler_sel` belongs to (instrument, zone, sample id, frames).
+    sampler_sel_key: (usize, usize, String, usize),
+    /// Decoded audio for the waveform, keyed by sample id and edit revision.
+    sampler_audio_cache: Option<(String, u64, Arc<crate::sampler::SampleAudio>)>,
+    /// Bumped on every sample edit so the waveform cache refreshes.
+    sampler_rev: u64,
+    /// Destructive sample edits keep their own short undo stack: history
+    /// snapshots leave sample audio out.
+    sampler_undo: Vec<SamplerUndo>,
+    /// Slice tool settings: transient mode, span count for Equal, sensitivity.
+    pub(crate) sampler_slice_transient: bool,
+    pub(crate) sampler_slice_count: usize,
+    pub(crate) sampler_slice_sens: f64,
     pub(crate) scroll_cursor: bool,
     pub(crate) browser: crate::plugins::PluginBrowser,
     /// The parameter sheet window, when one plugin's knobs are open.
@@ -846,8 +889,18 @@ pub(crate) struct NativeApp {
     saved_tunings: Vec<crate::tuning::SavedTuning>,
     /// The tuning editor modal, when open; it edits its own draft.
     pub(crate) tuning_editor: Option<tuningeditor::TuningEditor>,
+    /// First note column spelling and the extra columns beside it.
+    pub(crate) notation: crate::notation::Notation,
+    pub(crate) notation_columns: Vec<crate::notation::Notation>,
+    /// Shared record arm: what the spiral hover rests on is written at the
+    /// playhead while the transport runs.
+    pub(crate) picker_rec: bool,
+    pub(crate) scale_explorer: scale::ScaleExplorer,
+    pub(crate) spiral: spiral::SpiralState,
+    pub(crate) rhythm: rhythm::RhythmState,
+    pub(crate) euclid_lines: Vec<crate::generative::EuclidUiLine>,
+    pub(crate) generator: Option<crate::generative::GenerativeOptions>,
     /// Zones whose PaulStretch panel is open, keyed by (instrument, zone).
-    pub(crate) zone_ps_open: std::collections::HashSet<(usize, usize)>,
     /// Last coalesced-undo target and time for a continuous edit (a PaulStretch
     /// drag, a scope pad or colour-grid drag, a vector slider). Rapid edits on
     /// the same key merge into one undo entry.
@@ -883,6 +936,8 @@ pub(crate) struct NativeApp {
     pub(crate) midi_learn_armed: Option<String>,
     /// Start-screen action waiting for a discard confirmation.
     pub(crate) welcome_pending: Option<WelcomeAction>,
+    /// Paths handed to this window by the bundle launcher or a second launch.
+    open_inbox: crate::instance::OpenInbox,
     /// The live macOS menu bar (a no-op elsewhere).
     menu: menu::NativeMenu,
     /// Instrument > Test Note audition: start, instrument and voice count.
@@ -895,6 +950,7 @@ impl NativeApp {
         project: Project,
         path: Option<PathBuf>,
         storage: Option<&dyn eframe::Storage>,
+        open_inbox: crate::instance::OpenInbox,
     ) -> NativeApp {
         let saved = crate::settings::Settings::load(storage).clamped(&project);
         let saved_library = saved.chord_library.clone();
@@ -915,6 +971,23 @@ impl NativeApp {
         let loop_song = project.json["loopSong"].as_bool().unwrap_or(false);
         let loop_pattern = project.json["loopPattern"].as_bool().unwrap_or(false);
         let menu = menu::NativeMenu::new(ctx);
+        let notation = crate::notation::Notation::from_id(&saved.notation)
+            .unwrap_or(crate::notation::Notation::Names);
+        let notation_columns: Vec<crate::notation::Notation> = crate::notation::Notation::ALL
+            .iter()
+            .copied()
+            .filter(|n| {
+                *n != notation
+                    && saved
+                        .columns
+                        .iter()
+                        .any(|id| crate::notation::Notation::from_id(id) == Some(*n))
+            })
+            .collect();
+        let euclid_lines = saved.euclid_lines.clone().unwrap_or_else(|| {
+            crate::generative::seed_euclid_lines(&project.tuning(), saved.octave)
+        });
+        let generator = saved.generator.clone();
         let status = format!(
             "Ready · {} · {} patterns · {} tracks",
             project.title(),
@@ -951,12 +1024,24 @@ impl NativeApp {
             loop_pattern,
             show_prefs: false,
             show_guide: false,
+            panels: saved.panels,
             undo: Vec::new(),
             redo: Vec::new(),
             roll_track: -1,
             roll_zoom: 20.0,
             roll: roll::RollState::default(),
             zone_pick: 0,
+            sampler_zone: 0,
+            sampler_sel: (0, 0),
+            sampler_sel_drag: None,
+            sampler_marker: None,
+            sampler_sel_key: (usize::MAX, usize::MAX, String::new(), 0),
+            sampler_audio_cache: None,
+            sampler_rev: 0,
+            sampler_undo: Vec::new(),
+            sampler_slice_transient: false,
+            sampler_slice_count: 8,
+            sampler_slice_sens: 0.5,
             scroll_cursor: false,
             browser: crate::plugins::PluginBrowser::default(),
             param_sheet: None,
@@ -977,7 +1062,14 @@ impl NativeApp {
             tuning_bank: saved.tuning_bank,
             saved_tunings,
             tuning_editor: None,
-            zone_ps_open: std::collections::HashSet::new(),
+            notation,
+            notation_columns,
+            picker_rec: false,
+            scale_explorer: scale::ScaleExplorer::default(),
+            spiral: spiral::SpiralState::default(),
+            rhythm: rhythm::RhythmState::default(),
+            euclid_lines,
+            generator,
             ps_undo_coalesce: None,
             host_samples_sent: false,
             last_window_title: String::new(),
@@ -994,6 +1086,7 @@ impl NativeApp {
             midi_voices: Vec::new(),
             midi_learn_armed: None,
             welcome_pending: None,
+            open_inbox,
             menu,
             test_note: None,
         }
@@ -1012,6 +1105,9 @@ impl NativeApp {
 
     fn restore(&mut self, snap: Value) {
         self.stop_chord_audition();
+        self.close_spiral();
+        self.rhythm.open = false;
+        self.scale_explorer.open = false;
         self.stop_roll_audition();
         self.stop_test_note();
         self.roll.clear_transient();
@@ -1030,11 +1126,14 @@ impl NativeApp {
         }
         self.project.json = next;
         self.clamp_state();
-        // Panel-open and coalescing state belong to the old project snapshot;
-        // a restored or newly opened project starts with every PS panel closed.
-        self.zone_ps_open.clear();
+        // Coalescing state belongs to the old project snapshot; a restored or
+        // newly opened project starts fresh. Sample edits undo on their own
+        // stack, which does not describe the restored project.
+        self.sampler_undo.clear();
         self.ps_undo_coalesce = None;
-        self.host_samples_sent = false;
+        self.sampler_sel_drag = None;
+        self.sampler_marker = None;
+        self.sampler_sel_key = (usize::MAX, usize::MAX, String::new(), 0);
         self.pending_fx = None;
         self.midi_learn_armed = None;
         self.state_asks.retain(|_, a| {
@@ -1046,8 +1145,7 @@ impl NativeApp {
         // follows at once.
         self.hydrate_patches(true);
         if self.host_online {
-            let msgs = self.session_sync_messages(0);
-            self.host.send(msgs);
+            self.send_session_sync(0);
             if !self.playing {
                 self.mod_params
                     .schedule_open_restore(&self.host, &self.project, self.host_online);
@@ -1083,14 +1181,42 @@ impl NativeApp {
         self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
     }
 
-    /// Push an undo snapshot for a zone PaulStretch edit. `prev_ps` is the
-    /// zone's `ps` value before this frame; the project already holds the new
-    /// value. Rapid edits on the same target coalesce into one undo step.
-    pub(crate) fn push_ps_undo_zone(
+    /// Push an undo snapshot for an FX card edit that already wrote to the
+    /// project during layout (a filter-pad drag, a kijambiya control): the
+    /// snapshot takes the project as it is now and puts the device's previous
+    /// value back in its slot. Rapid edits on the same card coalesce.
+    pub(crate) fn push_fx_undo(&mut self, inst: usize, di: usize, prev: Value, key: &str) {
+        if let Some((last, at)) = &self.ps_undo_coalesce {
+            if last == key && at.elapsed() < Duration::from_millis(700) {
+                self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+                return;
+            }
+        }
+        let mut snap = self.snapshot();
+        if let Some(slot) = snap
+            .get_mut("instruments")
+            .and_then(|v| v.get_mut(inst))
+            .and_then(|v| v.get_mut("fx"))
+            .and_then(|v| v.get_mut(di))
+        {
+            *slot = prev;
+        }
+        self.undo.push(snap);
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+    }
+
+    /// Push an undo snapshot for a whole zone edit (Sampler properties or its
+    /// PaulStretch block). `prev_zone` is the zone before this frame; rapid
+    /// edits on the same zone coalesce into one undo step.
+    pub(crate) fn push_zone_undo(
         &mut self,
         inst: usize,
         zi: usize,
-        prev_ps: Option<Value>,
+        prev_zone: Value,
         coalesce_key: Option<&str>,
     ) {
         if let Some(key) = coalesce_key {
@@ -1102,20 +1228,13 @@ impl NativeApp {
             }
         }
         let mut snap = self.snapshot();
-        if let Some(zone) = snap
+        if let Some(slot) = snap
             .get_mut("instruments")
             .and_then(|v| v.get_mut(inst))
             .and_then(|v| v.get_mut("zones"))
             .and_then(|v| v.get_mut(zi))
         {
-            match prev_ps {
-                Some(v) => zone["ps"] = v,
-                None => {
-                    if let Some(obj) = zone.as_object_mut() {
-                        obj.remove("ps");
-                    }
-                }
-            }
+            *slot = prev_zone;
         }
         self.undo.push(snap);
         if self.undo.len() > 64 {
@@ -1301,6 +1420,23 @@ impl NativeApp {
 
     // --------------------------------------------------------------- files
 
+    /// Another process (the bundle launcher or a second launch) sent this
+    /// window a song to open. It opens here, like File > Open, after the same
+    /// unsaved-changes question; no second window is started.
+    fn receive_open_request(&mut self, path: PathBuf, ctx: &egui::Context) {
+        self.browser.open = false;
+        self.close_floating_windows();
+        if self.dirty {
+            self.welcome_pending = Some(WelcomeAction::OpenFile(path));
+            self.show_welcome = true;
+        } else {
+            self.open_path(path);
+        }
+        // Bring the window forward so an open from Finder or a second launch
+        // visibly lands here.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     pub(crate) fn open_dialog(&mut self) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Daruma project", &["drmi", "drma", "json"])
@@ -1331,6 +1467,9 @@ impl NativeApp {
         self.chord_wheel.open = false;
         self.chord_wheel.hover = -1;
         self.chord_wheel.audition = None;
+        self.close_spiral();
+        self.rhythm.open = false;
+        self.scale_explorer.open = false;
         self.host_samples_sent = false;
         self.project = project;
         self.path = path;
@@ -1343,8 +1482,15 @@ impl NativeApp {
         self.dirty = false;
         self.undo.clear();
         self.redo.clear();
-        self.zone_ps_open.clear();
         self.ps_undo_coalesce = None;
+        self.sampler_zone = 0;
+        self.sampler_sel = (0, 0);
+        self.sampler_sel_drag = None;
+        self.sampler_marker = None;
+        self.sampler_sel_key = (usize::MAX, usize::MAX, String::new(), 0);
+        self.sampler_audio_cache = None;
+        self.sampler_rev = self.sampler_rev.wrapping_add(1);
+        self.sampler_undo.clear();
         self.tuning_editor = None;
         self.param_sheet = None;
         self.pending_fx = None;
@@ -1364,14 +1510,14 @@ impl NativeApp {
         self.peaks_shown = [0.0; HOST_PEAKS];
         self.master_peak_shown = 0.0;
         self.show_welcome = false;
+        self.welcome_pending = None;
         self.clamp_state();
         // The host keeps whatever the previous song loaded; clear its
         // instruments and insert slots, then send the new song's chains and
         // plugins so it follows at once even before Play.
         self.host.with_sync(|sync| sync.clear());
         if self.host_online {
-            let msgs = self.session_sync_messages(old_count);
-            self.host.send(msgs);
+            self.send_session_sync(old_count);
             if !self.playing {
                 self.mod_params
                     .schedule_open_restore(&self.host, &self.project, self.host_online);
@@ -1636,7 +1782,10 @@ impl NativeApp {
             json!({"t": "start"}),
             self.project.tuning_message(),
         ];
-        all.extend(events);
+        // The session sync already loaded the sample bank into this host
+        // connection, so Play only carries it when it was never sent.
+        let sent = self.host_samples_sent;
+        all.extend(events.into_iter().filter(|m| !(sent && m["t"] == "smp")));
         self.host.sync_plugins(&self.project, None, &self.crashed_plugins, &mut all);
         self.host.send(all);
         self.host_samples_sent = true;
@@ -1796,12 +1945,18 @@ impl NativeApp {
                 } else {
                     (digit as u64) << 4
                 };
+                let next = next.min(0xFF);
                 self.push_undo();
-                self.project.set_cell_inst(p, r, t, Some(next.min(0xFF)));
+                self.project.set_cell_inst(p, r, t, Some(next));
                 self.dirty = true;
                 if self.hex_first {
                     self.hex_first = false;
                     self.edit_field = Field::Vol;
+                    // A finished instrument number becomes the one the
+                    // Instrument panel edits.
+                    if (next as usize) < self.project.instrument_count() {
+                        self.instrument = next as usize;
+                    }
                 } else {
                     self.hex_first = true;
                 }
@@ -1818,7 +1973,34 @@ impl NativeApp {
                 self.dirty = true;
                 self.hex_first = !self.hex_first;
             }
-            Field::Note => {}
+            Field::Fx | Field::Note => {}
+        }
+    }
+
+    /// Type one key in the FX field, as the HTML tracker does. On an empty
+    /// effect the key picks the command: digits 0–9, A–F for 10–15 and G–V for
+    /// 16–31. Once a command is there, hex digits shift into the value byte.
+    pub(crate) fn type_fx_key(&mut self, key: egui::Key) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        let cur = self.project.cell_fx_pair(p, r, t);
+        let Some((cmd, next)) = fx_key_step(cur, key) else {
+            return;
+        };
+        if cur == Some((cmd, next)) {
+            return;
+        }
+        self.push_undo();
+        if self.project.set_cell_fx(p, r, t, Some((cmd as u64, next as u64))) {
+            self.dirty = true;
+            self.hex_first = false;
+            self.status = format!(
+                "FX {} · {}",
+                crate::model::fx_text(cmd, next),
+                crate::model::fx_name(cmd)
+            );
         }
     }
 
@@ -1837,9 +2019,32 @@ impl NativeApp {
         if tracks <= 0 {
             return;
         }
-        self.cursor_track = (self.cursor_track as isize + delta).clamp(0, tracks - 1) as usize;
-        self.edit_field = Field::Note;
+        let track = (self.cursor_track as isize + delta).clamp(0, tracks - 1) as usize;
+        self.select_track(track, Field::Note);
+    }
+
+    /// Move the cursor to a track and field. Only a track change points the
+    /// Instrument panel at the new track's instrument, so a pick made in the
+    /// panel stays while the cursor stays on the same track.
+    pub(crate) fn select_track(&mut self, track: usize, field: Field) {
+        let changed = track != self.cursor_track;
+        self.cursor_track = track;
+        self.edit_field = field;
         self.hex_first = false;
+        if changed {
+            self.sync_instrument_to_track();
+        }
+    }
+
+    /// Point the Instrument panel at the selected track's instrument.
+    pub(crate) fn sync_instrument_to_track(&mut self) {
+        if let Some(i) = self.project.edit_instrument_for_track(
+            self.pattern,
+            self.cursor_row,
+            self.cursor_track,
+        ) {
+            self.instrument = i;
+        }
     }
 
     pub(crate) fn clear_current_field(&mut self) {
@@ -1847,6 +2052,20 @@ impl NativeApp {
             return;
         }
         let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        // Do not push an undo step (or clear redo) when the field is already
+        // empty: a plain Backspace on an empty cell changes nothing.
+        let has = match self.edit_field {
+            Field::Note => {
+                self.project.cell_note(p, r, t).is_some()
+                    || self.project.cell_vol(p, r, t).is_some()
+            }
+            Field::Inst => self.project.cell_inst(p, r, t).is_some(),
+            Field::Vol => self.project.cell_vol(p, r, t).is_some(),
+            Field::Fx => self.project.cell_fx_pair(p, r, t).is_some(),
+        };
+        if !has {
+            return;
+        }
         self.push_undo();
         let changed = match self.edit_field {
             Field::Note => {
@@ -1856,6 +2075,7 @@ impl NativeApp {
             }
             Field::Inst => self.project.set_cell_inst(p, r, t, None),
             Field::Vol => self.project.set_cell_vol(p, r, t, None),
+            Field::Fx => self.project.set_cell_fx(p, r, t, None),
         };
         if changed {
             self.dirty = true;
@@ -1874,6 +2094,7 @@ impl NativeApp {
         if self.show_welcome {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.show_welcome = false;
+                self.welcome_pending = None;
             }
             return;
         }
@@ -1922,6 +2143,10 @@ impl NativeApp {
         if presses.is_empty() {
             return;
         }
+        if self.rhythm.open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.close_rhythm();
+            return;
+        }
         if ctx.wants_keyboard_input() {
             return;
         }
@@ -1950,9 +2175,31 @@ impl NativeApp {
                         } else {
                             self.chord_wheel.open = !self.chord_wheel.open;
                         }
+                        if self.chord_wheel.open {
+                            self.close_spiral();
+                            self.rhythm.open = false;
+                            self.scale_explorer.open = false;
+                        }
                         self.chord_wheel.hover = -1;
                     }
+                    egui::Key::J => self.toggle_spiral(),
+                    egui::Key::E => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
+                    egui::Key::G => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
                     _ => {}
+                }
+                continue;
+            }
+            if self.rhythm.open {
+                if key == egui::Key::Escape {
+                    self.close_rhythm();
+                    continue;
+                }
+                if key == egui::Key::ArrowLeft || key == egui::Key::ArrowRight {
+                    self.rhythm.tab = if self.rhythm.tab == rhythm::RhythmTab::Euclid {
+                        rhythm::RhythmTab::PolyMetatron
+                    } else {
+                        rhythm::RhythmTab::Euclid
+                    };
                 }
                 continue;
             }
@@ -1976,6 +2223,38 @@ impl NativeApp {
                         }
                     }
                     _ => {}
+                }
+                continue;
+            }
+            if self.spiral.open {
+                if key == egui::Key::Escape {
+                    self.close_spiral();
+                    continue;
+                }
+                if key == egui::Key::OpenBracket {
+                    self.spiral_step_hover(-1);
+                    continue;
+                }
+                if key == egui::Key::CloseBracket {
+                    self.spiral_step_hover(1);
+                    continue;
+                }
+                if key == egui::Key::OpenCurlyBracket {
+                    self.spiral_step_octave(-1);
+                    continue;
+                }
+                if key == egui::Key::CloseCurlyBracket {
+                    self.spiral_step_octave(1);
+                    continue;
+                }
+                if key == egui::Key::Enter && mods.shift {
+                    self.spiral_take_hovered();
+                    continue;
+                }
+            }
+            if self.scale_explorer.open {
+                if key == egui::Key::Escape {
+                    self.scale_explorer.open = false;
                 }
                 continue;
             }
@@ -2034,35 +2313,39 @@ impl NativeApp {
                 self.hex_first = false;
                 self.scroll_cursor = true;
             }
-            ArrowLeft => match self.edit_field {
-                Field::Note => {
+            ArrowLeft => {
+                let (field, dt) = step_pattern_field(self.edit_field, -1);
+                if dt < 0 {
                     if self.cursor_track > 0 {
-                        self.cursor_track -= 1;
-                        self.edit_field = Field::Vol;
+                        self.select_track(self.cursor_track - 1, field);
                     }
+                } else {
+                    self.set_edit_field(field);
                 }
-                Field::Inst => self.set_edit_field(Field::Note),
-                Field::Vol => self.set_edit_field(Field::Inst),
-            },
-            ArrowRight => match self.edit_field {
-                Field::Note => self.set_edit_field(Field::Inst),
-                Field::Inst => self.set_edit_field(Field::Vol),
-                Field::Vol => {
+            }
+            ArrowRight => {
+                let (field, dt) = step_pattern_field(self.edit_field, 1);
+                if dt > 0 {
                     if self.cursor_track + 1 < tracks {
-                        self.cursor_track += 1;
-                        self.set_edit_field(Field::Note);
+                        self.select_track(self.cursor_track + 1, field);
                     }
+                } else {
+                    self.set_edit_field(field);
                 }
-            },
+            }
             Tab => {
                 let delta = if shift { -1 } else { 1 };
-                self.cursor_track = (self.cursor_track as isize + delta)
+                let track = (self.cursor_track as isize + delta)
                     .rem_euclid(tracks as isize) as usize;
-                self.set_edit_field(Field::Note);
+                self.select_track(track, Field::Note);
             }
             Enter => self.advance_row(),
             Backspace | Delete => self.clear_current_field(),
             _ => {
+                if self.edit_field == Field::Fx {
+                    self.type_fx_key(key);
+                    return;
+                }
                 if self.edit_field != Field::Note {
                     if let Some(d) = hex_digit(key) {
                         self.type_hex(d);
@@ -2223,6 +2506,58 @@ impl NativeApp {
         }
     }
 
+    /// Set the spelling of the first note column. Extra columns stay beside
+    /// it, as in the web app.
+    pub(crate) fn set_notation(&mut self, notation: crate::notation::Notation) {
+        if self.notation == notation {
+            return;
+        }
+        let previous = self.notation;
+        self.notation = notation;
+        // The old first spelling stays beside the new one, as in the web app.
+        self.notation_columns.retain(|n| *n != notation);
+        if !self.notation_columns.contains(&previous) {
+            self.notation_columns.push(previous);
+        }
+        let order = |n: &crate::notation::Notation| {
+            crate::notation::Notation::ALL
+                .iter()
+                .position(|x| x == n)
+                .unwrap_or(usize::MAX)
+        };
+        self.notation_columns.sort_by_key(order);
+        self.status = format!("First column: {}", notation.label());
+    }
+
+    /// Add or remove one note column beside the first column.
+    pub(crate) fn toggle_notation_column(&mut self, notation: crate::notation::Notation) {
+        if notation == self.notation {
+            return;
+        }
+        let label = notation.label();
+        if let Some(pos) = self.notation_columns.iter().position(|n| *n == notation) {
+            self.notation_columns.remove(pos);
+            self.status = format!("{label} column removed");
+        } else {
+            self.notation_columns.push(notation);
+            let order = |n: &crate::notation::Notation| {
+                crate::notation::Notation::ALL
+                    .iter()
+                    .position(|x| x == n)
+                    .unwrap_or(usize::MAX)
+            };
+            self.notation_columns.sort_by_key(order);
+            self.status = format!("{label} column added");
+        }
+    }
+
+    /// Every note column, primary first, in the order the grid draws them.
+    pub(crate) fn note_notations(&self) -> Vec<crate::notation::Notation> {
+        let mut out = vec![self.notation];
+        out.extend(self.notation_columns.iter().copied());
+        out
+    }
+
     pub(crate) fn select_pattern(&mut self, pat: usize) {
         if pat < self.project.pattern_count() {
             self.pattern = pat;
@@ -2253,32 +2588,43 @@ impl NativeApp {
         self.host.send(msgs);
     }
 
-    /// Tuning, chains and hosted plugins for the whole song. `clear_insts`
-    /// first empties that many old host instrument slots (project changes).
+    /// Tuning, hosted samples (only when the host connection does not hold
+    /// them yet), chains, modulation assignments and hosted plugins for the
+    /// whole song. `clear_insts` also empties that many old host instrument
+    /// slots and their hosted insert slots (project changes).
     fn session_sync_messages(&self, clear_insts: usize) -> Vec<Value> {
-        let mut msgs = vec![self.project.tuning_message()];
-        for inst in 0..clear_insts {
-            msgs.push(json!({"t": "assign", "inst": inst, "plugin": ""}));
-            for slot in 0..plugins::MAX_INSERT_PLUGINS {
-                msgs.push(json!({
-                    "t": "fxins", "inst": inst, "slot": slot, "plugin": "",
-                    "req": plugins::next_req()
-                }));
-            }
-        }
-        for inst in 0..self.project.instrument_count() {
-            msgs.push(chain_message(&self.project, inst));
-        }
+        let mut msgs = song_sync_messages(
+            &self.project,
+            !self.host_samples_sent,
+            clear_insts,
+        );
         self.host
             .sync_plugins(&self.project, None, &self.crashed_plugins, &mut msgs);
         msgs
     }
 
-    /// Send every chain and hosted plugin of the open song when the host
-    /// connection comes up, including a project opened straight from Finder.
-    fn sync_host_session(&mut self) {
-        let msgs = self.session_sync_messages(0);
+    /// Send the whole song session sync and mark the sample bank as sent.
+    fn send_session_sync(&mut self, clear_insts: usize) {
+        let msgs = self.session_sync_messages(clear_insts);
         self.host.send(msgs);
+        self.host_samples_sent = true;
+    }
+
+    /// Add the hosted sample bank to `msgs` when the current host connection
+    /// does not hold it yet, and mark it sent.
+    fn append_samples(&mut self, msgs: &mut Vec<Value>) {
+        if !self.host_samples_sent {
+            msgs.extend(self.project.sample_messages());
+            self.host_samples_sent = true;
+        }
+    }
+
+    /// Send every chain, hosted plugin, hosted sample and modulation
+    /// assignment of the open song when the host connection comes up,
+    /// including a project opened straight from Finder. This loads the song
+    /// into the host before Play.
+    fn sync_host_session(&mut self) {
+        self.send_session_sync(0);
         if !self.playing {
             self.mod_params
                 .schedule_open_restore(&self.host, &self.project, true);
@@ -2369,6 +2715,48 @@ pub(crate) fn hex_digit(key: egui::Key) -> Option<u8> {
     alpha.iter().position(|k| *k == key).map(|i| i as u8 + 10)
 }
 
+/// A key as the command code it picks in an empty FX cell: digits 0–9,
+/// letters A–F for 10–15 and G–V for 16–31 (`parseFxCode` in `src/stepfx.ts`).
+pub(crate) fn fx_command_from_key(key: egui::Key) -> Option<u8> {
+    use egui::Key::*;
+    let num = [Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9];
+    if let Some(i) = num.iter().position(|k| *k == key) {
+        return Some(i as u8);
+    }
+    let alpha = [
+        A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V,
+    ];
+    alpha.iter().position(|k| *k == key).map(|i| i as u8 + 10)
+}
+
+/// The next FX cell state for one key, or `None` when the key does nothing.
+/// On an empty cell a command key writes `{cmd, 0}`; with an effect already
+/// in the cell only a hex digit acts, shifting into the value byte.
+pub(crate) fn fx_key_step(cur: Option<(i32, i32)>, key: egui::Key) -> Option<(i32, i32)> {
+    match cur {
+        None => fx_command_from_key(key).map(|cmd| (cmd as i32, 0)),
+        Some((cmd, val)) => {
+            hex_digit(key).map(|d| (cmd, ((val << 4) | d as i32) & 0xff))
+        }
+    }
+}
+
+/// Move the cursor one field left (`dir = -1`) or right (`dir = 1`). The second
+/// value is the track step to take: 0 stays on the track, -1 / +1 cross to the
+/// neighbouring track at its last / first field.
+pub(crate) fn step_pattern_field(field: Field, dir: isize) -> (Field, isize) {
+    let fields = [Field::Note, Field::Inst, Field::Vol, Field::Fx];
+    let idx = fields.iter().position(|f| *f == field).unwrap_or(0) as isize;
+    let next = idx + dir;
+    if next < 0 {
+        (Field::Fx, -1)
+    } else if next >= fields.len() as isize {
+        (Field::Note, 1)
+    } else {
+        (fields[next as usize], 0)
+    }
+}
+
 pub(crate) fn key_semitone(key: egui::Key) -> Option<i32> {
     use egui::Key::*;
     let lower = [Z, S, X, D, C, V, G, B, H, N, J, M];
@@ -2435,6 +2823,24 @@ pub(crate) fn degree_name(project: &Project, degree: i64) -> String {
     }
 }
 
+/// Tuning, hosted samples, voice chains and modulation assignments for a whole
+/// song while the transport is stopped. `samples` adds the hosted sample
+/// bank. `clear_insts` first clears that many old host instrument plugin
+/// slots (project changes). The app adds the new song's hosted plugin state
+/// after these messages.
+fn song_sync_messages(project: &Project, samples: bool, clear_insts: usize) -> Vec<Value> {
+    let mut msgs = vec![project.tuning_message()];
+    if samples {
+        msgs.extend(project.sample_messages());
+    }
+    plugins::clear_plugin_slots(clear_insts, &mut msgs);
+    for inst in 0..project.instrument_count() {
+        msgs.push(chain_message(project, inst));
+        msgs.push(project.mod_message(inst));
+    }
+    msgs
+}
+
 pub(crate) fn jnum(v: &Value, key: &str, default: f64) -> f64 {
     v.get(key)
         .and_then(|x| x.as_f64())
@@ -2448,6 +2854,9 @@ pub(crate) fn jbool(v: &Value, key: &str, default: bool) -> bool {
 
 impl eframe::App for NativeApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        for path in self.open_inbox.take() {
+            self.receive_open_request(path, ctx);
+        }
         self.menu.sync_locale();
         for action in self.menu.take_actions() {
             self.perform_menu_action(action, ctx);
@@ -2464,6 +2873,9 @@ impl eframe::App for NativeApp {
                 self.midi_devices.clear();
                 self.midi_voices.clear();
                 self.host_failed_chord_audition(ctx);
+                self.close_spiral();
+                self.rhythm.open = false;
+                self.scale_explorer.open = false;
                 self.finish_midi_take();
                 self.mod_params.host_lost();
                 self.mod_param_waits.clear();
@@ -2536,6 +2948,9 @@ impl eframe::App for NativeApp {
         self.chord_wheel_window(ctx);
         self.chord_library_window(ctx);
         self.tuning_editor_window(ctx);
+        self.scale_explorer_window(ctx);
+        self.spiral_window(ctx);
+        self.rhythm_window(ctx);
         if self.show_welcome {
             self.welcome_overlay(ctx);
         }
@@ -2561,6 +2976,15 @@ impl NativeApp {
             chord_library: self.chord_library.data.clone(),
             midi_input: self.midi_input.clone(),
             tuning_bank: self.tuning_bank.clone(),
+            panels: self.panels,
+            notation: self.notation.id().to_string(),
+            columns: {
+                let mut columns = vec![self.notation.id().to_string()];
+                columns.extend(self.notation_columns.iter().map(|n| n.id().to_string()));
+                columns
+            },
+            euclid_lines: Some(self.euclid_lines.clone()),
+            generator: self.generator.clone(),
         }
         .save(storage);
     }
@@ -2603,6 +3027,15 @@ pub(crate) fn empty_project() -> Project {
             "clips": []
         }),
     }
+}
+
+/// Frame shared by the centre modal windows (Scale explorer, rhythm window).
+pub(crate) fn center_modal_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(pal().panel)
+        .stroke(egui::Stroke::new(1.0_f32, pal().line))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(16))
 }
 
 #[allow(dead_code)]
@@ -3416,6 +3849,75 @@ mod tests {
     }
 
     #[test]
+    fn song_sync_messages_load_samples_and_modulation_before_play() {
+        let mut p = Project {
+            json: json!({
+                "tuning": { "name": "12-EDO", "type": "edo", "divisions": 12, "periodCents": 1200, "rootHz": 16.351597831287414, "steps": null },
+                "instruments": [
+                    {
+                        "name": "Sampler", "wave": "saw", "gain": 0.5, "pan": 0.5,
+                        "mod": {
+                            "sources": [{ "wave": 2, "rate": 3.5 }],
+                            "routes": [{ "src": 1, "dest": 3, "amount": 0.5, "by": -1, "param": 0 }]
+                        }
+                    }
+                ],
+                "patterns": []
+            }),
+        };
+        p.json["samples"] = json!({
+            "s1": { "id": "s1", "rate": 48000.0, "ch": 1, "d": "AAAAAAAAAAAAAAAAAAAAAA==" }
+        });
+        let msgs = song_sync_messages(&p, true, 0);
+        assert_eq!(msgs[0]["t"], "tuning");
+        let smp_at = msgs
+            .iter()
+            .position(|v| v["t"] == "smp")
+            .expect("no hosted sample in the song sync");
+        let chain_at = msgs
+            .iter()
+            .position(|v| v["t"] == "chain")
+            .expect("no chain in the song sync");
+        let mod_at = msgs
+            .iter()
+            .position(|v| v["t"] == "mod")
+            .expect("no modulation assignment in the song sync");
+        assert!(smp_at < chain_at && chain_at < mod_at, "bad order: {msgs:?}");
+        assert_eq!(msgs[smp_at]["id"], "s1");
+        assert_eq!(msgs[smp_at]["rate"], 48000.0);
+        assert_eq!(msgs[smp_at]["d"], "AAAAAAAAAAAAAAAAAAAAAA==");
+        assert_eq!(msgs[mod_at], p.mod_message(0));
+        assert_eq!(msgs[mod_at]["sources"][0]["wave"], 2);
+        assert_eq!(msgs[mod_at]["routes"][0]["dest"], 3);
+        assert_eq!(msgs[mod_at]["routes"][0]["amount"], 0.5);
+        // A connection that already holds the bank skips it but keeps the rest.
+        let msgs = song_sync_messages(&p, false, 0);
+        assert!(!msgs.iter().any(|v| v["t"] == "smp"));
+        assert!(msgs.iter().any(|v| v["t"] == "chain"));
+        assert_eq!(
+            msgs.iter().find(|v| v["t"] == "mod").unwrap(),
+            &p.mod_message(0)
+        );
+        // Opening another song clears two old host instrument plugin slots
+        // and their insert slots before it sends the new song's messages.
+        let msgs = song_sync_messages(&p, true, 2);
+        let cleared: Vec<usize> = msgs
+            .iter()
+            .filter(|v| v["t"] == "assign" && v["plugin"] == "")
+            .map(|v| v["inst"].as_u64().unwrap() as usize)
+            .collect();
+        assert_eq!(cleared, vec![0, 1]);
+        assert_eq!(
+            msgs.iter()
+                .filter(|v| v["t"] == "fxins" && v["plugin"] == "")
+                .count(),
+            2 * plugins::MAX_INSERT_PLUGINS
+        );
+        assert!(msgs.iter().any(|v| v["t"] == "smp"));
+        assert!(msgs.iter().any(|v| v["t"] == "mod" && v["inst"] == 0));
+    }
+
+    #[test]
     fn plugin_state_targets_cover_instruments_and_active_inserts() {
         let project = Project {
             json: json!({
@@ -3844,5 +4346,45 @@ mod tests {
         drop(link);
         stop2.store(true, Ordering::Relaxed);
         server2.join().unwrap();
+    }
+
+    #[test]
+    fn fx_command_keys_map_like_the_html_editor() {
+        use egui::Key;
+        assert_eq!(fx_command_from_key(Key::Num0), Some(0));
+        assert_eq!(fx_command_from_key(Key::Num9), Some(9));
+        assert_eq!(fx_command_from_key(Key::A), Some(10));
+        assert_eq!(fx_command_from_key(Key::F), Some(15));
+        assert_eq!(fx_command_from_key(Key::G), Some(16));
+        assert_eq!(fx_command_from_key(Key::V), Some(31));
+        assert_eq!(fx_command_from_key(Key::W), None);
+        assert_eq!(fx_command_from_key(Key::Z), None);
+        assert_eq!(hex_digit(Key::G), None);
+        assert_eq!(hex_digit(Key::F), Some(15));
+        // Entry flow: command then two value digits, for a hex letter command
+        // and for a new letter command.
+        let mut fx = fx_key_step(None, Key::G);
+        assert_eq!(fx, Some((16, 0)));
+        fx = fx_key_step(fx, Key::Num4);
+        assert_eq!(fx, Some((16, 4)));
+        fx = fx_key_step(fx, Key::Num0);
+        assert_eq!(fx, Some((16, 0x40)));
+        let mut fx = fx_key_step(None, Key::A);
+        fx = fx_key_step(fx, Key::Num8);
+        fx = fx_key_step(fx, Key::Num0);
+        assert_eq!(fx, Some((10, 0x80)));
+        // With an effect present only hex digits act: another command letter
+        // leaves the cell alone, a hex letter shifts the value.
+        assert_eq!(fx_key_step(Some((16, 0x40)), Key::H), None);
+        assert_eq!(fx_key_step(Some((16, 0x40)), Key::A), Some((16, 0x0a)));
+        assert_eq!(fx_key_step(None, Key::W), None);
+        // Field walk: Note → Inst → Vol → FX, then onto the next track; left
+        // from the first field wraps to the previous track's FX.
+        assert_eq!(step_pattern_field(Field::Note, 1), (Field::Inst, 0));
+        assert_eq!(step_pattern_field(Field::Inst, 1), (Field::Vol, 0));
+        assert_eq!(step_pattern_field(Field::Vol, 1), (Field::Fx, 0));
+        assert_eq!(step_pattern_field(Field::Fx, 1), (Field::Note, 1));
+        assert_eq!(step_pattern_field(Field::Fx, -1), (Field::Vol, 0));
+        assert_eq!(step_pattern_field(Field::Note, -1), (Field::Fx, -1));
     }
 }

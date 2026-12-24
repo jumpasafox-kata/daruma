@@ -83,14 +83,15 @@ if ! flatpak info --arch="$flatpak_arch" org.gnome.Platform//51 >/dev/null 2>&1 
     org.gnome.Platform//51 org.gnome.Sdk//51
 fi
 
-# Stage exactly what the manifest installs: the two host programs, the
-# asset-protocol GStreamer plugin and the 512 px icon. The .deb also carries
+# Stage exactly what the manifest installs: the Linux host, the Windows host
+# used through Wine, the asset-protocol GStreamer plugin and the 512 px icon. The .deb also carries
 # the desktop file, but the manifest installs the Flatpak-named copy from here.
 rm -rf "$staging"
 mkdir -p "$staging/payload"
 dpkg-deb -x "$deb" "$staging/root"
 install -Dm755 "$staging/root/usr/bin/daruma" "$staging/payload/daruma"
 install -Dm755 "$staging/root/usr/bin/edo-host" "$staging/payload/edo-host"
+install -Dm755 "$staging/root/usr/bin/edo-host-wine.exe" "$staging/payload/edo-host-wine.exe"
 install -Dm644 "$staging/root/usr/lib/Daruma/gstreamer-1.0/libgsttauriasset.so" \
   "$staging/payload/libgsttauriasset.so"
 install -Dm644 src-tauri/icons/icon.png "$staging/payload/com.roseaudio.daruma.png"

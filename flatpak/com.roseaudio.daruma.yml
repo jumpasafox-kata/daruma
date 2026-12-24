@@ -29,6 +29,7 @@ modules:
     build-commands:
       - install -Dm755 daruma /app/bin/daruma
       - install -Dm755 edo-host /app/bin/edo-host
+      - install -Dm755 edo-host-wine.exe /app/bin/edo-host-wine.exe
       - install -Dm644 libgsttauriasset.so /app/lib/Daruma/gstreamer-1.0/libgsttauriasset.so
       - install -Dm644 com.roseaudio.daruma.desktop /app/share/applications/com.roseaudio.daruma.desktop
       - install -Dm644 com.roseaudio.daruma.metainfo.xml /app/share/metainfo/com.roseaudio.daruma.metainfo.xml

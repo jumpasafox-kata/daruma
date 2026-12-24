@@ -157,7 +157,7 @@ mod imp {
     }
 
     pub fn close_window(window: Window) {
-        daruma_platform::win32::destroy(window);
+        crate::editor_win::release_handle(window);
     }
 
     pub fn content_summary(window: Window) -> String {
@@ -178,7 +178,7 @@ mod imp {
         /// A user-closed window is hidden, not destroyed, so the plugin's GUI
         /// can be detached first. The host destroys the handle after that.
         pub fn release_handle(window: *mut std::ffi::c_void) {
-            daruma_platform::win32::destroy(window);
+            crate::editor_win::release_handle(window);
         }
     }
 }

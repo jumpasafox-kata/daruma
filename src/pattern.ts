@@ -629,9 +629,12 @@ export class PatternView {
     }
     const pad = 14;
     const w = this.tip.offsetWidth || 200;
+    const h = this.tip.offsetHeight || 24;
     const left = Math.min(e.clientX + pad, window.innerWidth - w - 8);
+    let top = e.clientY + 18;
+    if (top + h > window.innerHeight - 4) top = e.clientY - h - 12;
     this.tip.style.left = `${Math.max(4, left)}px`;
-    this.tip.style.top = `${e.clientY + 18}px`;
+    this.tip.style.top = `${Math.max(4, top)}px`;
     this.tip.classList.remove('hidden');
   }
 

@@ -1659,6 +1659,8 @@ impl Engine {
         // follows that. What this segment renders becomes the next segment's
         // keys, so a channel can key from a channel either side of it.
         let keys = self.keys;
+        let playing = self.playing;
+        let tempo_bpm = self.tempo_bpm;
         let mut next_keys = [0.0f32; KEY_COUNT];
         for (inst, slot) in self.insts.iter_mut().enumerate() {
             slot.synth.set_keys(&keys);
@@ -1724,6 +1726,7 @@ impl Engine {
                     plugin_chain.prepare(n, *note_hz);
                 }
                 let p = plugin.as_mut().expect("checked above");
+                p.set_transport(playing, tempo_bpm);
                 p.render(n);
                 let (bl, br) = p.buffers();
                 scratch_l[..n].copy_from_slice(&bl[..n]);
@@ -1734,6 +1737,7 @@ impl Engine {
                 // device has no plugin in its slot at all.
                 for (at, effect) in inserts.iter_mut().enumerate() {
                     if let Some(effect) = effect {
+                        effect.set_transport(playing, tempo_bpm);
                         if insert_bypass[at] {
                             // Bypass skips the audio, not a parameter write:
                             // CLAP applies writes only inside process, and a
@@ -1805,6 +1809,7 @@ impl Engine {
                 // passed by, and a deactivated device is not loaded at all.
                 for (at, effect) in inserts.iter_mut().enumerate() {
                     if let Some(effect) = effect {
+                        effect.set_transport(playing, tempo_bpm);
                         if insert_bypass[at] {
                             if effect.has_pending_parameters() {
                                 effect.render(n);

@@ -250,6 +250,7 @@ const EXTRA: &[(&str, [&str; 5])] = &[
     ("Move the selected order slot up", ["Переместить выбранный слот порядка вверх", "将所选顺序槽位上移", "Mover la ranura de orden seleccionada hacia arriba", "Monter l’emplacement d’ordre sélectionné", "نقل خانة الترتيب المحددة لأعلى"]),
     ("Move the selected order slot down", ["Переместить выбранный слот порядка вниз", "将所选顺序槽位下移", "Mover la ranura de orden seleccionada hacia abajo", "Descendre l’emplacement d’ordre sélectionné", "نقل خانة الترتيب المحددة لأسفل"]),
     ("Click to select and edit this pattern", ["Нажмите, чтобы выбрать и изменить этот паттерн", "点击以选择并编辑此样式", "Haga clic para seleccionar y editar este patrón", "Cliquez pour sélectionner et modifier ce motif", "انقر لتحديد هذا النمط وتحريره"]),
+    ("Tuning Editor…", ["Редактор настройки…", "调律编辑器…", "Editor de afinación…", "Éditeur d’accordage…", "محرر الضبط…"]),
 
 ];
 
@@ -381,6 +382,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     let candidates: Vec<&str> = if cfg!(target_os = "macos") {
         vec![
             "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+            "/System/Library/Fonts/Supplemental/EuphemiaCAS.ttc",
             "/System/Library/Fonts/Hiragino Sans GB.ttc",
             "/System/Library/Fonts/GeezaPro.ttc",
         ]
@@ -400,6 +402,48 @@ pub fn install_fonts(ctx: &egui::Context) {
         ]
     };
     let mut fonts = egui::FontDefinitions::default();
+    // The bundled faces cover Runic, Ogham, Old Hungarian, Coptic, Gothic
+    // and the Braille Glyphs column (plus the trigrams). They come before the
+    // system fallback so those glyphs keep the app's own shapes in every theme.
+    let scripts: [(&str, &'static [u8]); 6] = [
+        (
+            "script-runic",
+            include_bytes!("../assets/fonts/NotoSansRunic-Regular.ttf"),
+        ),
+        (
+            "script-ogham",
+            include_bytes!("../assets/fonts/NotoSansOgham-Regular.ttf"),
+        ),
+        (
+            "script-old-hungarian",
+            include_bytes!("../assets/fonts/NotoSansOldHungarian-Regular.ttf"),
+        ),
+        (
+            "script-coptic",
+            include_bytes!("../assets/fonts/NotoSansCoptic-Regular.ttf"),
+        ),
+        (
+            "script-gothic",
+            include_bytes!("../assets/fonts/NotoSansGothic-Regular.ttf"),
+        ),
+        (
+            "script-symbols",
+            include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf"),
+        ),
+    ];
+    for (name, bytes) in scripts {
+        fonts.font_data.insert(
+            name.to_string(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .push(name.to_string());
+        }
+    }
     let mut added = 0usize;
     for path in candidates {
         if added >= 2 {
@@ -417,14 +461,8 @@ pub fn install_fonts(ctx: &egui::Context) {
             fonts.families.entry(family).or_default().push(name.clone());
         }
         added += 1;
-        // Arial Unicode covers every script we need, so one file is enough.
-        if path.ends_with("Arial Unicode.ttf") {
-            break;
-        }
     }
-    if added > 0 {
-        ctx.set_fonts(fonts);
-    }
+    ctx.set_fonts(fonts);
 }
 
 #[cfg(test)]
@@ -494,6 +532,8 @@ mod tests {
             "Transpose Up an Octave", "Follow Playhead", "Loop Song", "Loop Pattern",
             "Modulation Matrix", "Plugin Parameters…", "Test Note", "Plugin Browser…",
             "Minimize", "Zoom", "Toggle Full Screen", "Bring All to Front", "Guide",
+            "Tuning Editor…", "Scale Explorer…", "Spiral Keyboard", "Euclidean Generator…",
+            "PolyMetatron…",
         ];
         for locale in [Locale::Ru, Locale::Zh, Locale::Es, Locale::Fr, Locale::Ar] {
             let map = &catalogs().maps[locale.index()];

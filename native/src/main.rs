@@ -32,6 +32,10 @@ mod synth;
 mod vector;
 #[cfg(target_os = "macos")]
 mod vst3;
+// The Windows host loads VST2 DLLs; on Linux the same Windows host runs under
+// Wine. The module is compiled everywhere so its ABI helpers stay tested.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod vst2;
 #[cfg(windows)]
 mod wasapi;
 #[cfg(target_os = "linux")]
@@ -481,6 +485,8 @@ fn scan_all() -> Vec<info::PluginInfo> {
             });
         }
     }
+    #[cfg(windows)]
+    list.extend(vst2::scan());
     list.extend(ladspa::scan());
     list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     list
@@ -509,6 +515,12 @@ fn start_output(host: *mut Host, sr: f64) -> Result<pulse::Stream, String> {
 /// Instantiate one plugin for real. The probe child runs this same code, so a
 /// plugin that dies here takes a throwaway process with it, not the audio host.
 fn instantiate_plugin(id: &str, sr: f64, max_block: usize) -> Result<(Plugin, String), String> {
+    #[cfg(windows)]
+    if id.starts_with("vst2:") {
+        let p = vst2::Vst2Instance::load(id, sr, max_block)?;
+        let name = p.name.clone();
+        return Ok((Plugin::Vst2(Box::new(p)), name));
+    }
     #[cfg(target_os = "macos")]
     if id.starts_with("vst3:") {
         let p = vst3::Vst3Instance::load(id, sr, max_block)?;
@@ -544,7 +556,7 @@ fn instantiate_plugin(id: &str, sr: f64, max_block: usize) -> Result<(Plugin, St
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Err(format!("{id}: only CLAP is hosted on this platform"))
+        Err(format!("{id}: this plugin format is not hosted on this platform"))
     }
 }
 
@@ -2362,6 +2374,14 @@ fn client_loop(
                         // Which slice is running: the app shows it, and an
                         // Intel-only editor is only drawable by the x86_64 one.
                         "arch": std::env::consts::ARCH,
+                        "platform": std::env::consts::OS,
+                        // On Linux the app can restart this Windows host under
+                        // Wine for Windows VST2 plugins.
+                        "backend": if std::env::var_os("DARUMA_WINE_HOST").is_some() {
+                            "wine"
+                        } else {
+                            "native"
+                        },
                         "device": shared.device_ok.load(Ordering::Relaxed),
                         "rendered": shared.rendered.load(Ordering::Relaxed),
                         "loaded": shared.plugins_loaded.load(Ordering::Relaxed),
@@ -2776,6 +2796,22 @@ fn client_loop(
                     }
                     continue;
                 }
+                // A new instrument plugin retires the old one to the recycle
+                // thread. Close its editor on the editor thread first, so the
+                // window timer is gone and effEditClose runs before the DLL
+                // unloads, never from the recycle thread.
+                if t == "assign" {
+                    let inst = ju(&v, "inst").min(MAX_INST - 1);
+                    let showing = editors
+                        .lock()
+                        .map(|map| map.contains_key(&inst))
+                        .unwrap_or(false);
+                    if showing {
+                        if let Ok(mut map) = editors.lock() {
+                            let _ = editor_op(host, shared_ptr, &mut map, inst, inst, true);
+                        }
+                    }
+                }
                 let mut messages: Vec<String> = Vec::new();
                 run_message(
                     &v,
@@ -2946,16 +2982,16 @@ fn render_mode(
 
 fn usage() {
     #[cfg(target_os = "macos")]
-    println!("edo-host — native audio + plugin host (AU, CLAP, VST3) for Daruma");
+    println!("edo-host — native audio + plugin host (AU, CLAP, VST3, LADSPA) for Daruma");
     #[cfg(windows)]
-    println!("edo-host — native audio + plugin host (CLAP) for Daruma");
+    println!("edo-host — native audio + plugin host (CLAP, VST2, LADSPA) for Daruma");
     #[cfg(target_os = "linux")]
-    println!("edo-host — native audio + plugin host (CLAP) for Daruma");
+    println!("edo-host — native audio + plugin host (CLAP, LADSPA) for Daruma");
     println!();
     println!("  edo-host --serve [--port 8766] [--watch-parent [--parent-pid PID]]");
     println!("  edo-host --scan");
     println!("  edo-host --clap-paths | --clap-scan");
-    println!("  edo-host --render OUT.wav SECONDS [--plugin <au:… | clap:… | vst3:…>] [--script events.json]");
+    println!("  edo-host --render OUT.wav SECONDS [--plugin <au:… | clap:… | vst3:… | vst2:… | ladspa:…>] [--script events.json]");
 }
 
 fn main() {
@@ -2981,7 +3017,12 @@ fn main() {
                 let vst3_n = list.iter().filter(|p| p.format.starts_with("VST3")).count();
                 println!("[edo-host] {au_n} AU, {clap_n} CLAP, {vst3_n} VST3");
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(windows)]
+            {
+                let vst2_n = list.iter().filter(|p| p.format.starts_with("VST2")).count();
+                println!("[edo-host] {clap_n} CLAP, {vst2_n} VST2");
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
             println!("[edo-host] {clap_n} CLAP");
             Ok(())
         }
@@ -3002,6 +3043,24 @@ fn main() {
         Some("--ladspa-probe") => {
             let path = args.get(2).cloned().unwrap_or_default();
             ladspa::probe_file(std::path::Path::new(&path));
+            Ok(())
+        }
+        #[cfg(windows)]
+        Some("--vst2-probe") => {
+            let path = args.get(2).cloned().unwrap_or_default();
+            vst2::probe_file(std::path::Path::new(&path));
+            Ok(())
+        }
+        #[cfg(windows)]
+        Some("--vst2-paths") => {
+            for root in vst2::scan_roots() {
+                println!("{}", root.display());
+            }
+            let list = vst2::scan();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&list).unwrap_or_default()
+            );
             Ok(())
         }
         Some("--ladspa-paths") => {

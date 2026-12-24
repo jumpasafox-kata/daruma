@@ -7,10 +7,12 @@ stretcher. The engine is `native/src/paulstretch.rs`, adapted from
 
 ## Where the settings live
 
-- **Sampler zone** — open a sample instrument's Sound card, find the zone row
-  and open its **PaulStretch** panel. Notes that land on that zone carry the
-  settings. The panel starts off; opening it creates the settings, and *Clear
-  PaulStretch* removes them.
+- **Sampler zone** — open a sample instrument's **Sampler** tab, select a
+  zone, and use the **PaulStretch** card at the bottom of the tab. Notes that
+  land on that zone carry the settings. The card starts off; **Enable**
+  creates the settings. Once enabled, the preset picker offers Stretch ×8,
+  Ambient wash, Infinite pad, Metallic choir and Shorten, and *Clear* removes
+  them.
 - **Clip** — in the Studio's Clips list, set a clip's **Mode** to
   **PaulStretch**. The clip gets its own panel. A clip with no settings of its
   own inherits the zone's; resample and granular clips ignore the zone's

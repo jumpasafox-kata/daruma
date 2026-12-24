@@ -530,11 +530,72 @@ impl NativeApp {
     }
 
     pub(super) fn left_panel(&mut self, ctx: &egui::Context) {
+        if self.panels.left_min {
+            egui::SidePanel::left("left_rail_min")
+                .resizable(false)
+                .exact_width(30.0)
+                .frame(Frame::new().fill(pal().panel).inner_margin(Margin::symmetric(4, 10)))
+                .show(ctx, |ui| {
+                    // The whole folded strip is one click target that restores it.
+                    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+                    let hovered = resp.hovered();
+                    let c = pal();
+                    let p = ui.painter();
+                    let btn = Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.top() + 10.0),
+                        Vec2::splat(22.0),
+                    );
+                    if resp.is_pointer_button_down_on() {
+                        p.rect_filled(btn, CornerRadius::same(4), c.accent_bg);
+                    } else if hovered {
+                        p.rect_filled(btn, CornerRadius::same(4), c.panel_2);
+                    }
+                    paint_fold_chevron(
+                        p,
+                        btn.center(),
+                        FoldDir::Right,
+                        if hovered { c.bright } else { c.dim },
+                    );
+                    let bar = Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.top() + 34.0),
+                        Vec2::new(2.0, 24.0),
+                    );
+                    p.rect_filled(bar, CornerRadius::same(1), c.accent);
+                    paint_stacked_label(
+                        p,
+                        rect.center().x,
+                        rect.top() + 56.0,
+                        &tr("Panels").to_uppercase(),
+                        9.0,
+                        c.dim_2,
+                    );
+                    if resp.clicked() {
+                        self.panels.left_min = false;
+                    }
+                    resp.on_hover_text("Restore left panels");
+                });
+            return;
+        }
         egui::SidePanel::left("left_rail")
             .resizable(false)
             .exact_width(274.0)
             .frame(Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(10, 10)))
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr("Panels").to_uppercase())
+                            .size(9.5)
+                            .strong()
+                            .color(pal().dim_2)
+                            .extra_letter_spacing(0.8),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if fold_button(ui, FoldDir::Left, "Minimize left panels").clicked() {
+                            self.panels.left_min = true;
+                        }
+                    });
+                });
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical()
                     .id_salt("left_scroll")
                     .auto_shrink([false, false])
@@ -550,6 +611,44 @@ impl NativeApp {
             });
     }
 
+    /// Header row of a foldable left card. The whole row is the click target,
+    /// like a Reason device header; returns true when the row was clicked.
+    fn card_header(
+        ui: &mut egui::Ui,
+        id: &str,
+        title: &str,
+        open: bool,
+        badge_text: Option<(&str, Color32, Color32)>,
+    ) -> bool {
+        let dir = if open { FoldDir::Down } else { FoldDir::Right };
+        let row = ui.horizontal(|ui| {
+            fold_icon(ui, dir, pal().dim);
+            section(ui, title);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some((text, fg, bg)) = badge_text {
+                    badge(ui, text, fg, bg);
+                }
+            });
+        });
+        let rect = row.response.rect;
+        let resp = ui.interact(rect, ui.id().with(("card_header", id)), Sense::click());
+        if resp.hovered() {
+            // Repaint the chevron bright over the dim one while hovered.
+            paint_fold_chevron(
+                ui.painter(),
+                egui::pos2(rect.left() + 9.0, rect.center().y),
+                dir,
+                pal().bright,
+            );
+        }
+        resp.on_hover_text(if open {
+            format!("Minimize {title}")
+        } else {
+            format!("Restore {title}")
+        })
+        .clicked()
+    }
+
     fn tuning_card(&mut self, ui: &mut egui::Ui) {
         enum Act {
             Apply(crate::tuning::Tuning, String),
@@ -562,21 +661,32 @@ impl NativeApp {
             Root(f64),
             Period(f64),
             Divisions(f64),
+            Notation(crate::notation::Notation),
+            Column(crate::notation::Notation),
+            ExploreScale,
         }
         let mut pending: Vec<Act> = Vec::new();
         let t = self.project.tuning();
+        let open = self.panels.tuning_open;
+        let mut toggle = false;
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                section(ui, "Tuning");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let badge_text = if t.is_scale() {
-                        format!("{:.0} STEPS", t.divisions.round())
-                    } else {
-                        format!("{:.0}-EDO", t.divisions.round())
-                    };
-                    badge(ui, &badge_text, pal().ok_text, pal().ok_bg);
-                });
-            });
+            let badge_text = if t.is_scale() {
+                format!("{:.0} STEPS", t.divisions.round())
+            } else {
+                format!("{:.0}-EDO", t.divisions.round())
+            };
+            if Self::card_header(
+                ui,
+                "tuning",
+                "Tuning",
+                open,
+                Some((&badge_text, pal().ok_text, pal().ok_bg)),
+            ) {
+                toggle = true;
+            }
+            if !open {
+                return;
+            }
             ui.add_space(2.0);
             let mut name = t.name.clone();
             if ui
@@ -743,6 +853,61 @@ impl NativeApp {
                 });
 
             ui.add_space(3.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr("First column"))
+                        .size(9.5)
+                        .color(pal().dim_2),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("tune_first_column")
+                        .selected_text(self.notation.label())
+                        .width(170.0)
+                        .show_ui(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.spacing_mut().combo_height = 420.0;
+                            for choice in crate::notation::Notation::ALL {
+                                if ui
+                                    .selectable_label(self.notation == choice, choice.label())
+                                    .clicked()
+                                {
+                                    pending.push(Act::Notation(choice));
+                                }
+                            }
+                        });
+                });
+            })
+            .response
+            .on_hover_text("The spelling in the first note column");
+            let column_count = 1 + self.notation_columns.len();
+            egui::CollapsingHeader::new(format!(
+                "More note columns \u{b7} {column_count}"
+            ))
+            .id_salt("tune_columns_group")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+                    for choice in crate::notation::Notation::ALL {
+                        if choice == self.notation {
+                            continue;
+                        }
+                        let on = self.notation_columns.contains(&choice);
+                        if pill_button(ui, choice.label(), on, pal().accent)
+                            .on_hover_text(format!(
+                                "{} a {} column beside the first",
+                                if on { "Remove" } else { "Add" },
+                                choice.label()
+                            ))
+                            .clicked()
+                        {
+                            pending.push(Act::Column(choice));
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(3.0);
             egui::Grid::new("tuning_edit_grid")
                 .num_columns(4)
                 .spacing(Vec2::new(6.0, 4.0))
@@ -856,6 +1021,19 @@ impl NativeApp {
                 {
                     pending.push(Act::Edit(t.clone()));
                 }
+                if pill_button(
+                    ui,
+                    &tr("Scale explorer…"),
+                    self.scale_explorer.open,
+                    pal().accent,
+                )
+                .on_hover_text(
+                    "Every degree of this tuning: cents, the nearest simple ratio, the nearest 12-TET note and the gap to it, and the maqam degree where one names the pitch \u{2014} click a row to hear it",
+                )
+                .clicked()
+                {
+                    pending.push(Act::ExploreScale);
+                }
             });
             if let Some(kbm) = &t.kbm {
                 ui.label(
@@ -877,14 +1055,7 @@ impl NativeApp {
                     for i in 0..cells {
                         let class = (i * step).min(n - 1);
                         let degree = self.octave as f64 * dpo + class as f64;
-                        let label = if n == 12 {
-                            const NAMES: [&str; 12] = [
-                                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-                            ];
-                            NAMES[(class % 12) as usize].to_string()
-                        } else {
-                            format!("{class:02}")
-                        };
+                        let label = crate::notation::note_label(&t, degree, self.notation);
                         let hot = (class % dpo.round() as i64) % 4 == 0;
                         let fill = if hot { pal().panel_2 } else { pal().well };
                         let resp = ui
@@ -923,11 +1094,12 @@ impl NativeApp {
                 ui.label(
                     RichText::new(format!(
                         "Cursor {}",
-                        degree_name(&self.project, cur_deg.round() as i64)
+                        crate::notation::note_label(&t, cur_deg, self.notation)
                     ))
                     .size(10.5)
                     .color(pal().dim),
-                );
+                )
+                .on_hover_text(crate::notation::degree_info(&t, cur_deg, self.notation));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!(
@@ -942,14 +1114,21 @@ impl NativeApp {
                 });
             });
         });
+        if toggle {
+            self.panels.tuning_open = !open;
+        }
 
         for act in pending {
             match act {
                 Act::Apply(tuning, message) => self.apply_tuning(tuning, Some(message)),
-                Act::Edit(tuning) => self.open_tuning_editor(tuning),
+                Act::Edit(tuning) => {
+                    self.close_floating_windows();
+                    self.open_tuning_editor(tuning);
+                }
                 Act::NewTuning => {
                     let mut next = crate::tuning::edotuning(12.0);
                     next.name = "Untitled tuning".into();
+                    self.close_floating_windows();
                     self.open_tuning_editor(next);
                 }
                 Act::LoadScl => self.load_scale_dialog(),
@@ -989,7 +1168,7 @@ impl NativeApp {
                     self.dirty = true;
                     self.send_tuning();
                 }
-                Act::Divisions(n) => {
+                Act::                Divisions(n) => {
                     self.begin_edit_undo("tuning_div");
                     let mut next = crate::tuning::edotuning(n);
                     next.root_hz = t.root_hz;
@@ -1000,20 +1179,41 @@ impl NativeApp {
                     self.status = message;
                     self.send_tuning();
                 }
+                Act::Notation(notation) => self.set_notation(notation),
+                Act::Column(notation) => self.toggle_notation_column(notation),
+                Act::ExploreScale => {
+                    self.close_spiral();
+                    self.close_rhythm();
+                    self.stop_chord_audition();
+                    self.chord_wheel.open = false;
+                    self.chord_wheel.hover = -1;
+                    self.chord_library.open = false;
+                    self.scale_explorer.open = true;
+                    self.scale_explorer.selected = None;
+                }
             }
         }
     }
 
     fn order_card(&mut self, ui: &mut egui::Ui) {
         let mut add_progression: Option<crate::chordlibrary::SavedProgression> = None;
+        let open = self.panels.order_open;
+        let mut toggle = false;
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                section(ui, "Order & pattern");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let n = self.project.order().len();
-                    badge(ui, &format!("{n} SLOTS"), pal().dim, pal().panel_2);
-                });
-            });
+            let n = self.project.order().len();
+            let badge_text = format!("{n} SLOTS");
+            if Self::card_header(
+                ui,
+                "order",
+                "Order & pattern",
+                open,
+                Some((&badge_text, pal().dim, pal().panel_2)),
+            ) {
+                toggle = true;
+            }
+            if !open {
+                return;
+            }
             ui.add_space(2.0);
             let order = self.project.order();
             let order_len = order.len();
@@ -1245,20 +1445,31 @@ impl NativeApp {
                 }
             }
         });
+        if toggle {
+            self.panels.order_open = !open;
+        }
         if let Some(progression) = add_progression {
             self.add_progression_to_order(&progression);
         }
     }
 
     fn instruments_card(&mut self, ui: &mut egui::Ui) {
+        let open = self.panels.instruments_open;
+        let mut toggle = false;
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                section(ui, "Instruments");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let n = self.project.instrument_count();
-                    badge(ui, &format!("{n}"), pal().dim, pal().panel_2);
-                });
-            });
+            let badge_text = format!("{}", self.project.instrument_count());
+            if Self::card_header(
+                ui,
+                "instruments",
+                "Instruments",
+                open,
+                Some((&badge_text, pal().dim, pal().panel_2)),
+            ) {
+                toggle = true;
+            }
+            if !open {
+                return;
+            }
             ui.add_space(2.0);
             let count = self.project.instrument_count();
             let mut pick: Option<usize> = None;
@@ -1357,8 +1568,6 @@ impl NativeApp {
                         let idx = self.instrument;
                         if self.project.remove_instrument(idx) {
                             self.instrument = idx.min(self.project.instrument_count() - 1);
-                            // Removing an instrument shifts every later zone key.
-                            self.zone_ps_open.clear();
                             self.clamp_state();
                             self.dirty = true;
                             self.status = "Removed instrument".into();
@@ -1369,11 +1578,21 @@ impl NativeApp {
                 }
             });
         });
+        if toggle {
+            self.panels.instruments_open = !open;
+        }
     }
 
     fn song_card(&mut self, ui: &mut egui::Ui) {
+        let open = self.panels.song_open;
+        let mut toggle = false;
         card(ui, |ui| {
-            section(ui, "Song");
+            if Self::card_header(ui, "song", "Song", open, None) {
+                toggle = true;
+            }
+            if !open {
+                return;
+            }
             ui.add_space(2.0);
             let mut title = self.project.title();
             if ui
@@ -1419,6 +1638,9 @@ impl NativeApp {
                 }
             });
         });
+        if toggle {
+            self.panels.song_open = !open;
+        }
     }
 
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
@@ -1456,28 +1678,56 @@ impl NativeApp {
                                 ("Q 2 W 3 E R 5 T 6 Y 7 U", "Upper octave"),
                                 ("Arrows / Tab", "Move row, sub-field and track"),
                                 ("Enter", "Advance by STEP rows"),
-                                ("Left/Right", "Move between note, instrument and volume fields"),
+                                ("Left/Right", "Move between note, instrument, volume and FX fields"),
                                 ("Hex digits", "Edit instrument and volume in two nibbles"),
-                                ("Backspace / Delete", "Clear the current note, instrument or volume field"),
+                                ("FX field", "Type a command (0–9, A–F, G–V), then two hex digits for its value"),
+                                ("Backspace / Delete", "Clear the current note, instrument, volume or FX field"),
                                 ("Cmd+Z / Cmd+Shift+Z", "Undo / redo"),
                                 ("Cmd+N / Cmd+S / Cmd+Shift+S / Cmd+O", "New project, Save, Save As and Open"),
-                                ("Cmd+Backspace / Cmd+,", "Clear the track lane / open Settings"),
+                                ("Cmd+Backspace / Cmd+,", "Clear the track lane (notes and FX) / open Settings"),
                                 ("Cut / Copy / Paste / Select All", "Edit text in the focused field from the Edit menu"),
                                 ("F1", "Open this guide"),
                             ],
                         );
                         guide_section(
                             ui,
+                            "Notation and generators",
+                            &[
+                                ("First column / More note columns", "Tuning card: pick the spelling of the first note column and add columns read beside it; hover a note cell for its pitch, chord and cents"),
+                                ("Tuning Editor… / Scale Explorer…", "Pattern menu or Tuning card: author and save a tuning; list every degree with its ratio, 12-TET gap and maqam name"),
+                                ("Cmd+J / Spiral Keyboard", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, REC records at the playhead, arrows and typing still edit the pattern, Esc closes"),
+                                ("Cmd+E / Euclidean Generator…", "Euclid tab of the rhythm window: pulses over steps on each track line; Fill pattern replaces the notes on each line's track"),
+                                ("Cmd+G / PolyMetatron…", "PolyMetatron tab: seed, bars, density, evolution, generative intro, breakbeats and Add to order; Write pattern adds a new pattern"),
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "FX column",
+                            &[
+                                ("0xy / 1xx / 2xx", "Arpeggio (+x/+y degrees) / pitch slide up / down (cents per tick)"),
+                                ("3xx / 4xy", "Glide (stored, but native playback does not glide yet) / vibrato speed x, depth y"),
+                                ("5xy / 6xx", "Volume slide (up x, down y) / pan 00 left – FF right"),
+                                ("7xx / 8xx / 9xx / Dxx", "Sample end / loop start / sample start / loop end, position 00–FF"),
+                                ("Axx / Exx", "Volume (00–40 = 0–100%, 41–80 up to 200%) / detune ±cents around 80"),
+                                ("Bxx / Cxx / Fxx", "Jump to order slot / break to row / speed below 20, tempo from 20"),
+                                ("Gxx / Hxx / Ixx / Jxx", "Low-pass / high-pass / band-pass cutoff (20 Hz–20 kHz) / drive 0–100%"),
+                                ("Lxx", "Fade out over xx ticks; 00 fades over one row"),
+                                ("Hold rule", "Slides, vibrato, volume slide, pan, volume, detune, G–J and L hold until the next note on the track"),
+                            ],
+                        );
+                        guide_section(
+                            ui,
                             "Views and instrument editor",
                             &[
-                                ("Pattern", "Classic tracker grid with note, instrument and volume columns"),
+                                ("Pattern", "Classic tracker grid with note, instrument, volume and FX columns"),
                                 ("Piano Roll", "Click an empty cell to write a note; click a note to remove it"),
                                 ("Arranger", "Order slots with a mini note-density map; click to select"),
                                 ("Mixer", "Master, track faders, sends, returns and VCA groups"),
                                 ("Studio", "Audio clip and lane editor, timing and routing summary"),
-                                ("Sound / FX / Mod / Zones", "Voice and envelope, insert filters and sidechain, modulation matrix, sample zones"),
+                                ("Sound / FX / Mod / Sampler", "Voice and envelope, insert filters and sidechain, modulation matrix, sampler zones"),
                                 ("Language", "Pick English, Русский, 简体中文, Español, Français or العربية from the top bar or Preferences"),
-                                ("PaulStretch", "Open the spectral stretch panel in Zones, or choose PaulStretch mode on a Studio clip; edits reach the host live"),
+                                ("PaulStretch", "Enable PaulStretch in the Sampler tab, or choose PaulStretch mode on a Studio clip; edits reach the host live"),
+                                ("Panel arrows", "Click a left card header or a folded side strip to minimize or restore it; the View menu also toggles both side rails"),
                             ],
                         );
                         ui.add_space(4.0);
@@ -1777,6 +2027,7 @@ impl NativeApp {
         match action {
             WelcomeAction::NewProject => self.new_project(),
             WelcomeAction::Open => self.open_dialog(),
+            WelcomeAction::OpenFile(path) => self.open_path(path),
             WelcomeAction::Demo => self.load_builtin_demo(),
         }
     }
@@ -1800,7 +2051,7 @@ impl NativeApp {
             return;
         }
         let p0 = *pal();
-        let pending = self.welcome_pending;
+        let pending = self.welcome_pending.clone();
         let title = self.project.title();
         let facts = super::builtin_demo_facts();
         let mut picked: Option<WelcomeAction> = None;
@@ -1999,11 +2250,18 @@ impl NativeApp {
                 });
                 ui.add_space(8.0);
 
-                if let Some(action) = pending {
+                if let Some(action) = &pending {
                     let what = match action {
-                        WelcomeAction::NewProject => "start a new project",
-                        WelcomeAction::Open => "open another file",
-                        WelcomeAction::Demo => "load Techno 01",
+                        WelcomeAction::NewProject => "start a new project".to_string(),
+                        WelcomeAction::Open => "open another file".to_string(),
+                        WelcomeAction::OpenFile(path) => {
+                            let name = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string());
+                            format!("open \"{}\"", truncate(&name, 30))
+                        }
+                        WelcomeAction::Demo => "load Techno 01".to_string(),
                     };
                     egui::Frame::new()
                         .fill(p0.accent_bg)

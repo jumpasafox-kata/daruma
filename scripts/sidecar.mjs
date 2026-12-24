@@ -7,8 +7,9 @@
 // name, so this script is the one place the two halves agree.
 //
 // macOS builds both slices and joins them, because `host_arch` can relaunch the
-// host under Rosetta for an Intel-only plugin editor. Other platforms build
-// their own target only.
+// host under Rosetta for an Intel-only plugin editor. Linux also builds the
+// x86_64 Windows host (`edo-host-wine.exe`) that the app runs through Wine to
+// load Windows VST2 DLLs. Other platforms build their own target only.
 //
 // Run it with `bun run app:sync-sidecar` (or `bun scripts/sidecar.mjs`).
 
@@ -88,4 +89,19 @@ if (process.platform === "darwin") {
   }
   const dest = copy(src, `edo-host-${triple}${exe}`);
   console.log(`sidecar: ${dest} (${statSync(dest).size} bytes)`);
+  if (process.platform === "linux") {
+    // Tauri looks for externalBin entries with the Linux target triple after
+    // the name, so this file is named `edo-host-wine.exe-<linux-triple>` and
+    // is installed next to `daruma` as `edo-host-wine.exe`.
+    const wineTarget = "x86_64-pc-windows-gnu";
+    run("cargo", ["build", "--release", "--locked", "--target", wineTarget], {
+      cwd: native,
+    });
+    const wineSrc = join(native, "target", wineTarget, "release", "edo-host.exe");
+    if (!existsSync(wineSrc)) {
+      throw new Error(`sidecar: ${wineSrc} is missing after the Windows build`);
+    }
+    const wineDest = copy(wineSrc, `edo-host-wine.exe-${triple}`);
+    console.log(`sidecar: ${wineDest} (${statSync(wineDest).size} bytes)`);
+  }
 }

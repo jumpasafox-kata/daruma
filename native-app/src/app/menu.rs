@@ -29,10 +29,17 @@ pub(crate) enum MenuAction {
     ClearLane,
     Preferences,
     View(Tab),
+    ToggleLeftPanels,
+    ToggleRightPanels,
     Language(i18n::Locale),
     StartScreen,
     ChordWheel,
     ChordLibrary,
+    TuningEditor,
+    ScaleExplorer,
+    SpiralKeyboard,
+    EuclidGenerator,
+    PolyMetatron,
     NewPattern,
     DuplicatePattern,
     AddToOrder,
@@ -72,6 +79,8 @@ impl MenuAction {
             MenuAction::View(Tab::Arranger) => "view-arranger",
             MenuAction::View(Tab::Mixer) => "view-mixer",
             MenuAction::View(Tab::Studio) => "view-studio",
+            MenuAction::ToggleLeftPanels => "panels-left",
+            MenuAction::ToggleRightPanels => "panels-right",
             MenuAction::Language(i18n::Locale::En) => "language-en",
             MenuAction::Language(i18n::Locale::Ru) => "language-ru",
             MenuAction::Language(i18n::Locale::Zh) => "language-zh",
@@ -81,6 +90,11 @@ impl MenuAction {
             MenuAction::StartScreen => "start-screen",
             MenuAction::ChordWheel => "pattern-chord",
             MenuAction::ChordLibrary => "chord-library",
+            MenuAction::TuningEditor => "tuning-editor",
+            MenuAction::ScaleExplorer => "scale-explorer",
+            MenuAction::SpiralKeyboard => "pattern-spiral",
+            MenuAction::EuclidGenerator => "pattern-euclid",
+            MenuAction::PolyMetatron => "pattern-generate",
             MenuAction::NewPattern => "pattern-new",
             MenuAction::DuplicatePattern => "pattern-dupe",
             MenuAction::AddToOrder => "order-add",
@@ -119,9 +133,16 @@ impl MenuAction {
             "view-arranger" => MenuAction::View(Tab::Arranger),
             "view-mixer" => MenuAction::View(Tab::Mixer),
             "view-studio" => MenuAction::View(Tab::Studio),
+            "panels-left" => MenuAction::ToggleLeftPanels,
+            "panels-right" => MenuAction::ToggleRightPanels,
             "start-screen" => MenuAction::StartScreen,
             "pattern-chord" => MenuAction::ChordWheel,
             "chord-library" => MenuAction::ChordLibrary,
+            "tuning-editor" => MenuAction::TuningEditor,
+            "scale-explorer" => MenuAction::ScaleExplorer,
+            "pattern-spiral" => MenuAction::SpiralKeyboard,
+            "pattern-euclid" => MenuAction::EuclidGenerator,
+            "pattern-generate" => MenuAction::PolyMetatron,
             "pattern-new" => MenuAction::NewPattern,
             "pattern-dupe" => MenuAction::DuplicatePattern,
             "order-add" => MenuAction::AddToOrder,
@@ -345,6 +366,9 @@ fn build_menu() -> BuiltMenu {
             &item(MenuAction::View(Tab::Mixer), "Mixer", cmd(Code::Digit4)),
             &item(MenuAction::View(Tab::Studio), "Studio", cmd(Code::Digit5)),
             &sep(),
+            &item(MenuAction::ToggleLeftPanels, "Left Panels", None),
+            &item(MenuAction::ToggleRightPanels, "Right Panel", None),
+            &sep(),
             &item(MenuAction::StartScreen, "Start Screen", None),
             &sep(),
             &language,
@@ -358,6 +382,13 @@ fn build_menu() -> BuiltMenu {
         &[
             &item(MenuAction::ChordWheel, "Chord Wheel", cmd(Code::KeyK)),
             &item(MenuAction::ChordLibrary, "Chord Library…", None),
+            &sep(),
+            &item(MenuAction::SpiralKeyboard, "Spiral Keyboard", cmd(Code::KeyJ)),
+            &item(MenuAction::EuclidGenerator, "Euclidean Generator…", cmd(Code::KeyE)),
+            &item(MenuAction::PolyMetatron, "PolyMetatron…", cmd(Code::KeyG)),
+            &sep(),
+            &item(MenuAction::TuningEditor, "Tuning Editor…", None),
+            &item(MenuAction::ScaleExplorer, "Scale Explorer…", None),
             &sep(),
             &item(MenuAction::NewPattern, "New Pattern", None),
             &item(MenuAction::DuplicatePattern, "Duplicate Pattern", None),
@@ -536,6 +567,7 @@ impl NativeApp {
             return;
         }
         let tool_open = self.chord_wheel.open || self.chord_library.open;
+        let modal_open = self.rhythm.open || self.scale_explorer.open;
         match action {
             MenuAction::ChordWheel => {
                 if self.chord_library.open {
@@ -544,16 +576,43 @@ impl NativeApp {
                 } else {
                     self.chord_wheel.open = !self.chord_wheel.open;
                 }
+                if self.chord_wheel.open {
+                    self.close_spiral();
+                    self.close_rhythm();
+                    self.scale_explorer.open = false;
+                }
                 self.chord_wheel.hover = -1;
             }
             MenuAction::ChordLibrary => {
+                self.close_spiral();
+                self.close_rhythm();
+                self.scale_explorer.open = false;
                 self.chord_wheel.open = false;
                 self.chord_wheel.hover = -1;
                 self.stop_chord_audition();
                 self.chord_library.open = true;
             }
-            _ if tool_open => {}
+            MenuAction::SpiralKeyboard => self.toggle_spiral(),
+            MenuAction::EuclidGenerator => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
+            MenuAction::PolyMetatron => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
+            MenuAction::ScaleExplorer => {
+                self.close_spiral();
+                self.close_rhythm();
+                self.stop_chord_audition();
+                self.chord_wheel.open = false;
+                self.chord_wheel.hover = -1;
+                self.chord_library.open = false;
+                self.scale_explorer.open = true;
+                self.scale_explorer.selected = None;
+            }
+            MenuAction::TuningEditor => {
+                self.close_floating_windows();
+                self.open_tuning_editor(self.project.tuning());
+            }
+            _ if tool_open || modal_open => {}
             MenuAction::View(tab) => self.tab = tab,
+            MenuAction::ToggleLeftPanels => self.panels.left_min = !self.panels.left_min,
+            MenuAction::ToggleRightPanels => self.panels.right_min = !self.panels.right_min,
             MenuAction::StartScreen => {
                 self.welcome_pending = None;
                 self.show_welcome = true;
@@ -594,18 +653,21 @@ impl NativeApp {
 
     /// Close Preferences, Guide and the chord tools before opening another
     /// full-window screen or dialog.
-    fn close_floating_windows(&mut self) {
+    pub(super) fn close_floating_windows(&mut self) {
         self.show_prefs = false;
         self.show_guide = false;
         self.tuning_editor = None;
+        self.close_spiral();
+        self.close_rhythm();
+        self.scale_explorer.open = false;
         self.chord_wheel.open = false;
         self.chord_wheel.hover = -1;
         self.chord_library.open = false;
         self.stop_chord_audition();
     }
 
-    /// Clear every note on the cursor track, shared by the Pattern toolbar and
-    /// Edit > Clear Lane.
+    /// Clear every field (note, instrument, volume and FX) on the cursor
+    /// track, shared by the Pattern toolbar and Edit > Clear Lane.
     pub(crate) fn clear_current_lane(&mut self) {
         let (p, t) = (self.pattern, self.cursor_track);
         self.push_undo();
@@ -717,10 +779,7 @@ impl NativeApp {
             (60.0 * divisions / 12.0).round().max(0.0)
         };
         let mut msgs = Vec::new();
-        if !self.host_samples_sent {
-            msgs.extend(self.project.sample_messages());
-            self.host_samples_sent = true;
-        }
+        self.append_samples(&mut msgs);
         msgs.push(chain_message(&self.project, inst));
         msgs.push(self.project.mod_message(inst));
         msgs.push(json!({
@@ -823,6 +882,8 @@ mod tests {
             MenuAction::View(Tab::Arranger),
             MenuAction::View(Tab::Mixer),
             MenuAction::View(Tab::Studio),
+            MenuAction::ToggleLeftPanels,
+            MenuAction::ToggleRightPanels,
             MenuAction::Language(i18n::Locale::En),
             MenuAction::Language(i18n::Locale::Ru),
             MenuAction::Language(i18n::Locale::Zh),
@@ -832,6 +893,11 @@ mod tests {
             MenuAction::StartScreen,
             MenuAction::ChordWheel,
             MenuAction::ChordLibrary,
+            MenuAction::TuningEditor,
+            MenuAction::ScaleExplorer,
+            MenuAction::SpiralKeyboard,
+            MenuAction::EuclidGenerator,
+            MenuAction::PolyMetatron,
             MenuAction::NewPattern,
             MenuAction::DuplicatePattern,
             MenuAction::AddToOrder,

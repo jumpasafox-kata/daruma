@@ -18,6 +18,35 @@ pub const APP_ID: &str = "daruma-native";
 /// The storage key for this struct inside eframe's file.
 pub const SETTINGS_KEY: &str = "daruma-native-settings";
 
+/// Fold state of the native side panels. Kept in one value with a named field
+/// per panel, so the app saves and restores the whole layout together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelLayout {
+    /// Left rail folded to a slim edge strip.
+    pub left_min: bool,
+    /// Right instrument inspector folded to a slim edge strip.
+    pub right_min: bool,
+    /// Open state of the four left cards.
+    pub tuning_open: bool,
+    pub order_open: bool,
+    pub instruments_open: bool,
+    pub song_open: bool,
+}
+
+impl Default for PanelLayout {
+    fn default() -> Self {
+        Self {
+            left_min: false,
+            right_min: false,
+            tuning_open: true,
+            order_open: true,
+            instruments_open: true,
+            song_open: true,
+        }
+    }
+}
+
 /// Editor settings kept across restarts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,6 +69,16 @@ pub struct Settings {
     /// The user's own tunings, kept outside any one song like the web app's
     /// tuning bank, so a scale travels between projects.
     pub tuning_bank: Vec<crate::tuning::SavedTuning>,
+    /// Side panel fold state; old files without it open all panels.
+    pub panels: PanelLayout,
+    /// First note column spelling (a `Notation::id`), default "names".
+    pub notation: String,
+    /// Every active note column, primary first (a list of `Notation::id`).
+    pub columns: Vec<String>,
+    /// Euclidean generator lines; `None` seeds the first-run pair on open.
+    pub euclid_lines: Option<Vec<crate::generative::EuclidUiLine>>,
+    /// PolyMetatron controls; `None` picks a fresh seed on first open.
+    pub generator: Option<crate::generative::GenerativeOptions>,
 }
 
 impl Default for Settings {
@@ -55,6 +94,11 @@ impl Default for Settings {
             chord_library: ChordLibrary::default(),
             midi_input: String::new(),
             tuning_bank: Vec::new(),
+            panels: PanelLayout::default(),
+            notation: "names".into(),
+            columns: Vec::new(),
+            euclid_lines: None,
+            generator: None,
         }
     }
 }
@@ -69,6 +113,18 @@ impl Settings {
         // of the settings still load.
         settings.chord_library = settings.chord_library.normalised();
         settings.tuning_bank = crate::tuning::normalise_bank(std::mem::take(&mut settings.tuning_bank));
+        if crate::notation::Notation::from_id(&settings.notation).is_none() {
+            settings.notation = "names".into();
+        }
+        settings.columns.retain(|id| crate::notation::Notation::from_id(id).is_some());
+        settings.euclid_lines = settings
+            .euclid_lines
+            .take()
+            .map(crate::generative::normalise_euclid_lines);
+        settings.generator = settings
+            .generator
+            .take()
+            .map(|g| crate::generative::normalize_generative_options(&g));
         settings
     }
 
@@ -179,6 +235,31 @@ mod tests {
             chord_library: ChordLibrary::default(),
             midi_input: "Keystation".into(),
             tuning_bank: Vec::new(),
+            panels: PanelLayout {
+                left_min: true,
+                right_min: false,
+                order_open: false,
+                song_open: false,
+                ..PanelLayout::default()
+            },
+            notation: "sargam".into(),
+            columns: vec!["sargam".into(), "jianpu".into()],
+            euclid_lines: Some(vec![crate::generative::EuclidUiLine {
+                track: 1,
+                pulses: 5,
+                steps: 16,
+                rotate: 2,
+                note: "G-4".into(),
+                vol: 40,
+            }]),
+            generator: Some(crate::generative::GenerativeOptions {
+                seed: 1234,
+                bars: 8,
+                density: 0.6,
+                evolution: 0.7,
+                intro: false,
+                breakbeats: true,
+            }),
         };
         {
             let mut storage = TestStorage::open(path.clone());
@@ -189,6 +270,47 @@ mod tests {
         let storage = TestStorage::open(path.clone());
         let loaded = Settings::load(Some(&storage));
         assert_eq!(loaded, wanted);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn older_settings_without_panel_layout_keep_panels_open() {
+        // A file written before the panel fold controls existed has no panel
+        // fields. Decode it through the real eframe storage path: the song
+        // settings must survive and both rails plus all four cards stay open.
+        #[derive(Serialize)]
+        struct OldSettings {
+            pattern: usize,
+            locale: String,
+            theme: String,
+        }
+        let path = temp_path("old-panel-layout");
+        let _ = std::fs::remove_file(&path);
+        {
+            let mut storage = TestStorage::open(path.clone());
+            eframe::set_value(
+                &mut storage,
+                SETTINGS_KEY,
+                &OldSettings {
+                    pattern: 3,
+                    locale: "ru".into(),
+                    theme: "daruma-yoru".into(),
+                },
+            );
+            storage.flush();
+        }
+        let storage = TestStorage::open(path.clone());
+        let loaded = Settings::load(Some(&storage));
+        assert_eq!(loaded.pattern, 3);
+        assert_eq!(loaded.locale, "ru");
+        assert_eq!(loaded.theme, "daruma-yoru");
+        assert_eq!(loaded.panels, PanelLayout::default());
+        assert!(!loaded.panels.left_min);
+        assert!(!loaded.panels.right_min);
+        assert!(loaded.panels.tuning_open);
+        assert!(loaded.panels.order_open);
+        assert!(loaded.panels.instruments_open);
+        assert!(loaded.panels.song_open);
         let _ = std::fs::remove_file(&path);
     }
 

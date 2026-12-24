@@ -13,6 +13,7 @@ use crate::midi::MidiLearnBinding;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// The legacy waveform names the HTML app keeps for older songs.
 pub const WAVES: &[&str] = &[
@@ -112,6 +113,7 @@ pub const MOD_DESTS: &[&str] = &[
 /// The names of the insert devices the HTML app knows.
 pub const FX_KINDS: &[(&str, &str)] = &[
     ("filtermangler", "Philtermangler"),
+    ("kijambiya", "kijambiya"),
     ("sidechain", "Sidechain"),
     ("scopes", "Oscilloscope"),
     ("lissajous", "Lissajous"),
@@ -642,10 +644,134 @@ fn filter_index(name: &str) -> u64 {
         .unwrap_or(0) as u64
 }
 
-fn sync_hz(bpm: f64, sync: i64) -> f64 {
+pub(crate) fn sync_hz(bpm: f64, sync: i64) -> f64 {
     const BEATS: [f64; 6] = [4.0, 2.0, 1.0, 0.5, 0.25, 0.125];
     let at = sync.clamp(0, 5) as usize;
     bpm.clamp(20.0, 999.0) / 60.0 / BEATS[at]
+}
+
+/// The clock multipliers a kijambiya band's own gate runs at, against the
+/// device's step clock, in `BAND_DIVS` order.
+pub const BAND_DIV_MULS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
+pub const BAND_DIV_LABELS: [&str; 6] = ["½×", "1×", "1½×", "2×", "3×", "4×"];
+
+/// One fresh kijambiya band: Alligator's three fixed responses (high, band,
+/// low), at the web `makeBand` defaults.
+pub fn kijambiya_default_band(i: usize) -> Value {
+    let (kind, cutoff) = match i {
+        0 => ("highpass", 180.0),
+        1 => ("bandpass", 900.0),
+        _ => ("lowpass", 4200.0),
+    };
+    json!({
+        "type": kind, "cutoff": cutoff, "res": 0.35, "mod": 0.5, "gain": 1.6,
+        "on": true, "track": 0.0, "div": 1, "len": 16, "shift": 0,
+        "drive": 0.0, "steps": 0xaaaa, "depth": 1.0,
+        "envA": 0.002, "envD": 0.0, "envR": 0.03,
+        "pan": 0.0, "send": 0.0, "phaser": 0.0,
+        "fenvA": 0.002, "fenvD": 0.25, "fenvR": 0.12, "fenvAmt": 0.0
+    })
+}
+
+/// The gate patterns: sixteen steps each, as `GATE_PATTERNS` lists them in
+/// `src/fx.ts` — nine named figures, then fifty-five Euclidean figures.
+pub fn gate_patterns() -> &'static [(String, u16)] {
+    static PATTERNS: OnceLock<Vec<(String, u16)>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let named: [(&str, u16); 9] = [
+            ("Eighths", 0x5555),
+            ("Offbeat", 0xaaaa),
+            ("Four-floor", 0x1111),
+            ("Two-four", 0x3333),
+            ("Three+one", 0x7777),
+            ("Six-two", 0x3f3f),
+            ("Stutter", 0xefef),
+            ("Half bar", 0x00ff),
+            ("Gapped", 0xb5ad),
+        ];
+        let mut out: Vec<(String, u16)> = named
+            .iter()
+            .map(|(n, m)| (n.to_string(), *m))
+            .collect();
+        let mut i: i64 = 0;
+        while out.len() < 64 {
+            let pulses = 2 + (i % 7);
+            let rotation = (i * 3) % 16;
+            i += 1;
+            let steps = gate_euclid_mask(pulses, 16, rotation);
+            let mut mask = 0u16;
+            for (s, &on) in steps.iter().enumerate() {
+                if on {
+                    mask |= 1 << s;
+                }
+            }
+            if mask == 0 || out.iter().any(|(_, m)| *m == mask) {
+                continue;
+            }
+            out.push((format!("E {pulses}/16 · r{rotation}"), mask));
+        }
+        out
+    })
+}
+
+/// Bjorklund's distribution, ported from `src/euclid.ts::euclidMask`.
+fn gate_euclid_mask(pulses: i64, steps: i64, rotation: i64) -> Vec<bool> {
+    let n = steps.clamp(1, 4096) as usize;
+    let k = pulses.clamp(0, n as i64) as usize;
+    if k == 0 {
+        return vec![false; n];
+    }
+    if k == n {
+        return vec![true; n];
+    }
+    let mut divisor = (n - k) as i64;
+    let mut counts: Vec<i64> = Vec::new();
+    let mut remainders: Vec<i64> = vec![k as i64];
+    let mut level = 0usize;
+    loop {
+        counts.push(divisor / remainders[level]);
+        remainders.push(divisor % remainders[level]);
+        divisor = remainders[level];
+        level += 1;
+        if remainders[level] <= 1 {
+            break;
+        }
+    }
+    counts.push(divisor);
+    fn build(lvl: isize, counts: &[i64], rem: &[i64], out: &mut Vec<bool>) {
+        if lvl == -1 {
+            out.push(false);
+        } else if lvl == -2 {
+            out.push(true);
+        } else {
+            let l = lvl as usize;
+            for _ in 0..counts[l] {
+                build(lvl - 1, counts, rem, out);
+            }
+            if rem[l] != 0 {
+                build(lvl - 2, counts, rem, out);
+            }
+        }
+    }
+    let mut built = Vec::new();
+    build(level as isize, &counts, &remainders, &mut built);
+    let first = built.iter().position(|&b| b).unwrap_or(0);
+    let mut out: Vec<bool> = if first > 0 {
+        built[first..].iter().chain(built[..first].iter()).copied().collect()
+    } else {
+        built
+    };
+    while out.len() < n {
+        out.push(false);
+    }
+    out.truncate(n);
+    let r = rotation.rem_euclid(n as i64);
+    if r == 0 {
+        return out;
+    }
+    (0..n)
+        .map(|i| out[(i as i64 - r + n as i64) as usize % n])
+        .collect()
 }
 
 fn decoded_len(b64: &str) -> usize {
@@ -738,11 +864,17 @@ impl Project {
         let mut project = Project { json };
         project.normalise_automation();
         project.normalise_midi_learn();
+        // A held manual gate is performance state, not project state: a file
+        // always opens with every kijambiya channel released, as the web app's
+        // `parseChain` does.
+        reset_fx_manual(&mut project.json);
         Ok(project)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(&self.json).map_err(|e| format!("{e}"))?;
+        let mut json = self.json.clone();
+        reset_fx_manual(&mut json);
+        let text = serde_json::to_string_pretty(&json).map_err(|e| format!("{e}"))?;
         std::fs::write(path, text + "\n").map_err(|e| format!("{e}"))
     }
 
@@ -1161,6 +1293,28 @@ impl Project {
         n
     }
 
+    /// Add an empty pattern with a given name, line count and track count.
+    /// Used by the generative writer; returns the new pattern's index.
+    pub fn add_named_pattern(&mut self, name: &str, rows: usize, tracks: usize) -> usize {
+        let tracks = tracks.max(1);
+        let lines = rows.clamp(1, 1024);
+        let cells: Vec<Value> = (0..lines)
+            .map(|_| Value::Array((0..tracks).map(|_| default_cell()).collect()))
+            .collect();
+        let pat = json!({
+            "name": name,
+            "lines": lines,
+            "rows": cells,
+        });
+        let n = self.pattern_count();
+        if let Some(arr) = self.json.get_mut("patterns").and_then(|v| v.as_array_mut()) {
+            arr.push(pat);
+        } else {
+            self.json["patterns"] = json!([pat]);
+        }
+        n
+    }
+
     /// Copy one pattern with all notes, effects and automation.
     pub fn duplicate_pattern(&mut self, index: usize) -> Option<usize> {
         if index >= self.pattern_count() {
@@ -1264,6 +1418,43 @@ impl Project {
         }
     }
 
+    /// The instrument a track is routed to in the patch graph, if any.
+    pub fn track_inst(&self, track: usize) -> Option<u64> {
+        self.json["tracks"][track]
+            .get("inst")
+            .and_then(|v| v.as_u64())
+    }
+
+    /// The first instrument number written on a track in one pattern.
+    pub fn first_inst_on_track(&self, pattern: usize, track: usize) -> Option<u64> {
+        self.json["patterns"][pattern]["rows"]
+            .as_array()?
+            .iter()
+            .find_map(|row| row.get(track)?.get("inst")?.as_u64())
+    }
+
+    /// The instrument the editor should show for a track cursor: its route,
+    /// then the cell under the cursor, then the first instrument written on
+    /// the track in this pattern. Numbers past the song's instruments are
+    /// skipped.
+    pub fn edit_instrument_for_track(
+        &self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+    ) -> Option<usize> {
+        let count = self.instrument_count();
+        [
+            self.track_inst(track),
+            self.cell_inst(pattern, row, track),
+            self.first_inst_on_track(pattern, track),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|i| i as usize)
+        .find(|&i| i < count)
+    }
+
     pub fn track_count_song(&self) -> usize {
         self.json
             .get("tracks")
@@ -1329,11 +1520,18 @@ impl Project {
     pub fn track_audible(&self, track: usize) -> bool {
         let any_solo = (0..self.track_count_song()).any(|i| self.track_solo(i));
         let t = &self.json["tracks"][track];
-        let muted = flag(t, "mute", false);
+        // A frozen source never plays its notes beside the clip that replaced
+        // them, even if its mute button was toggled after the freeze.
+        let frozen = t
+            .get("freeze")
+            .is_some_and(|f| f.is_object() || f.as_bool() == Some(true));
+        if frozen || flag(t, "mute", false) {
+            return false;
+        }
         if any_solo {
             flag(t, "solo", false) || flag(t, "soloSafe", false)
         } else {
-            !muted
+            true
         }
     }
 
@@ -2059,6 +2257,35 @@ impl Project {
         self.live_note_json(inst, voice, degree, vel, &filt, src)
     }
 
+    /// One audition `on` message for a chosen zone, whatever its range: the
+    /// Sampler's Preview button plays the zone under the cursor even when a
+    /// muted zone or a neighbour would answer a normal note.
+    pub fn zone_audition_message(&self, inst: usize, zi: usize, vel: f64) -> Option<Value> {
+        if inst >= self.instrument_count()
+            || !self.instrument_is_sample(inst)
+            || zi >= self.zone_count(inst)
+        {
+            return None;
+        }
+        let zone = self.json["instruments"][inst]["zones"].get(zi)?;
+        let root = num(zone, "root", 0.0);
+        let hz = self.degree_to_hz(root);
+        if !(hz.is_finite() && hz > 0.0) {
+            return None;
+        }
+        let vel = vel.clamp(0.01, 1.0);
+        let filt = filter_chain(self, inst);
+        let sample = zone_sample_payload(self, inst, zi, zone, hz, vel * 64.0, None);
+        if !sample.is_object() {
+            return None;
+        }
+        Some(json!({
+            "t": "on", "at": 0, "inst": inst, "trk": AUDITION_TRACK,
+            "hz": hz, "vel": vel, "gate": 0,
+            "filt": filt, "src": 1, "sample": sample, "deg": root,
+        }))
+    }
+
     /// Release one audition voice track.
     pub fn live_note_off_message(&self, inst: usize, voice: usize) -> Value {
         json!({
@@ -2074,25 +2301,44 @@ impl Project {
             .collect()
     }
 
+    /// The host `smp` message for one bank entry.
+    pub fn sample_message(&self, key: &str) -> Option<Value> {
+        let s = self.json.get("samples")?.get(key)?;
+        let d = s
+            .get("d")
+            .and_then(|v| v.as_str())
+            .filter(|d| !d.is_empty())?;
+        Some(json!({
+            "t": "smp",
+            "id": s.get("id").and_then(|v| v.as_str()).unwrap_or(key),
+            "rate": num(s, "rate", 48000.0),
+            "ch": s.get("ch").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 2),
+            "d": d,
+        }))
+    }
+
+    /// Display name of a bank sample, falling back to its id.
+    pub fn sample_name(&self, id: &str) -> String {
+        self.json
+            .get("samples")
+            .and_then(|s| s.get(id))
+            .and_then(|s| s.get("name"))
+            .and_then(|v| v.as_str())
+            .filter(|n| !n.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| id.to_string())
+    }
+
     /// Messages that load every inline sample into the host bank.
     pub fn sample_messages(&self) -> Vec<Value> {
-        let mut out = Vec::new();
         let Some(map) = self.json.get("samples").and_then(|v| v.as_object()) else {
-            return out;
+            return Vec::new();
         };
-        for (key, s) in map {
-            let Some(d) = s.get("d").and_then(|v| v.as_str()).filter(|d| !d.is_empty()) else {
-                continue;
-            };
-            out.push(json!({
-                "t": "smp",
-                "id": s.get("id").and_then(|v| v.as_str()).unwrap_or(key),
-                "rate": num(s, "rate", 48000.0),
-                "ch": s.get("ch").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 2),
-                "d": d,
-            }));
-        }
-        out
+        let mut keys: Vec<&String> = map.keys().collect();
+        keys.sort();
+        keys.into_iter()
+            .filter_map(|key| self.sample_message(key))
+            .collect()
     }
 
     pub fn zone_count(&self, instrument: usize) -> usize {
@@ -2125,6 +2371,80 @@ impl Project {
             "start": 0, "end": 0, "loop": { "on": false, "start": 0, "end": 0 }
         }));
         true
+    }
+
+    /// Store a decoded sample in the bank under a fresh id and return the id.
+    pub fn add_sample(&mut self, name: &str, audio: &crate::sampler::SampleAudio) -> String {
+        if !self.json.get("samples").is_some_and(|v| v.is_object()) {
+            self.json["samples"] = json!({});
+        }
+        let mut n = 1usize;
+        let id = loop {
+            let id = format!("s{n}");
+            if self.json["samples"].get(&id).is_none() {
+                break id;
+            }
+            n += 1;
+        };
+        let mut entry = json!({
+            "name": if name.trim().is_empty() { "Sample" } else { name.trim() }
+        });
+        entry = crate::sampler::store_sample(&entry, audio);
+        self.json["samples"][id.clone()] = entry;
+        id
+    }
+
+    /// Move every zone window that reads `sample_id` onto a trimmed buffer:
+    /// frames `start..end` of the old buffer, `old_frames` long. Returns, for
+    /// each zone that changed, `(instrument, zone, old window)` where the
+    /// window holds `sampleId`, `start`, `end` and `loop` before the trim.
+    pub fn trim_sample_zones(
+        &mut self,
+        sample_id: &str,
+        old_frames: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<(usize, usize, Value)> {
+        let new_len = end.saturating_sub(start).max(1) as f64;
+        let old_len = old_frames.max(1) as f64;
+        let mut old_zones = Vec::new();
+        for inst in 0..self.instrument_count() {
+            let map = |v: f64| -> f64 { (v - start as f64).clamp(0.0, new_len) };
+            if let Some(zones) = self.json["instruments"][inst]["zones"].as_array_mut() {
+                for (zi, z) in zones.iter_mut().enumerate() {
+                    if z.get("sampleId").and_then(|v| v.as_str()) != Some(sample_id) {
+                        continue;
+                    }
+                    old_zones.push((
+                        inst,
+                        zi,
+                        json!({
+                            "sampleId": sample_id,
+                            "start": z.get("start").cloned().unwrap_or(json!(0)),
+                            "end": z.get("end").cloned().unwrap_or(json!(0)),
+                            "loop": z.get("loop").cloned().unwrap_or(json!({"on": false, "start": 0, "end": 0})),
+                        }),
+                    ));
+                    let zs = z.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+                    let ze_raw = z.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let ze = if ze_raw > 0.0 { ze_raw.min(old_len) } else { old_len };
+                    let ns = map(zs);
+                    let ne = map(ze).max(ns);
+                    z["start"] = json!(ns.round() as u64);
+                    z["end"] = json!(if ne >= new_len { 0 } else { ne.round() as u64 });
+                    if let Some(lp) = z.get_mut("loop").filter(|l| l.is_object()) {
+                        let ls = lp.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+                        let le_raw = lp.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let le = if le_raw > 0.0 { le_raw.min(old_len) } else { ze };
+                        let nls = map(ls);
+                        let nle = map(le).max(nls);
+                        lp["start"] = json!(nls.round() as u64);
+                        lp["end"] = json!(if nle >= new_len { 0 } else { nle.round() as u64 });
+                    }
+                }
+            }
+        }
+        old_zones
     }
 
     // -------------------------------------------------------------- tuning
@@ -2328,10 +2648,10 @@ impl Project {
             .and_then(|v| v.as_u64())
     }
 
-    pub fn cell_fx(&self, pattern: usize, row: usize, track: usize) -> Option<u64> {
-        self.json["patterns"][pattern]["rows"][row][track]
-            .get("fx")
-            .and_then(|v| v.as_u64())
+    /// The FX command and value byte of one cell, cleaned to the ranges the
+    /// sequencer reads: command 0–31, value 0–255.
+    pub fn cell_fx_pair(&self, pattern: usize, row: usize, track: usize) -> Option<(i32, i32)> {
+        self.cell_value(pattern, row, track).and_then(cell_fx_cmd_val)
     }
 
     fn cell_mut(&mut self, pattern: usize, row: usize, track: usize) -> Option<&mut Value> {
@@ -2405,6 +2725,29 @@ impl Project {
         true
     }
 
+    /// Write a step effect (`{ "cmd": 0–31, "val": 0–255 }`) into one cell,
+    /// or clear it with `None`. The shape is the one the scheduler reads and
+    /// the HTML app saves.
+    pub fn set_cell_fx(
+        &mut self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+        fx: Option<(u64, u64)>,
+    ) -> bool {
+        let Some(cell) = self.cell_mut(pattern, row, track) else {
+            return false;
+        };
+        if !cell.is_object() {
+            *cell = empty_cell();
+        }
+        cell["fx"] = match fx {
+            Some((cmd, val)) => json!({ "cmd": cmd.min(31), "val": val.min(0xff) }),
+            None => Value::Null,
+        };
+        true
+    }
+
     /// Remove the note from one cell and keep its effect bytes.
     pub fn clear_note(&mut self, pattern: usize, row: usize, track: usize) -> bool {
         let Some(cell) = self.cell_mut(pattern, row, track) else {
@@ -2422,16 +2765,19 @@ impl Project {
         true
     }
 
-    /// Clear every note on one track of a pattern.
+    /// Clear every field on one track of a pattern: note, instrument, volume
+    /// and FX.
     pub fn clear_track(&mut self, pattern: usize, track: usize) -> bool {
         let rows = self.pattern_rows(pattern);
         let mut changed = false;
         for row in 0..rows {
             let has = self.cell_note(pattern, row, track).is_some()
                 || self.cell_inst(pattern, row, track).is_some()
-                || self.cell_vol(pattern, row, track).is_some();
+                || self.cell_vol(pattern, row, track).is_some()
+                || self.cell_fx_pair(pattern, row, track).is_some();
             if has && self.clear_note(pattern, row, track) {
                 let _ = self.set_cell_vol(pattern, row, track, None);
+                let _ = self.set_cell_fx(pattern, row, track, None);
                 changed = true;
             }
         }
@@ -3254,19 +3600,47 @@ fn seed_pad(project: &Project, inst: usize) -> PadState {
     }
 }
 
+/// Clear the held-gate bits of every insert device, so performance state never
+/// reaches a saved file.
+fn reset_fx_manual(json: &mut Value) {
+    for inst in json
+        .get_mut("instruments")
+        .and_then(|v| v.as_array_mut())
+        .into_iter()
+        .flatten()
+    {
+        for dev in inst
+            .get_mut("fx")
+            .and_then(|v| v.as_array_mut())
+            .into_iter()
+            .flatten()
+        {
+            if dev.get("manual").is_some_and(|m| m.as_i64() != Some(0)) {
+                dev["manual"] = json!(0);
+            }
+        }
+    }
+}
+
 /// Build the host `filt` payload for one instrument's active insert devices.
 /// The native editor runs the same filter and sidechain devices as the web app.
 pub fn filter_chain(project: &Project, inst: usize) -> Value {
-    filter_chain_with_pad(project, inst, None)
+    filter_chain_with_pad(project, inst, None, project.bpm())
 }
 
 /// As `filter_chain`, with an optional automation pad override on the first
 /// enabled Philtermangler, matching the web `filterChain(inst, pad, bpm)`.
-fn filter_chain_with_pad(project: &Project, inst: usize, pad: Option<PadState>) -> Value {
-    let bpm = project.bpm();
+/// The tempo is the row's: a tempo lane moves the synced sweeps with it.
+fn filter_chain_with_pad(
+    project: &Project,
+    inst: usize,
+    pad: Option<PadState>,
+    bpm: f64,
+) -> Value {
     let mut stages: Vec<Value> = Vec::new();
     let mut duck: Option<Value> = None;
     let mut pad_taken = pad.is_none();
+    let mut group_seq: u64 = 0;
     let Some(devices) = project.json["instruments"]
         .get(inst)
         .and_then(|i| i.get("fx"))
@@ -3320,6 +3694,120 @@ fn filter_chain_with_pad(project: &Project, inst: usize, pad: Option<PadState>) 
                 });
                 stages.push(stage);
             }
+            "kijambiya" | "alligator" | "idiamin" => {
+                // The three channels run side by side: same input, three
+                // responses, summed with their pan, level and effects. Never
+                // keep a bank's first stage without its other two.
+                if stages.len() + 3 > 8 {
+                    break;
+                }
+                let sweep_sync = dev.get("sweepSync").and_then(|v| v.as_i64()).unwrap_or(3);
+                let rate = if sweep_sync < 0 {
+                    num(dev, "rate", 3.2).clamp(0.05, 40.0)
+                } else {
+                    sync_hz(bpm, sweep_sync)
+                };
+                let gate_sync = dev.get("gateSync").and_then(|v| v.as_i64()).unwrap_or(4);
+                let gate_rate = sync_hz(bpm, gate_sync);
+                group_seq += 1;
+                let group = group_seq;
+                let manual = dev.get("manual").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 7);
+                let pattern_on = flag(dev, "patternOn", true);
+                let bands: Vec<Value> = (0..3)
+                    .map(|i| {
+                        dev.get("bands")
+                            .and_then(|b| b.get(i))
+                            .cloned()
+                            .unwrap_or_else(|| kijambiya_default_band(i))
+                    })
+                    .collect();
+                let has_send = bands.iter().any(|b| num(b, "send", 0.0) > 0.0);
+                let delay_sync = dev.get("delaySync").and_then(|v| v.as_i64()).unwrap_or(3);
+                let delay = if !has_send {
+                    0.0
+                } else if delay_sync < 0 {
+                    num(dev, "delayTime", 0.25).clamp(0.001, 2.0)
+                } else {
+                    let beats = [4.0, 2.0, 1.0, 0.5, 0.25, 0.125][delay_sync.clamp(0, 5) as usize];
+                    (beats * (60.0 / bpm.max(20.0))).clamp(0.001, 2.0)
+                };
+                let spread = num(dev, "spread", 0.66).clamp(0.0, 1.0);
+                let lfo_wave = dev.get("lfoWave").and_then(|v| v.as_u64()).unwrap_or(0).min(8);
+                let gate_swing = num(dev, "gateSwing", 0.0).clamp(0.0, 0.6);
+                let gate_shift = dev.get("gateShift").and_then(|v| v.as_i64()).unwrap_or(0).clamp(-16, 16);
+                let phaser_rate = num(dev, "phaserRate", 0.5).clamp(0.02, 12.0);
+                let phaser_fb = num(dev, "phaserFb", 0.3).clamp(0.0, 0.95);
+                let dry = num(dev, "dry", 0.0).clamp(0.0, 1.0);
+                let dry_pan = num(dev, "dryPan", 0.0).clamp(-1.0, 1.0);
+                let dry_duck = num(dev, "dryDuck", 0.0).clamp(0.0, 1.0);
+                let master = num(dev, "master", 1.0).clamp(0.0, 1.0);
+                let delay_fb = num(dev, "delayFeedback", 0.3).clamp(0.0, 0.95);
+                let delay_pan = num(dev, "delayPan", 0.0).clamp(-1.0, 1.0);
+                for (i, band) in bands.iter().enumerate() {
+                    let held = (manual & (1 << i)) != 0;
+                    let band_steps = band
+                        .get("steps")
+                        .and_then(|v| v.as_u64())
+                        .map(|s| (s & 0xffff) as u16)
+                        .unwrap_or(0xaaaa);
+                    let steps: u16 = if held {
+                        0xffff
+                    } else if pattern_on {
+                        band_steps
+                    } else {
+                        0
+                    };
+                    let div = band.get("div").and_then(|v| v.as_i64()).unwrap_or(1).clamp(0, 5) as usize;
+                    let len = num(band, "len", 16.0).round().clamp(1.0, 16.0) as u64;
+                    let shift = gate_shift + band.get("shift").and_then(|v| v.as_i64()).unwrap_or(0).clamp(-16, 16);
+                    let lead = i == 0;
+                    let mut stage = stage_json(text(band, "type", ["highpass", "bandpass", "lowpass"][i]));
+                    stage["fc"] = json!(num(band, "cutoff", [180.0, 900.0, 4200.0][i]).clamp(20.0, 20000.0));
+                    stage["res"] = json!(num(band, "res", 0.35).clamp(0.0, 0.97));
+                    stage["mod"] = json!(num(band, "mod", 0.5).clamp(-1.0, 1.0));
+                    stage["rate"] = json!(rate.clamp(0.0, 40.0));
+                    stage["ph"] = json!((i as f64 * spread / 3.0).clamp(0.0, 1.0));
+                    stage["gain"] = json!(num(band, "gain", 1.6).clamp(0.0, 8.0));
+                    stage["drive"] = json!(num(band, "drive", 0.0).clamp(0.0, 1.0));
+                    stage["mix"] = json!(1.0);
+                    stage["wave"] = json!(lfo_wave);
+                    stage["bypass"] = json!(!flag(band, "on", true));
+                    stage["track"] = json!(num(band, "track", 0.0).clamp(0.0, 2.0));
+                    stage["env"] = json!({
+                        "a": num(band, "fenvA", 0.002).clamp(0.0, 2.0),
+                        "d": num(band, "fenvD", 0.25).clamp(0.0, 4.0),
+                        "s": 0.0,
+                        "r": num(band, "fenvR", 0.12).clamp(0.0, 4.0),
+                        "amt": num(band, "fenvAmt", 0.0).clamp(-1.0, 1.0)
+                    });
+                    stage["gate"] = json!({
+                        "steps": steps,
+                        "depth": num(band, "depth", 1.0).clamp(0.0, 1.0),
+                        "rate": (gate_rate * BAND_DIV_MULS[div]).clamp(0.0, 40.0),
+                        "swing": gate_swing,
+                        "shift": shift,
+                        "len": len,
+                        "a": num(band, "envA", 0.002).clamp(0.0, 2.0),
+                        "d": num(band, "envD", 0.0).clamp(0.0, 4.0),
+                        "r": num(band, "envR", 0.03).clamp(0.0, 4.0)
+                    });
+                    stage["group"] = json!(group);
+                    stage["pan"] = json!(num(band, "pan", 0.0).clamp(-1.0, 1.0));
+                    stage["phaser"] = json!(num(band, "phaser", 0.0).clamp(0.0, 1.0));
+                    stage["phaserRate"] = json!(phaser_rate);
+                    stage["phaserFb"] = json!(phaser_fb);
+                    stage["send"] = json!(num(band, "send", 0.0).clamp(0.0, 1.0));
+                    stage["bankLead"] = json!(lead);
+                    stage["outDry"] = json!(if lead { dry } else { 0.0 });
+                    stage["outDryPan"] = json!(if lead { dry_pan } else { 0.0 });
+                    stage["outDryDuck"] = json!(if lead { dry_duck } else { 0.0 });
+                    stage["outMaster"] = json!(if lead { master } else { 1.0 });
+                    stage["outDelayTime"] = json!(if lead { delay } else { 0.0 });
+                    stage["outDelayFeedback"] = json!(if lead { delay_fb } else { 0.0 });
+                    stage["outDelayPan"] = json!(if lead { delay_pan } else { 0.0 });
+                    stages.push(stage);
+                }
+            }
             "sidechain" => {
                 if duck.is_none() {
                     if let Some(key) = dev.get("key").and_then(|v| v.as_i64()) {
@@ -3346,43 +3834,6 @@ fn filter_chain_with_pad(project: &Project, inst: usize, pad: Option<PadState>) 
         out["duck"] = d;
     }
     out
-}
-
-/// The insert chain a note carries when an automation lane has moved its
-/// cutoff or Philtermangler pad: the lane's lowpass at the head, then the
-/// instrument's own chain with the pad override. Null when neither lane is
-/// active, keeping the ordinary note payload unchanged.
-fn note_filter_message(
-    project: &Project,
-    inst: usize,
-    cut: Option<f64>,
-    pad: Option<PadState>,
-) -> Value {
-    if cut.is_none() && pad.is_none() {
-        return Value::Null;
-    }
-    let base = filter_chain_with_pad(project, inst, pad);
-    let mut stages: Vec<Value> = Vec::new();
-    if let Some(fc) = cut {
-        let mut stage = stage_json("lowpass");
-        stage["fc"] = json!(fc.clamp(20.0, 20000.0));
-        stage["res"] = json!(0.0);
-        stages.push(stage);
-    }
-    let mut gate = Value::Null;
-    let mut duck = Value::Null;
-    if base.is_object() {
-        if let Some(list) = base.get("stages").and_then(|v| v.as_array()) {
-            stages.extend(list.iter().cloned());
-        }
-        if let Some(g) = base.get("gate").filter(|v| !v.is_null()) {
-            gate = g.clone();
-        }
-        if let Some(d) = base.get("duck").filter(|v| !v.is_null()) {
-            duck = d.clone();
-        }
-    }
-    json!({ "stages": stages, "gate": gate, "duck": duck })
 }
 
 /// The sample window an instrument reads, as automation lanes and note-ons
@@ -3544,6 +3995,23 @@ fn note_sample(
     let Some((zi, zone)) = zone_for(inst_json, degree, vel127) else {
         return Value::Null;
     };
+    zone_sample_payload(project, inst, zi, zone, hz, vol, window)
+}
+
+/// The `sample` payload for one chosen zone: the note's pitch ratio, the
+/// zone's trim, the window and loop, and its PaulStretch settings.
+fn zone_sample_payload(
+    project: &Project,
+    inst: usize,
+    zi: usize,
+    zone: &Value,
+    hz: f64,
+    _vol: f64,
+    window: Option<&WindowState>,
+) -> Value {
+    if !project.instrument_is_sample(inst) {
+        return Value::Null;
+    }
     let sample_id = text(zone, "sampleId", "");
     if sample_id.is_empty() {
         return Value::Null;
@@ -3663,8 +4131,9 @@ impl AutomationState {
         row: usize,
         row_frame: u64,
         msgs: &mut Vec<Value>,
-        holding: &[bool],
-        sounding_inst: &[Option<usize>],
+        chan: &mut [ChanState],
+        hold: bool,
+        row_bpm: f64,
     ) {
         let mut dirty_pads: Vec<usize> = Vec::new();
         let mut dirty_windows: Vec<usize> = Vec::new();
@@ -3739,15 +4208,20 @@ impl AutomationState {
             }
             if target == AutoTarget::Gain {
                 let level = v.clamp(0.0, 1.0);
-                for tr in 0..holding.len() {
-                    if tr >= sounding_inst.len() || !holding[tr] {
+                for (tr, ch) in chan.iter_mut().enumerate() {
+                    if ch.degree.is_none() || ch.sounding_inst != curve.inst {
                         continue;
                     }
-                    if sounding_inst[tr] != Some(curve.inst) {
+                    // The lane waits while a volume step effect holds the
+                    // track: A, the slide and the fade are the last word
+                    // until the next note.
+                    if hold && (ch.fx_cmd == 0x5 || ch.fx_cmd == 0xa || ch.fx_cmd == 0x15) {
                         continue;
                     }
+                    ch.vol = level;
+                    let out = level_of(ch);
                     msgs.push(json!({
-                        "t": "vol", "tr": tr, "inst": curve.inst, "v": level, "at": row_frame
+                        "t": "vol", "trk": tr, "inst": curve.inst, "v": out, "at": row_frame
                     }));
                 }
             }
@@ -3763,39 +4237,1708 @@ impl AutomationState {
                     continue;
                 }
             }
-            let chain = filter_chain_with_pad(project, inst, Some(pad));
-            if chain.is_null() {
-                continue;
-            }
-            self.sent_pads.insert(inst, pad);
-            msgs.push(json!({
-                "t": "chain", "inst": inst, "filt": chain, "at": row_frame
-            }));
-        }
-        for inst in dirty_windows {
-            let Some(w) = self.windows.get(&inst).copied() else {
+            let Some((stages, gate, duck)) =
+                chain_sections(&filter_chain_with_pad(project, inst, Some(pad), row_bpm))
+            else {
                 continue;
             };
-            let key = format!(
-                "{:.4},{:.4},{:.4},{:.4},{}",
-                w.start,
-                w.end,
-                w.loop_start,
-                w.loop_end,
-                if w.loop_on { 1 } else { 0 }
-            );
-            if self.sent_windows.get(&inst).map(|k| k == &key).unwrap_or(false) {
-                continue;
-            }
-            self.sent_windows.insert(inst, key);
+            self.sent_pads.insert(inst, pad);
             msgs.push(json!({
-                "t": "win", "inst": inst,
-                "start": w.start, "end": w.end, "loop": w.loop_on,
-                "loopStart": w.loop_start, "loopEnd": w.loop_end,
+                "t": "chain", "inst": inst,
+                "filt": {"stages": stages, "gate": gate, "duck": duck},
                 "at": row_frame
             }));
         }
+        for inst in dirty_windows {
+            self.push_window(inst, msgs, row_frame);
+        }
     }
+
+    /// Send a window move for one instrument, unless it already holds these numbers.
+    fn push_window(&mut self, inst: usize, msgs: &mut Vec<Value>, at: u64) {
+        let Some(w) = self.windows.get(&inst).copied() else {
+            return;
+        };
+        let key = format!(
+            "{:.4},{:.4},{:.4},{:.4},{}",
+            w.start,
+            w.end,
+            w.loop_start,
+            w.loop_end,
+            if w.loop_on { 1 } else { 0 }
+        );
+        if self.sent_windows.get(&inst).map(|k| k == &key).unwrap_or(false) {
+            return;
+        }
+        self.sent_windows.insert(inst, key);
+        msgs.push(json!({
+            "t": "win", "inst": inst,
+            "start": w.start, "end": w.end, "loop": w.loop_on,
+            "loopStart": w.loop_start, "loopEnd": w.loop_end,
+            "at": at
+        }));
+    }
+
+    /// The window an instrument's sample voices read, seeded like `windowOf`.
+    fn window_of(&mut self, project: &Project, inst: usize) -> Option<&mut WindowState> {
+        if !self.windows.contains_key(&inst) {
+            let w = zone_window_state(project, inst)?;
+            self.windows.insert(inst, w);
+        }
+        self.windows.get_mut(&inst)
+    }
+
+    /// Move one window edge from a tracker command byte and send the change.
+    fn window_command(
+        &mut self,
+        project: &Project,
+        inst: usize,
+        field: WindowField,
+        value: f64,
+        msgs: &mut Vec<Value>,
+        at: u64,
+    ) {
+        let value = value.clamp(0.0, 1.0);
+        let Some(w) = self.window_of(project, inst) else {
+            return;
+        };
+        match field {
+            WindowField::Start => w.start = value,
+            WindowField::End => w.end = value,
+            WindowField::LoopStart => w.loop_start = value,
+            WindowField::LoopEnd => w.loop_end = value,
+        }
+        self.push_window(inst, msgs, at);
+    }
+}
+
+const NOTE_OFF: f64 = -1.0;
+const NOTE_CUT: f64 = -2.0;
+
+/// The original clip channel, above the song's own tracks.
+pub const CLIP_TRACK: usize = 17;
+/// Audio lanes occupy 18 and 19; the host's MAX_TRACK is 20.
+pub const AUDIO_TRACK_BASE: usize = 18;
+pub const MAX_AUDIO_TRACKS: usize = 2;
+
+/// The tempo lane's points as (row, bpm), sorted by row and clamped the way
+/// the web `tempoAtRow` reads them. The sort is stable, so a later point on
+/// the same row wins.
+fn tempo_lane_points(project: &Project) -> Vec<(f64, f64)> {
+    let mut pts: Vec<(f64, f64)> = project
+        .json
+        .get("tempoLane")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    if !p.is_object() {
+                        return None;
+                    }
+                    let row = p.get("row")?.as_f64()?;
+                    let bpm = p.get("bpm")?.as_f64()?;
+                    if !row.is_finite() || !bpm.is_finite() {
+                        return None;
+                    }
+                    Some((row.max(0.0), bpm.clamp(20.0, 999.0)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    pts
+}
+
+fn tempo_at_lane(lane: &[(f64, f64)], abs_row: f64, base_bpm: f64) -> f64 {
+    let mut out = base_bpm.clamp(20.0, 999.0);
+    for &(row, bpm) in lane {
+        if row > abs_row {
+            break;
+        }
+        out = bpm;
+    }
+    out
+}
+
+/// The song's tempo at an absolute row, through the Studio tempo lane.
+pub fn tempo_at_row(project: &Project, abs_row: usize) -> f64 {
+    let lane = tempo_lane_points(project);
+    tempo_at_lane(&lane, abs_row as f64, project.bpm())
+}
+
+/// Seconds one row lasts at this tempo, with no upper speed clamp: the
+/// scheduler follows the web `rowSeconds`, not the editor's range.
+fn row_secs(bpm: f64, speed: f64) -> f64 {
+    (2.5 / bpm.clamp(20.0, 999.0)) * speed.max(1.0)
+}
+
+/// Frames one tick lasts on a row at this tempo.
+fn tick_frames_for(bpm: f64, sr: f64) -> i64 {
+    ((2.5 / bpm.clamp(20.0, 999.0)) * sr).round().max(1.0) as i64
+}
+
+/// Frames spanned by a run of ticks from an absolute row and an offset,
+/// summed row by row through the tempo lane so a gate that crosses a tempo
+/// point ends when it is heard to end. Ported from the web `framesForTicks`.
+fn frames_for_ticks(
+    lane: &[(f64, f64)],
+    base_bpm: f64,
+    speed: f64,
+    sr: f64,
+    abs_row: i64,
+    at_ticks: f64,
+    ticks: f64,
+) -> i64 {
+    let speed = speed.max(1.0);
+    let start = at_ticks.max(0.0);
+    let mut row = abs_row.max(0) as f64 + (start / speed).floor();
+    let mut offset = start % speed;
+    let mut left = ticks.max(0.0);
+    let mut seconds = 0.0;
+    while left > 0.0 {
+        let in_row = (speed - offset).max(1.0);
+        let take = left.min(in_row);
+        let bpm = tempo_at_lane(lane, row, base_bpm);
+        seconds += (take / speed) * row_secs(bpm, speed);
+        left -= take;
+        row += 1.0;
+        offset = 0.0;
+    }
+    (seconds * sr).round() as i64
+}
+
+/// Seconds across a run of absolute rows, through the tempo lane.
+fn rows_seconds(lane: &[(f64, f64)], base_bpm: f64, speed: f64, start_abs: i64, rows: i64) -> f64 {
+    let mut seconds = 0.0;
+    for i in 0..rows.max(0) {
+        let bpm = tempo_at_lane(lane, (start_abs + i) as f64, base_bpm);
+        seconds += row_secs(bpm, speed);
+    }
+    seconds
+}
+
+/// Swing delay in ticks at the working speed, so an FX F speed change moves it.
+fn swing_at(project: &Project, track: usize, row: usize, speed: f64) -> f64 {
+    if row % 2 == 0 {
+        return 0.0;
+    }
+    let amount = project
+        .json
+        .get("tracks")
+        .and_then(|t| t.get(track))
+        .and_then(|t| t.get("swing"))
+        .and_then(|v| v.as_f64())
+        .or_else(|| project.json.get("swing").and_then(|v| v.as_f64()))
+        .unwrap_or(0.0)
+        .clamp(0.0, 0.75);
+    if amount <= 0.0 {
+        return 0.0;
+    }
+    amount * speed.max(1.0) * 0.5
+}
+
+/// True when a 00 byte is a value of its own, not a request to repeat the held one.
+fn zero_is_value(cmd: i32) -> bool {
+    cmd == 0xa || (0x10..=0x15).contains(&cmd)
+}
+
+/// True for the value effects that hold from their row to the next note.
+fn holds_until_next_note(cmd: i32) -> bool {
+    matches!(
+        cmd,
+        0x1 | 0x2 | 0x4 | 0x5 | 0x6 | 0xa | 0xe | 0x10 | 0x11 | 0x12 | 0x13 | 0x15
+    )
+}
+
+/// The volume effect's level: 0x40 is 100%, the upper half reaches 200%.
+fn volume_level(val: i32) -> f64 {
+    let v = (val.clamp(0, 0xff) as f64).round();
+    (v / 0x40 as f64).min(2.0)
+}
+
+/// A filter byte as a corner: 0 is 20 Hz, 255 is 20 kHz, exponential.
+fn step_cutoff(val: i32) -> f64 {
+    let v = (val.clamp(0, 255) as f64).round();
+    20.0 * 1000f64.powf(v / 255.0)
+}
+
+/// A fade's length in ticks; 0 means the row's own length.
+fn fade_ticks(val: i32, speed: f64) -> f64 {
+    let v = (val.clamp(0, 255) as f64).round();
+    if v > 0.0 {
+        v
+    } else {
+        speed.round().max(1.0)
+    }
+}
+
+/// The filter stage a G-J command asks for, or None for another command.
+/// G/H/I pick low/high/band-pass at the byte's cutoff; J drives the voice's
+/// soft clip with the filter held open.
+fn step_filter_stage(cmd: i32, val: i32) -> Option<Value> {
+    let kind = match cmd {
+        0x10 => "lowpass",
+        0x12 => "bandpass",
+        0x11 => "highpass",
+        0x13 => "lowpass",
+        _ => return None,
+    };
+    let mut stage = stage_json(kind);
+    // A step filter is plain: the byte moves the corner (or the drive), not Q.
+    stage["res"] = json!(0.0);
+    if cmd == 0x13 {
+        stage["fc"] = json!(20000.0);
+        stage["drive"] = json!((val.clamp(0, 255) as f64 / 255.0).clamp(0.0, 1.0));
+    } else {
+        stage["fc"] = json!(step_cutoff(val));
+    }
+    Some(stage)
+}
+
+/// A deterministic probability draw for a repeated attack (FNV-1a), matching
+/// `chanceAt` in the web timing helper.
+fn chance_at(key: &str, chance: f64) -> bool {
+    if chance >= 1.0 {
+        return true;
+    }
+    if chance <= 0.0 {
+        return false;
+    }
+    let mut h: u32 = 0x811c_9dc5;
+    for b in key.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    ((h % 10_000) as f64 / 10_000.0) < chance
+}
+
+/// The duplicator settings a cell carries, clamped like `duplicateOf`.
+#[derive(Clone, Copy, Debug)]
+struct Dup {
+    count: usize,
+    time: i64,
+    chance: f64,
+    vel: f64,
+    pitch: i64,
+}
+
+fn duplicate_of(cell: &Value) -> Option<Dup> {
+    let d = cell.get("dup")?.as_object()?;
+    let num_or_zero = |key: &str| -> f64 {
+        d.get(key)
+            .and_then(|v| v.as_f64())
+            .filter(|n| n.is_finite())
+            .unwrap_or(0.0)
+    };
+    let count = num_or_zero("count").clamp(0.0, 8.0).round() as i64;
+    if count <= 0 {
+        return None;
+    }
+    let opt_num = |key: &str, fallback: f64| -> f64 {
+        match d.get(key) {
+            None => fallback,
+            Some(v) if v.is_null() => fallback,
+            Some(v) => v.as_f64().filter(|n| n.is_finite()).unwrap_or(fallback),
+        }
+    };
+    Some(Dup {
+        count: count as usize,
+        time: num_or_zero("time").clamp(0.0, 256.0).round() as i64,
+        chance: opt_num("chance", 1.0).clamp(0.0, 1.0),
+        vel: opt_num("vel", 0.75).clamp(0.0, 1.0),
+        pitch: num_or_zero("pitch").clamp(-128.0, 128.0).round() as i64,
+    })
+}
+
+/// The FX column's code character for a command: 0–9, A–F, G–V. This matches
+/// `fxCode` in `src/stepfx.ts`.
+pub fn fx_code(cmd: i32) -> char {
+    let n = cmd.clamp(0, 31) as u8;
+    if n < 10 {
+        (b'0' + n) as char
+    } else {
+        (b'A' + n - 10) as char
+    }
+}
+
+/// A cell's three-character FX text: the command code then two uppercase hex
+/// digits of the value byte.
+pub fn fx_text(cmd: i32, val: i32) -> String {
+    format!("{}{:02X}", fx_code(cmd), (val & 0xff) as u8)
+}
+
+/// The effect name shown in the status line, matching `fxName` in
+/// `src/stepfx.ts`. Unknown codes keep their letter. Glide says that native
+/// playback does not run it yet, because the host voice has no portamento.
+pub fn fx_name(cmd: i32) -> String {
+    match cmd {
+        0x0 => "Arpeggio".into(),
+        0x1 => "Pitch slide up".into(),
+        0x2 => "Pitch slide down".into(),
+        0x3 => "Glide (not in native playback yet)".into(),
+        0x4 => "Vibrato".into(),
+        0x5 => "Volume slide".into(),
+        0x6 => "Pan".into(),
+        0x7 => "Sample end".into(),
+        0x8 => "Loop start".into(),
+        0x9 => "Sample start".into(),
+        0xa => "Volume".into(),
+        0xb => "Jump order".into(),
+        0xc => "Break row".into(),
+        0xd => "Loop end".into(),
+        0xe => "Detune".into(),
+        0xf => "Speed / tempo".into(),
+        0x10 => "Low-pass".into(),
+        0x11 => "High-pass".into(),
+        0x12 => "Band-pass".into(),
+        0x13 => "Drive".into(),
+        0x15 => "Fade out".into(),
+        _ => format!("FX {}", fx_code(cmd)),
+    }
+}
+
+/// A cell's FX command and byte, cleaned to the ranges the web sequencer uses.
+fn cell_fx_cmd_val(cell: &Value) -> Option<(i32, i32)> {
+    let fx = cell.get("fx")?.as_object()?;
+    let cmd = fx.get("cmd")?.as_f64()?;
+    if !cmd.is_finite() {
+        return None;
+    }
+    let cmd = cmd.round().clamp(0.0, 31.0) as i32;
+    let raw = fx
+        .get("val")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let val = (raw as i64) & 0xff;
+    Some((cmd, val as i32))
+}
+
+/// One track's playback state, as the web sequencer's `ChanState` keeps it.
+#[derive(Clone, Debug)]
+struct ChanState {
+    degree: Option<f64>,
+    hz: f64,
+    vol: f64,
+    inst: usize,
+    sounding_inst: usize,
+    pan: f64,
+    fx_cmd: i32,
+    fx_val: i32,
+    slide_cents: f64,
+    detune: f64,
+    vib_speed: f64,
+    vib_depth: f64,
+    fx_vol: f64,
+    fade_left: f64,
+    fade_step: f64,
+    row_cmd: i32,
+    row_val: i32,
+    chorded: bool,
+    gate: u64,
+}
+
+impl ChanState {
+    fn new() -> Self {
+        Self {
+            degree: None,
+            hz: 0.0,
+            vol: 0.8,
+            inst: 0,
+            sounding_inst: 0,
+            pan: 0.5,
+            fx_cmd: -1,
+            fx_val: 0,
+            slide_cents: 0.0,
+            detune: 0.0,
+            vib_speed: 0.0,
+            vib_depth: 0.0,
+            fx_vol: 1.0,
+            fade_left: 0.0,
+            fade_step: 0.0,
+            row_cmd: -1,
+            row_val: 0,
+            chorded: false,
+            gate: 0,
+        }
+    }
+}
+
+impl Default for ChanState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One clip lane's playback state: a lane can hold a clip while another fades.
+struct ClipChan {
+    active: Option<usize>,
+    level: f64,
+    gate: u64,
+}
+
+fn level_of(ch: &ChanState) -> f64 {
+    (ch.vol * ch.fx_vol).clamp(0.0, 2.0)
+}
+
+fn any_solo(project: &Project) -> bool {
+    (0..project.track_count_song()).any(|i| project.track_solo(i))
+}
+
+fn pitch_cents(project: &Project, ch: &ChanState, tick: usize) -> f64 {
+    let mut cents = ch.slide_cents + ch.detune;
+    // Arpeggio shapes its own row only, so it reads the row's command.
+    if ch.row_cmd == 0 {
+        if let Some(deg) = ch.degree {
+            let hi = ((ch.row_val >> 4) & 0xf) as f64;
+            let lo = (ch.row_val & 0xf) as f64;
+            let phase = tick % 3;
+            let off = if phase == 0 {
+                0.0
+            } else if phase == 1 {
+                hi
+            } else {
+                lo
+            };
+            if off != 0.0 {
+                cents += project.degree_to_cents(deg + off) - project.degree_to_cents(deg);
+            }
+        }
+    }
+    cents
+}
+
+/// A frozen plot follows the source track's solo state, but not the mute the
+/// freeze itself placed on the source.
+fn frozen_lane_audible(track: &Value, any_solo: bool) -> bool {
+    let frozen = track
+        .get("freeze")
+        .is_some_and(|f| f.is_object() || f.as_bool() == Some(true));
+    let muted = if frozen {
+        track
+            .get("freeze")
+            .and_then(|f| f.as_object())
+            .map(|f| flag_slice(f, "wasMuted", false))
+            .unwrap_or(false)
+    } else {
+        flag(track, "mute", false)
+    };
+    if muted {
+        return false;
+    }
+    if any_solo {
+        flag(track, "solo", false) || flag(track, "soloSafe", false)
+    } else {
+        true
+    }
+}
+
+fn flag_slice(map: &serde_json::Map<String, Value>, key: &str, default: bool) -> bool {
+    map.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+}
+
+/// The audio channel a clip plays on: 17 without a lane, 18/19 for lanes.
+fn clip_track_of(clip: &Value) -> usize {
+    match clip.get("track") {
+        None => CLIP_TRACK,
+        Some(v) => {
+            let lane = v.as_f64().filter(|n| n.is_finite()).unwrap_or(0.0);
+            AUDIO_TRACK_BASE + (lane.round() as i64).clamp(0, MAX_AUDIO_TRACKS as i64 - 1) as usize
+        }
+    }
+}
+
+/// The clip envelope at an absolute row: a linear fade in, a linear fade out,
+/// and the clip's own level. Rows outside the clip are silence.
+fn clip_gain_at(clip: &Value, abs_row: f64) -> f64 {
+    let start = num(clip, "row", 0.0).max(0.0).round();
+    let length = num(clip, "rows", 1.0).round().max(1.0);
+    if abs_row < start || abs_row >= start + length {
+        return 0.0;
+    }
+    let base = num(clip, "gain", 0.9).clamp(0.0, 1.0);
+    let xf = num(clip, "crossfade", 0.0).clamp(0.0, length);
+    let in_rows = num(clip, "fadeIn", 0.0).clamp(0.0, length).max(xf);
+    let out_rows = num(clip, "fadeOut", 0.0).clamp(0.0, length).max(xf);
+    let mut g = 1.0;
+    if in_rows > 0.0 && abs_row < start + in_rows {
+        g *= (abs_row - start + 1.0) / (in_rows + 1.0);
+    }
+    if out_rows > 0.0 && abs_row >= start + length - out_rows {
+        g *= (start + length - abs_row).max(0.0) / (out_rows + 1.0);
+    }
+    base * g.clamp(0.0, 1.0)
+}
+
+/// Playback ratio for a clip's pitch and stretch.
+fn clip_rate(clip: &Value) -> f64 {
+    let cents = num(clip, "pitch", 0.0).clamp(-4800.0, 4800.0);
+    let stretch = num(clip, "stretch", 1.0).clamp(0.125, 8.0);
+    2f64.powf(cents / 1200.0) * stretch
+}
+
+/// The clip's pitch factor alone: what PaulStretch reads its input at.
+fn clip_pitch_rate(clip: &Value) -> f64 {
+    let cents = num(clip, "pitch", 0.0).clamp(-4800.0, 4800.0);
+    2f64.powf(cents / 1200.0)
+}
+
+fn clip_offset_rows(clip: &Value) -> i64 {
+    num(clip, "offset", 0.0).max(0.0).round() as i64
+}
+
+/// The instrument and root degree a clip plays at: the first unmuted zone
+/// naming its sample.
+fn clip_voice(project: &Project, clip: &Value) -> Option<(usize, f64)> {
+    let sample_id = text(clip, "sampleId", "");
+    for i in 0..project.instrument_count() {
+        let Some(zones) = project.json["instruments"][i].get("zones").and_then(|v| v.as_array())
+        else {
+            continue;
+        };
+        for z in zones {
+            if text(z, "sampleId", "") == sample_id && !flag(z, "mute", false) {
+                return Some((i, num(z, "root", 0.0)));
+            }
+        }
+    }
+    None
+}
+
+fn clip_zone_ps<'a>(project: &'a Project, inst: usize, sample_id: &str) -> Option<&'a Value> {
+    let zones = project.json["instruments"].get(inst)?.get("zones")?.as_array()?;
+    let z = zones
+        .iter()
+        .find(|z| text(z, "sampleId", "") == sample_id && !flag(z, "mute", false))?;
+    z.get("ps").filter(|p| p.is_object())
+}
+
+/// The window a clip reads at an absolute row, trimmed at its head by its
+/// offset (and by any rows already elapsed when a clip starts mid-way), or a
+/// looping grain slice in granular mode. Ported from the web `clipWindow`.
+fn clip_window(
+    project: &Project,
+    lane: &[(f64, f64)],
+    base_bpm: f64,
+    speed: f64,
+    clip: &Value,
+    abs_row: i64,
+    elapsed_rows: i64,
+) -> Option<WindowState> {
+    let offset_rows = clip_offset_rows(clip) + elapsed_rows.max(0);
+    let sample_id = text(clip, "sampleId", "");
+    let meta = project.sample_meta(sample_id)?;
+    let frames = meta.frames as f64;
+    if frames <= 0.0 || meta.rate <= 0.0 {
+        return None;
+    }
+    let buffer_seconds = frames / meta.rate;
+    if buffer_seconds <= 0.0 {
+        return None;
+    }
+    let at = rows_seconds(lane, base_bpm, speed, abs_row - offset_rows, offset_rows) / buffer_seconds;
+    if text(clip, "mode", "resample") == "granular" {
+        let width = ((num(clip, "grain", 60.0) / 1000.0) / buffer_seconds).clamp(0.004, 0.5);
+        let center = at.clamp(0.0, 1.0);
+        let start = (center - width / 2.0).clamp(0.0, 1.0 - width);
+        return Some(WindowState {
+            start,
+            end: start + width,
+            loop_on: true,
+            loop_start: start,
+            loop_end: start + width,
+        });
+    }
+    if offset_rows <= 0 {
+        return None;
+    }
+    Some(WindowState {
+        start: at.clamp(0.0, 1.0),
+        end: 1.0,
+        loop_on: false,
+        loop_start: 0.0,
+        loop_end: 1.0,
+    })
+}
+
+/// The window a zone reads, as fractions of its sample buffer.
+fn window_of_zone(project: &Project, zone: &Value) -> WindowState {
+    let sample_id = text(zone, "sampleId", "");
+    let frames = project
+        .sample_meta(sample_id)
+        .map(|m| m.frames as f64)
+        .unwrap_or(0.0);
+    if frames <= 0.0 {
+        return WindowState {
+            start: 0.0,
+            end: 1.0,
+            loop_on: false,
+            loop_start: 0.0,
+            loop_end: 1.0,
+        };
+    }
+    let start = frac_window(num(zone, "start", 0.0), frames, 0.0);
+    let end = frac_window(num(zone, "end", 0.0), frames, 1.0).max(start + 0.0005);
+    let lp = zone.get("loop");
+    let loop_on = lp.map(|l| flag(l, "on", false)).unwrap_or(false);
+    let loop_start = frac_window(
+        lp.map(|l| num(l, "start", 0.0)).unwrap_or(0.0),
+        frames,
+        start,
+    );
+    let loop_end = frac_window(
+        lp.map(|l| num(l, "end", 0.0)).unwrap_or(0.0),
+        frames,
+        end,
+    )
+    .max(start + 0.0005);
+    WindowState {
+        start,
+        end,
+        loop_on,
+        loop_start,
+        loop_end,
+    }
+}
+
+/// The sample payload for a scheduled note, matching the web `voiceMsg`: the
+/// zone the degree and velocity pick, the rate including a clip's stretch,
+/// the window a lane or clip override hands in, and the PaulStretch settings.
+#[allow(clippy::too_many_arguments)]
+fn scheduled_sample_payload(
+    project: &Project,
+    inst: usize,
+    degree: f64,
+    hz: f64,
+    vol: f64,
+    rate_scale: f64,
+    window_override: Option<&WindowState>,
+    ps_override: Option<Option<&crate::ps::PaulStretch>>,
+    ps_key: Option<&str>,
+) -> (Value, Option<f64>, Option<f64>) {
+    let inst_json = &project.json["instruments"][inst];
+    let vel127 = (vol.clamp(0.0, 1.0) * 127.0).round() as i64;
+    let Some((zi, zone)) = zone_for(inst_json, degree, vel127) else {
+        return (Value::Null, None, None);
+    };
+    let sample_id = text(zone, "sampleId", "");
+    let root = num(zone, "root", 0.0);
+    let tune = num(zone, "tune", 0.0).clamp(-2400.0, 2400.0);
+    let root_hz = project.degree_to_hz(root).max(1e-6);
+    let ratio = ((hz / root_hz) * 2f64.powf(tune / 1200.0)) * rate_scale.max(0.01);
+    let gain = 10f64.powf(num(zone, "gain", 0.0).clamp(-60.0, 12.0) / 20.0);
+    let win = match window_override {
+        Some(w) => *w,
+        None => window_of_zone(project, zone),
+    };
+    let mut sample = json!({
+        "id": sample_id,
+        "ratio": ratio.max(0.0001),
+        "gain": gain,
+        "start": win.start,
+        "end": win.end,
+        "loop": win.loop_on,
+        "loopStart": win.loop_start,
+        "loopEnd": win.loop_end,
+    });
+    let ps_value: Option<Value> = match ps_override {
+        Some(opt) => opt.map(|p| p.to_value()),
+        None => zone
+            .get("ps")
+            .filter(|p| p.is_object())
+            .map(|p| crate::ps::PaulStretch::from_value(p).to_value()),
+    };
+    if let Some(ps) = ps_value {
+        sample["ps"] = ps;
+    }
+    let key = match ps_key {
+        Some(k) => k.to_string(),
+        None => format!("zone:{zi}"),
+    };
+    if !key.is_empty() {
+        sample["psKey"] = json!(key);
+    }
+    (sample, Some(root), Some(tune))
+}
+
+/// The three sections of a host filter chain the way the web `FilterChain`
+/// always carries them: stages, gate and duck. None when the chain is null.
+fn chain_sections(chain: &Value) -> Option<(Vec<Value>, Value, Value)> {
+    if !chain.is_object() {
+        return None;
+    }
+    let stages = chain
+        .get("stages")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let gate = chain
+        .get("gate")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let duck = chain
+        .get("duck")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or(Value::Null);
+    Some((stages, gate, duck))
+}
+
+/// Walks the song tick by tick and emits scheduled host messages. This is the
+/// native port of the web `Sequencer`: one tick per call there, the whole song
+/// here, so the host still gets every event stamped with its frame.
+struct Scheduler<'a> {
+    project: &'a Project,
+    sr: f64,
+    msgs: Vec<Value>,
+    marks: Vec<RowMark>,
+    speed: f64,
+    base_bpm: f64,
+    row_bpm: f64,
+    sent_bpm: f64,
+    hold: bool,
+    chan: Vec<ChanState>,
+    clip_chans: HashMap<usize, ClipChan>,
+    clip_voices: HashMap<usize, ChanState>,
+    auto: AutomationState,
+    next_gate: u64,
+    pending_jump: Option<usize>,
+    pending_break: Option<usize>,
+    frame: u64,
+}
+
+impl<'a> Scheduler<'a> {
+    fn new(project: &'a Project, sr: f64) -> Self {
+        let max_tracks = (0..project.pattern_count())
+            .map(|p| project.track_count(p))
+            .max()
+            .unwrap_or(0)
+            .max(project.track_count_song())
+            .max(1);
+        let base_bpm = project.bpm();
+        Self {
+            project,
+            sr,
+            msgs: Vec::new(),
+            marks: Vec::new(),
+            speed: project.speed(),
+            base_bpm,
+            row_bpm: base_bpm.clamp(20.0, 999.0),
+            sent_bpm: base_bpm.clamp(20.0, 999.0),
+            hold: project
+                .json
+                .get("fxHold")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            chan: vec![ChanState::new(); max_tracks],
+            clip_chans: HashMap::new(),
+            clip_voices: HashMap::new(),
+            auto: AutomationState::new(),
+            next_gate: 1,
+            pending_jump: None,
+            pending_break: None,
+            frame: 0,
+        }
+    }
+
+    /// The song-wide setup: sample bank, tempo, master, each instrument's
+    /// chain and matrix, the track strips, audio lanes, returns and VCAs.
+    fn setup(&mut self) {
+        let project = self.project;
+        let bpm = project.bpm();
+        self.msgs.extend(project.sample_messages());
+        self.msgs.push(json!({"t": "tempo", "bpm": bpm}));
+        self.msgs.push(json!({"t": "master", "v": project.master_gain()}));
+        for inst in 0..project.instrument_count() {
+            self.msgs.push(chain_message(project, inst));
+            self.msgs.push(project.mod_message(inst));
+            self.msgs.push(json!({
+                "t": "mix",
+                "inst": inst,
+                "gain": project.instrument_gain(inst),
+                "pan": project.instrument_pan(inst),
+            }));
+        }
+        let solo = any_solo(project);
+        for tr in 0..project.track_count_song() {
+            let on = project.track_audible(tr);
+            self.msgs.push(json!({"t": "trk", "tr": tr, "on": on}));
+            self.msgs
+                .push(json!({"t": "trkmix", "trk": tr, "gain": project.track_gain(tr)}));
+            // The web `trackVoices` rule: 1..8, one when the track has no count.
+            self.msgs.push(json!({
+                "t": "trackvoices", "tr": tr, "voices": project.track_voices(tr)
+            }));
+            // All four sends always go out, so a send closed by an edit or an
+            // undo reaches the host instead of keeping its old level.
+            for (r, level) in project.track_sends(tr).iter().enumerate() {
+                self.msgs
+                    .push(json!({"t": "snd", "tr": tr, "ret": r, "level": *level}));
+            }
+            match project.track_vca(tr) {
+                Some(v) if v < project.vca_count() => {
+                    self.msgs.push(json!({"t": "vca", "tr": tr, "vca": v}));
+                }
+                _ => {
+                    self.msgs.push(json!({"t": "vca", "tr": tr, "vca": null}));
+                }
+            }
+        }
+        // Audio lanes are channels above the song tracks, like the clip lane.
+        // Their faders and mutes live on the lane, not on an instrument.
+        let lanes: Vec<Value> = project
+            .json
+            .get("audioTracks")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().take(MAX_AUDIO_TRACKS).cloned().collect())
+            .unwrap_or_default();
+        for (i, lane) in lanes.iter().enumerate() {
+            let tr = AUDIO_TRACK_BASE + i;
+            let source = lane
+                .get("freezeOf")
+                .filter(|v| !v.is_null())
+                .and_then(|v| v.as_f64())
+                .map(|n| n.round() as usize)
+                .and_then(|ti| project.json.get("tracks").and_then(|t| t.get(ti)));
+            let on = !flag(lane, "mute", false)
+                && source.map(|s| frozen_lane_audible(s, solo)).unwrap_or(true);
+            self.msgs.push(json!({"t": "trk", "tr": tr, "on": on}));
+            self.msgs
+                .push(json!({"t": "trkmix", "trk": tr, "gain": num(lane, "gain", 0.9)}));
+        }
+        for r in 0..project.return_count() {
+            let bus = project.return_bus(r);
+            self.msgs.push(json!({
+                "t": "ret",
+                "ret": r,
+                "gain": num(&bus, "gain", 0.7),
+                "pan": num(&bus, "pan", 0.5),
+                "filt": return_filter_stage(&bus),
+            }));
+        }
+        for v in 0..project.vca_count() {
+            let vca = project.vca(v);
+            self.msgs
+                .push(json!({"t": "vcag", "vca": v, "gain": num(&vca, "gain", 1.0)}));
+        }
+    }
+
+    /// The pad an instrument's lanes drive: seeded from its first Philtermangler.
+    fn pad_of(&mut self, inst: usize) -> PadState {
+        *self
+            .auto
+            .pads
+            .entry(inst)
+            .or_insert_with(|| seed_pad(self.project, inst))
+    }
+
+    /// One scheduled note-on: the voice with its insert chain (a step filter
+    /// first, then a cutoff lane, then the instrument's chain with the pad
+    /// override), its sample payload, and its degree for tuning changes.
+    #[allow(clippy::too_many_arguments)]
+    fn note_on_msg(
+        &mut self,
+        ch: &mut ChanState,
+        tr: usize,
+        degree: f64,
+        volume: f64,
+        rate_scale: f64,
+        window_override: Option<&WindowState>,
+        step_stage: Option<&Value>,
+        ps_override: Option<Option<&crate::ps::PaulStretch>>,
+        ps_key: Option<&str>,
+        at: i64,
+        gate: u64,
+    ) -> Option<Value> {
+        let project = self.project;
+        if ch.inst >= project.instrument_count() {
+            return None;
+        }
+        let hz = project.degree_to_hz(degree);
+        if !hz.is_finite() || hz <= 0.0 {
+            return None;
+        }
+        ch.degree = Some(degree);
+        ch.hz = hz;
+        let inst = ch.inst;
+        let cut = self.auto.cutoffs.get(&inst).copied();
+        let pad = if self.auto.pads.contains_key(&inst) {
+            Some(self.pad_of(inst))
+        } else {
+            None
+        };
+        let win = window_override
+            .copied()
+            .or_else(|| self.auto.windows.get(&inst).copied());
+        let mut stages: Vec<Value> = Vec::new();
+        if let Some(stage) = step_stage {
+            stages.push(stage.clone());
+        }
+        if let Some(fc) = cut {
+            let mut stage = stage_json("lowpass");
+            stage["fc"] = json!(fc.clamp(20.0, 20000.0));
+            stage["res"] = json!(0.0);
+            stages.push(stage);
+        }
+        let mut gate_spec = Value::Null;
+        let mut duck = Value::Null;
+        if let Some((base_stages, g, d)) =
+            chain_sections(&filter_chain_with_pad(project, inst, pad, self.row_bpm))
+        {
+            stages.extend(base_stages);
+            gate_spec = g;
+            duck = d;
+        }
+        let filt = if stages.is_empty() && gate_spec.is_null() && duck.is_null() {
+            Value::Null
+        } else {
+            json!({"stages": stages, "gate": gate_spec, "duck": duck})
+        };
+        let src = project.instrument_is_sample(inst);
+        let (sample, sample_root, sample_tune) = if src {
+            scheduled_sample_payload(
+                project,
+                inst,
+                degree,
+                hz,
+                volume,
+                rate_scale,
+                win.as_ref(),
+                ps_override,
+                ps_key,
+            )
+        } else {
+            (Value::Null, None, None)
+        };
+        let mut note = json!({
+            "t": "on", "at": at, "inst": inst, "trk": tr, "hz": hz, "vel": volume,
+            "gate": gate, "filt": filt, "src": if src { 1 } else { 0 },
+            "sample": sample, "deg": degree,
+        });
+        if let Some(root) = sample_root {
+            note["sampleRoot"] = json!(root);
+            note["sampleTune"] = json!(sample_tune.unwrap_or(0.0));
+        }
+        // A cutoff lane is the note's filter: open the synth's own Sound
+        // filter so the lane's lowpass is the only one.
+        if cut.is_some() {
+            note["cut"] = json!(20000.0);
+        }
+        Some(note)
+    }
+}
+
+impl<'a> Scheduler<'a> {
+    /// One row: lanes first, then clips, then every track's cell.
+    fn do_row(
+        &mut self,
+        pat: usize,
+        row: usize,
+        abs_row: usize,
+        row_frame: u64,
+        curves: &[AutoCurve],
+        lane: &[(f64, f64)],
+        tick_frames: i64,
+    ) {
+        let project = self.project;
+        let hold = self.hold;
+        let row_bpm = self.row_bpm;
+        self.auto.apply_row(
+            project,
+            curves,
+            row,
+            row_frame,
+            &mut self.msgs,
+            &mut self.chan,
+            hold,
+            row_bpm,
+        );
+        self.do_clips(row_frame, abs_row, lane);
+        for tr in 0..self.chan.len() {
+            let Some(cell) = project.cell_value(pat, row, tr) else {
+                continue;
+            };
+            if !cell.is_object() {
+                continue;
+            }
+            let mut ch = std::mem::take(&mut self.chan[tr]);
+            self.process_track(
+                tr, &mut ch, pat, row, abs_row, row_frame, curves, lane, tick_frames, hold,
+            );
+            self.chan[tr] = ch;
+        }
+    }
+
+    /// One track's cell: effects held from earlier rows, the volume column,
+    /// note-off/cut cells, attacks with micro-time, swing and duplicates, and
+    /// the FX command that shapes the note or the voices already sounding.
+    #[allow(clippy::too_many_arguments)]
+    fn process_track(
+        &mut self,
+        tr: usize,
+        ch: &mut ChanState,
+        pat: usize,
+        row: usize,
+        abs_row: usize,
+        row_frame: u64,
+        curves: &[AutoCurve],
+        lane: &[(f64, f64)],
+        tick_frames: i64,
+        hold: bool,
+    ) {
+        let project = self.project;
+        let Some(cell) = project.cell_value(pat, row, tr) else {
+            return;
+        };
+        if !cell.is_object() {
+            return;
+        }
+        if let Some(inst) = cell.get("inst").and_then(|v| v.as_f64()) {
+            let count = project.instrument_count();
+            if inst.is_finite() && inst >= 0.0 && count > 0 {
+                // A cell naming an instrument the song no longer has plays the
+                // first one, like the web sequencer's `instruments[i] ?? [0]`.
+                let idx = inst as usize;
+                ch.inst = if idx >= count { 0 } else { idx };
+            }
+        }
+        // A note route in the patch graph replaces the cell's instrument choice.
+        if let Some(route) = project
+            .json
+            .get("tracks")
+            .and_then(|t| t.get(tr))
+            .and_then(|t| t.get("inst"))
+            .and_then(|v| v.as_f64())
+        {
+            let count = project.instrument_count();
+            if count > 0 {
+                ch.inst = (route.max(0.0) as usize).min(count - 1);
+            }
+        }
+        let note_opt = cell.get("note").and_then(|v| v.as_f64());
+        let starts_note = note_opt.is_some_and(|n| n >= 0.0);
+        // A new note ends whatever the column held; the row's own effect then
+        // starts the next hold.
+        if hold && starts_note {
+            ch.fx_cmd = -1;
+            ch.fx_val = 0;
+        }
+        let fx = cell_fx_cmd_val(cell);
+        let mut cmd = -1i32;
+        let mut val = 0i32;
+        if let Some((c, v)) = fx {
+            cmd = c;
+            val = v;
+            if val == 0 && cmd == ch.fx_cmd && !zero_is_value(cmd) {
+                val = ch.fx_val;
+            }
+            if hold {
+                if holds_until_next_note(cmd) {
+                    ch.fx_cmd = cmd;
+                    ch.fx_val = val;
+                } else {
+                    ch.fx_cmd = -1;
+                    ch.fx_val = 0;
+                }
+            } else {
+                ch.fx_cmd = cmd;
+                ch.fx_val = val;
+            }
+        } else if !hold || !holds_until_next_note(ch.fx_cmd) {
+            ch.fx_cmd = -1;
+            ch.fx_val = 0;
+        }
+        ch.row_cmd = cmd;
+        ch.row_val = val;
+        if let Some(vol) = cell.get("vol").and_then(|v| v.as_f64()) {
+            // The volume column is an absolute level, so it ends a held A,
+            // volume slide or fade: the user has overridden the effect's value.
+            if cmd != 0xa {
+                ch.fx_vol = 1.0;
+            }
+            if cmd != 0xa && cmd != 0x5 && cmd != 0x15 {
+                if ch.fx_cmd == 0x5 || ch.fx_cmd == 0xa || ch.fx_cmd == 0x15 {
+                    ch.fx_cmd = -1;
+                }
+            }
+            if cmd != 0x15 {
+                ch.fade_left = 0.0;
+                ch.fade_step = 0.0;
+            }
+            ch.vol = (vol / 64.0).clamp(0.0, 1.0);
+            let out = level_of(ch);
+            self.msgs.push(json!({
+                "t": "vol", "trk": tr, "inst": ch.sounding_inst, "v": out, "at": row_frame
+            }));
+        }
+        // A new effect in the column replaces a fade; only L itself leaves one
+        // running. A row with no effect lets the fade finish.
+        if fx.is_some() && cmd != 0x15 && ch.fade_left > 0.0 {
+            ch.fade_left = 0.0;
+            ch.fade_step = 0.0;
+        }
+        if cmd == 6 {
+            ch.pan = (val as f64 / 255.0).clamp(0.0, 1.0);
+        } else if cell.get("inst").is_some_and(|v| !v.is_null()) {
+            if let Some(inst) = project.json["instruments"].get(ch.inst) {
+                ch.pan = num(inst, "pan", 0.5).clamp(0.0, 1.0);
+            }
+        }
+        let mut fx_at = row_frame as i64;
+        if let Some(note) = note_opt {
+            if note == NOTE_OFF || note == NOTE_CUT {
+                let offs = cell_start_ticks(cell, self.speed) as f64 + swing_at(project, tr, row, self.speed);
+                let at = row_frame as i64 + (offs * tick_frames as f64).round() as i64;
+                self.msgs.push(json!({
+                    "t": "off", "at": at, "inst": ch.sounding_inst, "trk": tr, "gate": ch.gate
+                }));
+                if note == NOTE_CUT {
+                    ch.degree = None;
+                }
+                ch.gate = 0;
+            } else {
+                let inst = project.json["instruments"].get(ch.inst);
+                let was_pitched = ch.slide_cents != 0.0 || ch.detune != 0.0;
+                let was_vibrato = ch.vib_speed != 0.0 || ch.vib_depth != 0.0;
+                // A fade and the A level end with a new note in either rule.
+                ch.fx_vol = 1.0;
+                ch.fade_left = 0.0;
+                ch.fade_step = 0.0;
+                if cmd == 0xa {
+                    if hold {
+                        ch.fx_vol = volume_level(val);
+                    } else {
+                        ch.vol = volume_level(val);
+                    }
+                }
+                if hold {
+                    ch.slide_cents = 0.0;
+                    ch.detune = 0.0;
+                    if was_vibrato {
+                        ch.vib_speed = 0.0;
+                        ch.vib_depth = 0.0;
+                        self.msgs.push(json!({
+                            "t": "vib", "at": row_frame, "inst": ch.sounding_inst, "trk": tr,
+                            "speed": 0.0, "depth": 0.0
+                        }));
+                    }
+                    if was_pitched {
+                        self.msgs.push(json!({
+                            "t": "bend", "at": row_frame, "inst": ch.sounding_inst, "trk": tr, "cents": 0.0
+                        }));
+                    }
+                    if cmd != 6 {
+                        if let Some(pan) = inst.and_then(|i| i.get("pan")).and_then(|v| v.as_f64()) {
+                            let pan = pan.clamp(0.0, 1.0);
+                            if (ch.pan - pan).abs() > 1e-6 {
+                                ch.pan = pan;
+                            }
+                        }
+                    }
+                }
+                // A filter or drive on this row is part of the attack it starts.
+                let step_stage = if fx.is_some() {
+                    step_filter_stage(cmd, val)
+                } else {
+                    None
+                };
+                // A volume lane is the last word on the level a note starts at.
+                if let Some(level) = gain_at(curves, ch.inst, row) {
+                    ch.vol = level;
+                }
+                let notes = project.cell_notes(pat, row, tr);
+                if notes.is_empty() {
+                    return;
+                }
+                let at_base = cell_start_ticks(cell, self.speed) as f64
+                    + swing_at(project, tr, row, self.speed);
+                let len = cell_length_ticks(cell);
+                let mut attacks: Vec<(f64, f64, f64, f64)> = vec![(at_base, 0.0, 1.0, 1.0)];
+                if let Some(d) = duplicate_of(cell) {
+                    for i in 1..=d.count {
+                        attacks.push((
+                            at_base + (i as f64) * (d.time as f64),
+                            (i as f64) * (d.pitch as f64),
+                            d.vel.powi(i as i32),
+                            d.chance,
+                        ));
+                    }
+                }
+                if notes.len() > 1 || ch.chorded {
+                    self.msgs.push(json!({
+                        "t": "off", "at": row_frame, "inst": ch.sounding_inst, "trk": tr, "gate": ch.gate
+                    }));
+                }
+                for (i, &(att_at, by, vel, chance)) in attacks.iter().enumerate() {
+                    let start_frame = row_frame as i64
+                        + frames_for_ticks(
+                            lane,
+                            self.base_bpm,
+                            self.speed,
+                            self.sr,
+                            abs_row as i64,
+                            0.0,
+                            att_at,
+                        );
+                    if i == 0 {
+                        fx_at = start_frame;
+                    }
+                    if chance < 1.0 {
+                        let key = format!(
+                            "{}:{}:{}:{}",
+                            abs_row,
+                            tr,
+                            att_at.round() as i64,
+                            by.round() as i64
+                        );
+                        if !chance_at(&key, chance) {
+                            continue;
+                        }
+                    }
+                    let gate = if len.is_none() {
+                        0
+                    } else {
+                        let g = self.next_gate;
+                        self.next_gate += 1;
+                        g
+                    };
+                    for &degree in &notes {
+                        let deg = (degree + by).max(0.0);
+                        if let Some(msg) = self.note_on_msg(
+                            ch,
+                            tr,
+                            deg,
+                            level_of(ch) * vel,
+                            1.0,
+                            None,
+                            step_stage.as_ref(),
+                            None,
+                            None,
+                            start_frame,
+                            gate,
+                        ) {
+                            self.msgs.push(msg);
+                        }
+                    }
+                    if let Some(l) = len {
+                        let end_frame = start_frame
+                            + frames_for_ticks(
+                                lane,
+                                self.base_bpm,
+                                self.speed,
+                                self.sr,
+                                abs_row as i64,
+                                att_at,
+                                l as f64,
+                            );
+                        self.msgs.push(json!({
+                            "t": "off", "at": end_frame, "inst": ch.inst, "trk": tr, "gate": gate
+                        }));
+                    }
+                    ch.gate = gate;
+                }
+                ch.chorded = notes.len() > 1;
+                ch.sounding_inst = ch.inst;
+                ch.slide_cents = 0.0;
+            }
+        }
+        if fx.is_some() {
+            self.fx_command(tr, ch, cmd, val, starts_note, row_frame, fx_at);
+        }
+    }
+}
+
+impl<'a> Scheduler<'a> {
+    /// The tracker FX command at the end of a track's cell: value effects that
+    /// fold into the note's own level, song flow, detune, speed/tempo, step
+    /// filters on held voices, fades and sample-window moves.
+    #[allow(clippy::too_many_arguments)]
+    fn fx_command(
+        &mut self,
+        tr: usize,
+        ch: &mut ChanState,
+        cmd: i32,
+        val: i32,
+        starts_note: bool,
+        row_frame: u64,
+        fx_at: i64,
+    ) {
+        let project = self.project;
+        match cmd {
+            0x5 => {
+                // The slide replaces the A level and any running fade. Fold the
+                // level into the note's own base so the next note keeps it.
+                ch.vol = (ch.vol * ch.fx_vol).clamp(0.0, 1.0);
+                ch.fx_vol = 1.0;
+            }
+            0xa => {
+                // The upper half of the byte asks for up to 200% of the level.
+                if self.hold {
+                    ch.fx_vol = volume_level(val);
+                } else {
+                    ch.vol = volume_level(val);
+                }
+                let out = level_of(ch);
+                self.msgs.push(json!({
+                    "t": "vol", "at": fx_at, "inst": ch.sounding_inst, "trk": tr, "v": out
+                }));
+            }
+            0xb => {
+                let last = project.order().len().saturating_sub(1);
+                self.pending_jump = Some((val.max(0) as usize).min(last));
+            }
+            0xc => {
+                self.pending_break = Some(val.max(0) as usize);
+            }
+            0xe => {
+                ch.detune = (val - 128) as f64;
+                let cents = pitch_cents(project, ch, 0);
+                self.msgs.push(json!({
+                    "t": "bend", "at": row_frame, "inst": ch.sounding_inst, "trk": tr, "cents": cents
+                }));
+            }
+            0xf => {
+                if val > 0 && val < 0x20 {
+                    self.speed = val as f64;
+                } else if val >= 0x20 {
+                    self.base_bpm = val as f64;
+                }
+            }
+            // A filter or drive on a row with no note reaches the voices
+            // already sounding on the track: the instrument's own chain with
+            // this row's stage at its head.
+            0x10..=0x13 => {
+                if !starts_note {
+                    if let Some(stage) = step_filter_stage(cmd, val) {
+                        let inst = ch.sounding_inst;
+                        let pad = if self.auto.pads.contains_key(&inst) {
+                            Some(self.pad_of(inst))
+                        } else {
+                            None
+                        };
+                        let mut stages = vec![stage];
+                        let mut gate_spec = Value::Null;
+                        let mut duck = Value::Null;
+                        if let Some((base_stages, g, d)) =
+                            chain_sections(&filter_chain_with_pad(project, inst, pad, self.row_bpm))
+                        {
+                            stages.extend(base_stages);
+                            gate_spec = g;
+                            duck = d;
+                        }
+                        self.msgs.push(json!({
+                            "t": "tfilt", "at": row_frame, "inst": inst, "trk": tr,
+                            "filt": {"stages": stages, "gate": gate_spec, "duck": duck}
+                        }));
+                    }
+                }
+            }
+            // Fade out: the level walks to silence over the byte's ticks; 0
+            // takes one row. It ends with the next note like every value effect.
+            0x15 => {
+                let ticks = fade_ticks(val, self.speed);
+                ch.fade_left = ticks;
+                ch.fade_step = ch.fx_vol / ticks;
+            }
+            // The sample window, one byte per edge: 09 start, 07 end,
+            // 08 loop in, 0D loop out.
+            0x7 | 0x8 | 0x9 | 0xd => {
+                let field = match cmd {
+                    0x9 => WindowField::Start,
+                    0x7 => WindowField::End,
+                    0x8 => WindowField::LoopStart,
+                    _ => WindowField::LoopEnd,
+                };
+                let target = if ch.degree.is_some() {
+                    ch.sounding_inst
+                } else {
+                    ch.inst
+                };
+                let value = val as f64 / 255.0;
+                self.auto
+                    .window_command(project, target, field, value, &mut self.msgs, row_frame);
+            }
+            _ => {}
+        }
+    }
+
+    /// One tick of the value effects that run across the rows after their own:
+    /// pitch slides, the volume slide, arpeggio, vibrato and the fade.
+    fn do_tick(&mut self, tick: usize, frame: u64) {
+        let project = self.project;
+        for tr in 0..self.chan.len() {
+            let mut ch = std::mem::take(&mut self.chan[tr]);
+            match ch.fx_cmd {
+                0x1 => {
+                    ch.slide_cents += ch.fx_val as f64;
+                    let cents = pitch_cents(project, &ch, tick);
+                    self.msgs.push(json!({
+                        "t": "bend", "at": frame, "inst": ch.sounding_inst, "trk": tr, "cents": cents
+                    }));
+                }
+                0x2 => {
+                    ch.slide_cents -= ch.fx_val as f64;
+                    let cents = pitch_cents(project, &ch, tick);
+                    self.msgs.push(json!({
+                        "t": "bend", "at": frame, "inst": ch.sounding_inst, "trk": tr, "cents": cents
+                    }));
+                }
+                0x5 if tick > 0 => {
+                    let up = (ch.fx_val >> 4) & 0xf;
+                    let down = ch.fx_val & 0xf;
+                    ch.vol = (ch.vol + (up - down) as f64 / 48.0).clamp(0.0, 1.0);
+                    let out = level_of(&ch);
+                    self.msgs.push(json!({
+                        "t": "vol", "at": frame, "inst": ch.sounding_inst, "trk": tr, "v": out
+                    }));
+                }
+                _ => {}
+            }
+            if ch.row_cmd == 0 && ch.row_val != 0 {
+                let cents = pitch_cents(project, &ch, tick);
+                self.msgs.push(json!({
+                    "t": "bend", "at": frame, "inst": ch.sounding_inst, "trk": tr, "cents": cents
+                }));
+            }
+            if ch.row_cmd == 0x4 {
+                let speed = (((ch.row_val >> 4) & 0xf) as f64) * 0.9 + 0.4;
+                let depth = ((ch.row_val & 0xf) as f64) * 9.0;
+                ch.vib_speed = speed;
+                ch.vib_depth = depth;
+                self.msgs.push(json!({
+                    "t": "vib", "at": frame, "inst": ch.sounding_inst, "trk": tr, "speed": speed, "depth": depth
+                }));
+            }
+            if ch.fade_left > 0.0 {
+                ch.fade_left -= 1.0;
+                ch.fx_vol = if ch.fade_left > 0.0 {
+                    (ch.fx_vol - ch.fade_step).max(0.0)
+                } else {
+                    0.0
+                };
+                let out = level_of(&ch);
+                self.msgs.push(json!({
+                    "t": "vol", "at": frame, "inst": ch.sounding_inst, "trk": tr, "v": out
+                }));
+            }
+            if ch.fx_cmd != 0x4 && (ch.vib_speed != 0.0 || ch.vib_depth != 0.0) {
+                ch.vib_speed = 0.0;
+                ch.vib_depth = 0.0;
+                self.msgs.push(json!({
+                    "t": "vib", "at": frame, "inst": ch.sounding_inst, "trk": tr, "speed": 0.0, "depth": 0.0
+                }));
+            }
+            self.chan[tr] = ch;
+        }
+    }
+
+    /// The timeline's audio clips. A clip is its own channel (17 without a
+    /// lane, 18/19 for the lanes), so two lanes can overlap and crossfade; its
+    /// envelope is sampled every row, which is how the fades are heard.
+    fn do_clips(&mut self, row_frame: u64, abs_row: usize, lane: &[(f64, f64)]) {
+        let project = self.project;
+        let Some(clips) = project.json.get("clips").and_then(|v| v.as_array()) else {
+            return;
+        };
+        if clips.is_empty() {
+            return;
+        }
+        let abs = abs_row as f64;
+        let mut by_track: Vec<(usize, usize)> = Vec::new();
+        for (ci, clip) in clips.iter().enumerate() {
+            if !clip.is_object() {
+                continue;
+            }
+            let start = num(clip, "row", 0.0);
+            let length = num(clip, "rows", 1.0).max(1.0);
+            if abs < start || abs >= start + length {
+                continue;
+            }
+            // Later clips win on one lane; the lanes are there to overlap.
+            let tr = clip_track_of(clip);
+            if let Some(entry) = by_track.iter_mut().find(|(t, _)| *t == tr) {
+                entry.1 = ci;
+            } else {
+                by_track.push((tr, ci));
+            }
+        }
+        let mut tracks: Vec<usize> = self.clip_chans.keys().copied().collect();
+        for (t, _) in &by_track {
+            if !tracks.contains(t) {
+                tracks.push(*t);
+            }
+        }
+        tracks.sort();
+        let solo = any_solo(project);
+        for tr in tracks {
+            let mut state = self.clip_chans.remove(&tr).unwrap_or(ClipChan {
+                active: None,
+                level: -1.0,
+                gate: 0,
+            });
+            let clip_idx = by_track.iter().find(|(t, _)| *t == tr).map(|(_, ci)| *ci);
+            let Some(ci) = clip_idx else {
+                if state.active.is_some() {
+                    let inst = self
+                        .clip_voices
+                        .get(&tr)
+                        .map(|v| v.sounding_inst)
+                        .unwrap_or(0);
+                    self.msgs.push(json!({
+                        "t": "off", "at": row_frame, "inst": inst, "trk": tr, "gate": state.gate
+                    }));
+                    state.active = None;
+                    state.gate = 0;
+                    state.level = -1.0;
+                }
+                self.clip_chans.insert(tr, state);
+                continue;
+            };
+            let clip = &clips[ci];
+            let Some((sample_inst, root)) = clip_voice(project, clip) else {
+                self.clip_chans.insert(tr, state);
+                continue;
+            };
+            let level = clip_gain_at(clip, abs);
+            let lane_idx = num(clip, "track", 0.0).max(0.0) as usize;
+            let lane_track = project
+                .json
+                .get("audioTracks")
+                .and_then(|a| a.get(lane_idx));
+            let frozen_source = lane_track
+                .and_then(|l| l.get("freezeOf"))
+                .filter(|v| !v.is_null())
+                .and_then(|v| v.as_f64())
+                .map(|n| n.round() as usize)
+                .and_then(|ti| project.json.get("tracks").and_then(|t| t.get(ti)));
+            let muted = lane_track.map(|l| flag(l, "mute", false)).unwrap_or(false)
+                || frozen_source
+                    .map(|src| !frozen_lane_audible(src, solo))
+                    .unwrap_or(false);
+            let lane_level = if muted { 0.0 } else { level };
+            let mut voice = self.clip_voices.remove(&tr).unwrap_or_default();
+            if state.active != Some(ci) {
+                if state.active.is_some() {
+                    self.msgs.push(json!({
+                        "t": "off", "at": row_frame, "inst": voice.sounding_inst, "trk": tr, "gate": state.gate
+                    }));
+                }
+                voice.inst = sample_inst;
+                voice.sounding_inst = sample_inst;
+                voice.vol = lane_level;
+                // Clips number their gate token one ahead of the note gates.
+                self.next_gate += 1;
+                let gate = self.next_gate;
+                let start_row = num(clip, "row", 0.0).round() as i64;
+                let elapsed_rows = abs_row as i64 - start_row;
+                let win = clip_window(
+                    project, lane, self.base_bpm, self.speed, clip, abs_row as i64, elapsed_rows,
+                );
+                let sample_id = text(clip, "sampleId", "");
+                let stretch_mode = text(clip, "mode", "resample") == "paulstretch";
+                let ps_store: Option<crate::ps::PaulStretch> = if stretch_mode {
+                    let raw = clip
+                        .get("ps")
+                        .filter(|p| p.is_object())
+                        .or_else(|| clip_zone_ps(project, sample_inst, sample_id));
+                    Some(match raw {
+                        Some(raw) => crate::ps::PaulStretch::from_value(raw),
+                        None => crate::ps::PaulStretch::default(),
+                    })
+                } else {
+                    None
+                };
+                // A PaulStretch clip reads its input at the pitch rate only;
+                // a clip without it forces the ordinary read head.
+                let (rate, ps_override): (f64, Option<Option<&crate::ps::PaulStretch>>) =
+                    if stretch_mode {
+                        (clip_pitch_rate(clip), Some(ps_store.as_ref()))
+                    } else {
+                        (clip_rate(clip), Some(None))
+                    };
+                let ps_key = format!("clip:{ci}");
+                if let Some(msg) = self.note_on_msg(
+                    &mut voice,
+                    tr,
+                    root,
+                    lane_level,
+                    rate,
+                    win.as_ref(),
+                    None,
+                    ps_override,
+                    Some(ps_key.as_str()),
+                    row_frame as i64,
+                    gate,
+                ) {
+                    self.msgs.push(msg);
+                }
+                // The clip ends with an explicit gate, so a later lane event
+                // cannot release it and one that runs past the song stops.
+                let end_row = (abs_row as f64 + 1.0)
+                    .max(num(clip, "row", 0.0) + num(clip, "rows", 1.0).max(1.0));
+                let ticks = (end_row - abs_row as f64).max(0.0) * self.speed.max(1.0);
+                let end_frame = row_frame as i64
+                    + frames_for_ticks(
+                        lane,
+                        self.base_bpm,
+                        self.speed,
+                        self.sr,
+                        abs_row as i64,
+                        0.0,
+                        ticks,
+                    );
+                self.msgs.push(json!({
+                    "t": "off", "at": end_frame, "inst": sample_inst, "trk": tr, "gate": gate
+                }));
+                state.active = Some(ci);
+                state.gate = gate;
+                state.level = lane_level;
+            } else if (state.level - lane_level).abs() > 0.002 {
+                voice.vol = lane_level;
+                self.msgs.push(json!({
+                    "t": "vol", "at": row_frame, "inst": voice.sounding_inst, "trk": tr, "v": lane_level
+                }));
+                state.level = lane_level;
+            }
+            self.clip_voices.insert(tr, voice);
+            self.clip_chans.insert(tr, state);
+        }
+    }
+
+    /// At the end of the schedule the last tick's frame releases every clip
+    /// channel, the way the web sequencer clears its clip voices when done.
+    fn close_clips(&mut self, last_tick_frame: u64) {
+        let mut trs: Vec<usize> = self.clip_voices.keys().copied().collect();
+        trs.sort();
+        for tr in trs {
+            let inst = self
+                .clip_voices
+                .get(&tr)
+                .map(|v| v.sounding_inst)
+                .unwrap_or(0);
+            let gate = self.clip_chans.get(&tr).map(|s| s.gate).unwrap_or(0);
+            self.msgs.push(json!({
+                "t": "off", "at": last_tick_frame, "inst": inst, "trk": tr, "gate": gate
+            }));
+        }
+        self.clip_chans.clear();
+    }
+}
+
+/// Where one order slot starts, in rows from the top of the song, the way the
+/// web `orderStartRow` counts (a missing pattern is one 64-row block).
+fn order_start_row(project: &Project, order: usize) -> usize {
+    let ord = project.order();
+    let mut at = 0usize;
+    for &pat in ord.iter().take(order.min(ord.len())) {
+        at += if pat < project.pattern_count() {
+            project.pattern_rows(pat).max(1)
+        } else {
+            64
+        };
+    }
+    at
 }
 
 /// Build host messages for the whole song, stamped with absolute frames, and
@@ -3811,264 +5954,102 @@ pub fn schedule_song(
 }
 
 /// Build host messages for a chosen list of order slots. The loop-pattern
-/// transport passes one slot, so the host hears only that pattern.
+/// transport passes one slot, so the host hears only that pattern. The walk
+/// follows the web `Sequencer`: one tick at a time, the row's tempo from the
+/// tempo lane, swing and micro-time at each event, and the frame-stamped
+/// messages the host schedules by `at`.
 pub fn schedule_orders(
     project: &Project,
     sr: f64,
     slots: &[usize],
 ) -> (Vec<Value>, Vec<RowMark>, u64) {
-    let mut msgs = Vec::new();
-    let mut marks = Vec::new();
-    let bpm = project.bpm();
-    let speed = project.speed();
+    let mut s = Scheduler::new(project, sr);
+    s.setup();
     let order = project.order();
-    let row_frames = (row_seconds(bpm, speed) * sr).max(1.0);
-    msgs.extend(project.sample_messages());
-    msgs.push(json!({"t": "tempo", "bpm": bpm}));
-    msgs.push(json!({"t": "master", "v": project.master_gain()}));
-    for inst in 0..project.instrument_count() {
-        msgs.push(chain_message(project, inst));
-        msgs.push(project.mod_message(inst));
-        msgs.push(json!({
-            "t": "mix",
-            "inst": inst,
-            "gain": project.instrument_gain(inst),
-            "pan": project.instrument_pan(inst),
-        }));
+    let lane = tempo_lane_points(project);
+    let slots: Vec<usize> = slots
+        .iter()
+        .copied()
+        .filter(|&oi| oi < order.len() && order[oi] < project.pattern_count())
+        .collect();
+    if slots.is_empty() {
+        return (s.msgs, s.marks, 0);
     }
-    let any_solo = (0..project.track_count_song()).any(|i| project.track_solo(i));
-    for tr in 0..project.track_count_song() {
-        let any_solo_safe = project.track_solo_safe(tr);
-        let on = if any_solo {
-            project.track_solo(tr) || any_solo_safe
-        } else {
-            !project.track_mute(tr)
-        };
-        msgs.push(json!({"t": "trk", "tr": tr, "on": on}));
-        msgs.push(json!({"t": "trkmix", "trk": tr, "gain": project.track_gain(tr)}));
-        let voices = project.json["tracks"][tr]
-            .get("voices")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(4);
-        msgs.push(json!({"t": "trackvoices", "tr": tr, "voices": voices}));
-        let sends = project.track_sends(tr);
-        for (r, level) in sends.iter().enumerate() {
-            if *level > 0.0 {
-                msgs.push(json!({"t": "snd", "tr": tr, "ret": r, "level": *level}));
+    // Pattern loop mode hands in one slot: a jump to another slot is ignored
+    // there, so the looped pattern keeps all of its rows.
+    let single_pattern = slots.len() == 1;
+    let mut pos = 0usize;
+    let mut row = 0usize;
+    let mut tick = 0usize;
+    let mut done = false;
+    let mut last_tick_frame = 0u64;
+    // A backward jump command would loop for ever in a schedule that is built
+    // ahead of time; a small budget lets a short loop play and then stops.
+    let mut looped_jumps = 0usize;
+    let mut guard_rows = 0usize;
+    while !done {
+        guard_rows += 1;
+        if guard_rows > 131_072 {
+            break;
+        }
+        let oi = slots[pos];
+        let pat = order[oi];
+        let rows = project.pattern_rows(pat).max(1);
+        let abs_row = order_start_row(project, oi) + row;
+        let frame = s.frame;
+        if tick == 0 {
+            // The row's tempo is sampled once, before the row runs: every tick
+            // of the row has the same length. An F tempo command (0x20 and up)
+            // moves the base tempo for the next row, and the tempo lane is read
+            // again at each row.
+            s.row_bpm = tempo_at_lane(&lane, abs_row as f64, s.base_bpm);
+            // The host's synced devices follow a tempo-lane point on its row.
+            if (s.row_bpm - s.sent_bpm).abs() > 1e-9 {
+                s.sent_bpm = s.row_bpm;
+                s.msgs.push(json!({"t": "tempo", "bpm": s.row_bpm, "at": frame}));
+            }
+            if row < rows {
+                s.marks.push(RowMark { frame, order: oi, row });
             }
         }
-        match project.track_vca(tr) {
-            Some(v) if v < project.vca_count() => {
-                msgs.push(json!({"t": "vca", "tr": tr, "vca": v}));
-            }
-            _ => {
-                msgs.push(json!({"t": "vca", "tr": tr, "vca": null}));
-            }
+        let frames = tick_frames_for(s.row_bpm, sr).max(1) as u64;
+        if tick == 0 && row < rows {
+            let curves = project.pattern_automation(pat);
+            s.do_row(pat, row, abs_row, frame, &curves, &lane, frames as i64);
         }
-    }
-    for r in 0..project.return_count() {
-        let bus = project.return_bus(r);
-        msgs.push(json!({
-            "t": "ret",
-            "ret": r,
-            "gain": num(&bus, "gain", 0.7),
-            "pan": num(&bus, "pan", 0.5),
-            "filt": return_filter_stage(&bus),
-        }));
-    }
-    for v in 0..project.vca_count() {
-        let vca = project.vca(v);
-        msgs.push(json!({"t": "vcag", "vca": v, "gain": num(&vca, "gain", 1.0)}));
-    }
-
-    let mut frame = 0u64;
-    let tick_frames = row_frames / speed.max(1.0);
-    // Per-track state carried through the song, as the web sequencer's channel
-    // state does: the instrument a track currently plays, the instrument that
-    // actually holds its note, and the gate token of its current attack.
-    let max_tracks = (0..project.pattern_count())
-        .map(|p| project.track_count(p))
-        .max()
-        .unwrap_or(0)
-        .max(project.track_count_song());
-    let mut current_inst = vec![0usize; max_tracks];
-    let mut sounding_inst: Vec<Option<usize>> = vec![None; max_tracks];
-    let mut holding = vec![false; max_tracks];
-    let mut last_gate = vec![0u64; max_tracks];
-    let mut next_gate = 1u64;
-    let mut auto = AutomationState::new();
-    for &oi in slots {
-        let Some(&pat) = order.get(oi) else {
-            continue;
-        };
-        if pat >= project.pattern_count() {
-            continue;
-        }
-        let pattern_start = frame;
-        marks.push(RowMark {
-            frame,
-            order: oi,
-            row: 0,
-        });
-        let rows = project.pattern_rows(pat);
-        let tracks = project.track_count(pat);
-        let curves = project.pattern_automation(pat);
-        for row in 0..rows {
-            if row > 0 {
-                marks.push(RowMark {
-                    frame,
-                    order: oi,
-                    row,
-                });
-            }
-            let row_frame =
-                pattern_start + (row as f64 * speed * tick_frames).round().max(0.0) as u64;
-            auto.apply_row(
-                project,
-                &curves,
-                row,
-                row_frame,
-                &mut msgs,
-                &holding,
-                &sounding_inst,
-            );
-            for tr in 0..tracks {
-                let Some(degree) = project.cell_note(pat, row, tr) else {
-                    continue;
-                };
-                if tr >= current_inst.len() {
-                    continue;
-                }
-                if let Some(inst) = project.cell_inst(pat, row, tr) {
-                    current_inst[tr] = inst as usize;
-                }
-                let at_of = |r: usize| {
-                    project
-                        .cell_value(pat, r, tr)
-                        .map(|c| cell_start_ticks(c, speed))
-                        .unwrap_or(0)
-                };
-                let pos_ticks = |r: usize| -> f64 {
-                    r as f64 * speed + at_of(r) as f64 + project.swing_ticks(tr, r)
-                };
-                let start_frame = pattern_start + (pos_ticks(row) * tick_frames).round().max(0.0) as u64;
-                if degree < 0.0 {
-                    // A gate cell releases whatever the track is sounding, on
-                    // the instrument that actually holds that note.
-                    if tr < holding.len() {
-                        holding[tr] = false;
-                    }
-                    let inst = sounding_inst[tr].unwrap_or(current_inst[tr]);
-                    if inst < project.instrument_count() {
-                        msgs.push(json!({
-                            "t": "off", "at": start_frame, "inst": inst, "trk": tr,
-                            "gate": last_gate[tr],
-                        }));
-                        last_gate[tr] = 0;
-                    }
-                    continue;
-                }
-                let inst = current_inst[tr];
-                if inst >= project.instrument_count() {
-                    continue;
-                }
-                // An explicit gate can overlap the next event; without one the
-                // note holds to the next event on this track or the pattern end.
-                let explicit_len = project.cell_len_ticks(pat, row, tr);
-                let end_ticks = if let Some(len) = explicit_len {
-                    pos_ticks(row) + len as f64
-                } else {
-                    let mut next = rows;
-                    for r in row + 1..rows {
-                        if project.cell_note(pat, r, tr).is_some() {
-                            next = r;
-                            break;
+        s.do_tick(tick, frame);
+        s.frame += frames;
+        last_tick_frame = frame;
+        tick += 1;
+        if tick as f64 >= s.speed.max(1.0) {
+            tick = 0;
+            row += 1;
+            if row >= rows {
+                row = s.pending_break.take().unwrap_or(0);
+                if let Some(j) = s.pending_jump.take() {
+                    match slots.iter().position(|&v| v == j) {
+                        Some(p) => {
+                            if p <= pos {
+                                looped_jumps += 1;
+                                if looped_jumps > 8 {
+                                    done = true;
+                                }
+                            }
+                            pos = p;
                         }
+                        None if single_pattern => {}
+                        None => done = true,
                     }
-                    if next < rows {
-                        pos_ticks(next)
-                    } else {
-                        rows as f64 * speed
-                    }
-                };
-                let end_frame = pattern_start
-                    + (end_ticks * tick_frames).round().max(0.0) as u64;
-                let end_frame = end_frame.max(start_frame + 1);
-                // An explicit gate gets a token shared by its note-ons and its
-                // note-off, so the host ignores that off once a later attack
-                // has replaced the note. Without a gate, 0 keeps the tracker's
-                // hold-to-next-event rule.
-                let gate = if explicit_len.is_some() {
-                    let g = next_gate;
-                    next_gate += 1;
-                    g
+                } else if pos + 1 < slots.len() {
+                    pos += 1;
                 } else {
-                    0
-                };
-                let vol = project.cell_vol(pat, row, tr).unwrap_or(48) as f64;
-                // A volume lane is the last word on the level a note starts at,
-                // including the velocity that picks a sample zone.
-                let lane_gain = gain_at(&curves, inst, row);
-                let vel = match lane_gain {
-                    Some(level) => level.clamp(0.0, 1.0),
-                    None => (vol / 64.0 * 0.85).clamp(0.01, 1.0),
-                };
-                let sample_vol = match lane_gain {
-                    Some(level) => level.clamp(0.0, 1.0) * 64.0,
-                    None => vol,
-                };
-                let src = if project.instrument_is_sample(inst) { 1 } else { 0 };
-                let cut = auto.cutoffs.get(&inst).copied();
-                let pad = auto.pads.get(&inst).copied();
-                let win = auto.windows.get(&inst).copied();
-                let filt = note_filter_message(project, inst, cut, pad);
-                for voice in project.cell_notes(pat, row, tr) {
-                    let hz = project.degree_to_hz(voice);
-                    if !hz.is_finite() || hz <= 0.0 {
-                        continue;
-                    }
-                    let sample = note_sample(project, inst, voice, hz, sample_vol, win.as_ref());
-                    let mut note = json!({
-                        "t": "on", "at": start_frame, "inst": inst, "trk": tr,
-                        "hz": hz, "vel": vel, "gate": gate, "filt": filt.clone(),
-                        "src": src, "sample": sample, "deg": voice,
-                    });
-                    if let Some((root, tune)) =
-                        sample_zone_pitch(project, inst, voice, sample_vol)
-                    {
-                        note["sampleRoot"] = json!(root);
-                        note["sampleTune"] = json!(tune);
-                    }
-                    // A cutoff lane is the note's filter: open the synth's own
-                    // Sound filter so the lane's lowpass is the only one, as the
-                    // web voice payload does with `cutoff: 20000`.
-                    if cut.is_some() {
-                        note["cut"] = json!(20000.0);
-                    }
-                    msgs.push(note);
-                    if explicit_len.is_none() {
-                        msgs.push(json!({
-                            "t": "off", "at": end_frame,
-                            "inst": inst, "trk": tr, "gate": 0,
-                        }));
-                    }
-                }
-                if explicit_len.is_some() {
-                    msgs.push(json!({
-                        "t": "off", "at": end_frame,
-                        "inst": inst, "trk": tr, "gate": gate,
-                    }));
-                }
-                last_gate[tr] = gate;
-                sounding_inst[tr] = Some(inst);
-                if tr < holding.len() {
-                    holding[tr] = true;
+                    done = true;
                 }
             }
-            frame += row_frames.round() as u64;
         }
     }
-    (msgs, marks, frame)
+    s.close_clips(last_tick_frame);
+    (s.msgs, s.marks, s.frame)
 }
 
 #[cfg(test)]
@@ -4388,13 +6369,22 @@ mod tests {
         let (msgs, _, frames) = schedule_song(&p, 48_000.0, 0);
         assert_eq!(frames, 24000);
         let vol: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "vol").collect();
-        assert_eq!(vol.len(), 3);
-        assert_eq!(vol[0]["at"], 6000);
-        assert_eq!(vol[0]["tr"], 0);
-        assert!((vol[0]["v"].as_f64().unwrap() - 0.6).abs() < 1e-9);
-        assert_eq!(vol[1]["at"], 12000);
-        assert!((vol[1]["v"].as_f64().unwrap() - 0.4).abs() < 1e-9);
-        assert_eq!(vol[2]["at"], 18000);
+        // Row 0: the cell's volume column (64 = 1.0). Row 1: the volume lane
+        // at 0.6 moves the held note, then the row's own volume column sets
+        // 1.0 again. Rows 2 and 3: the lane at 0.4 moves the held note.
+        assert_eq!(vol.len(), 5);
+        assert_eq!(vol[0]["at"], 0);
+        assert_eq!(vol[0]["trk"], 0);
+        assert!((vol[0]["v"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        assert_eq!(vol[1]["at"], 6000);
+        assert_eq!(vol[1]["trk"], 0);
+        assert!((vol[1]["v"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+        assert_eq!(vol[2]["at"], 6000);
+        assert!((vol[2]["v"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        assert_eq!(vol[3]["at"], 12000);
+        assert!((vol[3]["v"].as_f64().unwrap() - 0.4).abs() < 1e-9);
+        assert_eq!(vol[4]["at"], 18000);
+        assert!((vol[4]["v"].as_f64().unwrap() - 0.4).abs() < 1e-9);
         let on: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
         assert_eq!(on.len(), 2);
         assert!((on[0]["vel"].as_f64().unwrap() - 0.8).abs() < 1e-9);
@@ -4965,9 +6955,12 @@ mod tests {
         assert_eq!(ons[1]["at"], 24000);
         assert_eq!(ons[2]["at"], 24000);
         assert!(offs.iter().any(|m| m["at"] == 48000));
-        // Row 8 holds to the pattern end: 32 rows * 6000 = 192000 frames.
+        // Row 8 holds to the end of the pattern. The web sequencer sends no
+        // off for a sustained note at the pattern end: the host's voice limit
+        // releases it when the track needs the voice again.
         assert_eq!(ons[3]["at"], 48000);
-        assert!(offs.iter().any(|m| m["at"] == 192000));
+        assert!(!offs.iter().any(|m| m["at"] == 192000));
+        assert!(offs.iter().any(|m| m["at"] == 48000 && m["gate"] == 0));
         // Swing delays odd rows by 0.5 * speed * 0.5 = 1.5 ticks.
         let mut q = roll_project();
         q.write_note_at(pat, 1, 0, 48.0, 0, Some(1));
@@ -4998,12 +6991,8 @@ mod tests {
         assert_eq!(ons[1]["gate"], 0);
         let first_off = offs.iter().find(|m| m["gate"] == gate0).unwrap();
         assert_eq!(first_off["at"], 10000);
-        // The sustained row 1 off is untokened and holds to the pattern end.
-        let held_off = offs
-            .iter()
-            .find(|m| m["gate"] == 0 && m["at"] == 192000)
-            .unwrap();
-        assert_eq!(held_off["at"], 192000);
+        // The sustained row 1 note has no gate token and no scheduled end.
+        assert_eq!(offs.len(), 1);
         // Two explicit gates in a row get different tokens and keep their own
         // end frames.
         let mut q = roll_project();
@@ -5241,5 +7230,854 @@ mod tests {
         assert_eq!(on["sampleRoot"], 24.0);
         assert_eq!(on["sampleTune"], 100.0);
         assert!(on["sample"].is_object());
+    }
+
+    #[test]
+    fn gate_patterns_are_the_nine_named_and_fifty_five_euclidean_figures() {
+        let pats = gate_patterns();
+        assert_eq!(pats.len(), 64);
+        assert_eq!(pats[1], ("Offbeat".to_string(), 0xaaaa));
+        assert_eq!(pats[0].1, 0x5555);
+        let mut seen = std::collections::HashSet::new();
+        for (name, mask) in pats {
+            assert!(*mask != 0, "{name} is empty");
+            assert!(seen.insert(*mask), "{name} repeats a mask");
+        }
+        assert!(pats[9].0.starts_with("E 2/16 · r0"), "{}", pats[9].0);
+    }
+
+    #[test]
+    fn kijambiya_sends_three_parallel_gated_bands() {
+        let mut p = demo();
+        let mut dev = json!({
+            "kind": "kijambiya", "on": true, "active": true,
+            "bands": [kijambiya_default_band(0), kijambiya_default_band(1), kijambiya_default_band(2)],
+            "patternOn": true, "manual": 0,
+            "gateShift": 2, "gateSwing": 0.1, "gateSync": 4, "sweepSync": 3,
+            "spread": 0.66, "lfoWave": 5, "dry": 0.2, "master": 0.8,
+            "delaySync": 3, "delayTime": 0.25, "delayFeedback": 0.3, "delayPan": 0.0
+        });
+        dev["bands"][0]["div"] = json!(3);
+        dev["bands"][0]["shift"] = json!(1);
+        dev["bands"][0]["send"] = json!(0.5);
+        dev["bands"][2]["steps"] = json!(0x1234u16);
+        p.json["instruments"][0]["fx"] = json!([dev]);
+        let bpm = p.bpm();
+        let chain = filter_chain(&p, 0);
+        let stages = chain["stages"].as_array().expect("three stages");
+        assert_eq!(stages.len(), 3);
+        for (i, s) in stages.iter().enumerate() {
+            assert_eq!(s["group"], 1);
+            assert_eq!(s["bankLead"], i == 0);
+            assert_eq!(s["wave"], 5);
+            assert_eq!(s["gate"]["swing"], 0.1);
+            assert!((s["ph"].as_f64().unwrap() - i as f64 * 0.66 / 3.0).abs() < 1e-9);
+            assert!((s["rate"].as_f64().unwrap() - sync_hz(bpm, 3)).abs() < 1e-9);
+        }
+        assert_eq!(stages[0]["t"], 2);
+        assert_eq!(stages[1]["t"], 1);
+        assert_eq!(stages[2]["t"], 0);
+        assert_eq!(stages[0]["fc"], 180.0);
+        assert_eq!(stages[1]["fc"], 900.0);
+        assert_eq!(stages[2]["fc"], 4200.0);
+        assert_eq!(stages[0]["gate"]["steps"], 0xaaaa);
+        assert_eq!(stages[2]["gate"]["steps"], 0x1234);
+        assert_eq!(stages[0]["gate"]["shift"], 3);
+        assert_eq!(stages[1]["gate"]["shift"], 2);
+        assert!((stages[0]["gate"]["rate"].as_f64().unwrap() - sync_hz(bpm, 4) * 2.0).abs() < 1e-9);
+        assert!((stages[1]["gate"]["rate"].as_f64().unwrap() - sync_hz(bpm, 4)).abs() < 1e-9);
+        assert_eq!(stages[0]["outDry"], 0.2);
+        assert_eq!(stages[1]["outDry"], 0.0);
+        assert_eq!(stages[0]["outMaster"], 0.8);
+        assert_eq!(stages[1]["outMaster"], 1.0);
+        let delay = 0.5 * 60.0 / bpm;
+        assert!((stages[0]["outDelayTime"].as_f64().unwrap() - delay).abs() < 1e-9);
+        assert_eq!(stages[1]["outDelayTime"], 0.0);
+        assert!(stages[0]["env"].is_object());
+        assert!(stages[0]["gate"]["a"].is_number());
+    }
+
+    #[test]
+    fn kijambiya_manual_hold_pattern_and_device_state_shape_the_chain() {
+        let mut p = demo();
+        let mut dev = json!({
+            "kind": "kijambiya", "on": true, "active": true,
+            "bands": [kijambiya_default_band(0), kijambiya_default_band(1), kijambiya_default_band(2)]
+        });
+        dev["bands"][1]["steps"] = json!(0x00ffu16);
+        dev["manual"] = json!(2);
+        p.json["instruments"][0]["fx"] = json!([dev.clone()]);
+        let chain = filter_chain(&p, 0);
+        assert_eq!(chain["stages"][0]["gate"]["steps"], 0xaaaa);
+        assert_eq!(chain["stages"][1]["gate"]["steps"], 0xffff);
+        assert_eq!(chain["stages"][2]["gate"]["steps"], 0xaaaa);
+
+        // Pattern off: only the manually held band opens.
+        dev["patternOn"] = json!(false);
+        p.json["instruments"][0]["fx"] = json!([dev.clone()]);
+        let chain = filter_chain(&p, 0);
+        assert_eq!(chain["stages"][0]["gate"]["steps"], 0);
+        assert_eq!(chain["stages"][1]["gate"]["steps"], 0xffff);
+        assert_eq!(chain["stages"][2]["gate"]["steps"], 0);
+
+        // Two live banks get different group ids; a bypassed device adds none.
+        dev["manual"] = json!(0);
+        p.json["instruments"][0]["fx"] = json!([
+            dev.clone(),
+            {"kind": "filtermangler", "on": true, "active": true, "cutoff": 500.0},
+            dev.clone(),
+            {"kind": "kijambiya", "on": false, "active": true, "bands": []},
+            {"kind": "kijambiya", "on": true, "active": false, "bands": []}
+        ]);
+        let chain = filter_chain(&p, 0);
+        let stages = chain["stages"].as_array().unwrap();
+        assert_eq!(stages.len(), 7);
+        assert_eq!(stages[0]["group"], 1);
+        assert_eq!(stages[3]["group"], 0);
+        assert_eq!(stages[4]["group"], 2);
+        assert_eq!(stages[4]["bankLead"], true);
+    }
+
+    #[test]
+    fn held_manual_gates_never_reach_a_saved_or_loaded_project() {
+        let mut p = demo();
+        let mut dev = json!({"kind": "kijambiya", "on": true, "active": true, "manual": 5});
+        dev["bands"] = json!([kijambiya_default_band(0), kijambiya_default_band(1), kijambiya_default_band(2)]);
+        p.json["instruments"][0]["fx"] = json!([dev]);
+        assert_eq!(p.json["instruments"][0]["fx"][0]["manual"], 5);
+        let reloaded = Project::from_json_str(&serde_json::to_string(&p.json).unwrap()).unwrap();
+        assert_eq!(reloaded.json["instruments"][0]["fx"][0]["manual"], 0);
+        let path = std::env::temp_dir().join(format!("daruma-manual-{}.drmi", std::process::id()));
+        p.save(&path).unwrap();
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(saved["instruments"][0]["fx"][0]["manual"], 0);
+    }
+
+    #[test]
+    fn legacy_kijambiya_names_still_build_the_bank() {
+        let mut p = demo();
+        p.json["instruments"][0]["fx"] = json!([{
+            "kind": "alligator", "on": true, "active": true,
+            "bands": [kijambiya_default_band(0), kijambiya_default_band(1), kijambiya_default_band(2)]
+        }]);
+        let chain = filter_chain(&p, 0);
+        assert_eq!(chain["stages"].as_array().unwrap().len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    fn demo() -> Project {
+        Project {
+            json: json!({
+                "title": "Test",
+                "bpm": 120,
+                "speed": 6,
+                "masterGain": 0.9,
+                "tuning": { "name": "12-EDO", "type": "edo", "divisions": 12, "periodCents": 1200, "rootHz": 16.351597831287414, "steps": null },
+                "tracks": [ { "name": "Kick", "gain": 0.9, "voices": 4 } ],
+                "instruments": [ { "name": "Bass", "wave": "saw", "attack": 0.004, "decay": 0.2, "sustain": 0.5, "release": 0.1, "cutoff": 900, "res": 0.3, "gain": 0.55, "pan": 0.5 } ],
+                "patterns": [ { "name": "P0", "lines": 2, "rows": [
+                    [ { "note": 36, "inst": 0, "vol": 56, "fx": null } ],
+                    [ { "note": null, "inst": null, "vol": null, "fx": null } ],
+                ] } ],
+                "order": [0]
+            }),
+        }
+    }
+
+    fn count(msgs: &[Value], t: &str) -> usize {
+        msgs.iter().filter(|m| m["t"] == t).count()
+    }
+
+    /// The native schedule for the example song, checked against the output of
+    /// the web `Sequencer` on the same file at 48 kHz: 28 order slots, 1792
+    /// rows, 4648 events and 9 773 568 frames.
+    #[test]
+    fn techno_01_schedule_matches_the_web_sequencer() {
+        let text = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/Techno 01.drmi"
+        ));
+        let p = Project::from_json_str(text).unwrap();
+        let (msgs, marks, total) = schedule_song(&p, 48_000.0, 0);
+        assert_eq!(marks.len(), 1792);
+        assert_eq!(total, 9_773_568);
+        assert_eq!(count(&msgs, "on"), 2308);
+        assert_eq!(count(&msgs, "vol"), 2028);
+        assert_eq!(count(&msgs, "off"), 312);
+        assert_eq!(count(&msgs, "bend"), 0);
+        assert_eq!(count(&msgs, "vib"), 0);
+        assert_eq!(count(&msgs, "tfilt"), 0);
+        let ev = msgs.iter().filter(|m| m.get("at").is_some()).count();
+        assert_eq!(ev, 4648);
+        // Setup: 8 instrument chains, 8 tracks with their voice counts, the
+        // two audio lanes (18 and 19), and one tempo message with the song's
+        // tempo because the file has no tempo lane.
+        assert_eq!(count(&msgs, "chain"), 8);
+        assert_eq!(count(&msgs, "trackvoices"), 8);
+        assert_eq!(count(&msgs, "trk"), 10);
+        assert!(msgs.iter().any(|m| m["t"] == "trk" && m["tr"] == 18));
+        assert!(msgs.iter().any(|m| m["t"] == "trk" && m["tr"] == 19));
+        let tempo: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "tempo").collect();
+        assert_eq!(tempo.len(), 1);
+        assert_eq!(tempo[0]["bpm"], 132.0);
+        assert!(tempo[0].get("at").is_none());
+
+        // Row 0, track 0: vol column 56 sets 0.875, then the note on inst 5
+        // carries the J drive step (0x13, 48) as a lowpass stage held wide
+        // open at 20000 Hz with resonance 0 and drive 48/255.
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let first = ons[0];
+        assert_eq!(first["at"], 0);
+        assert_eq!(first["trk"], 0);
+        assert_eq!(first["inst"], 5);
+        assert_eq!(first["deg"], 36.0);
+        assert!((first["vel"].as_f64().unwrap() - 0.875).abs() < 1e-9);
+        assert_eq!(first["gate"], 0);
+        assert!(first.get("cut").is_none());
+        let stages = first["filt"]["stages"].as_array().unwrap();
+        assert_eq!(stages.len(), 1);
+        assert_eq!(stages[0]["t"], 0);
+        assert_eq!(stages[0]["fc"], 20000.0);
+        assert_eq!(stages[0]["res"], 0.0);
+        assert!((stages[0]["drive"].as_f64().unwrap() - 48.0 / 255.0).abs() < 1e-9);
+        assert!(first["filt"]["gate"].is_null());
+        assert!(first["filt"]["duck"].is_null());
+        assert!(first["sample"].is_null());
+        assert_eq!(first["src"], 0);
+        let first_vol = msgs
+            .iter()
+            .find(|m| m["t"] == "vol" && m["at"] == 0 && m["trk"] == 0)
+            .unwrap();
+        assert!((first_vol["v"].as_f64().unwrap() - 0.875).abs() < 1e-9);
+
+        // A len cell turns into a gate token and an explicit off: the first
+        // one is track 3's 3-tick note (3 * 909 frames at 132 BPM).
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        assert_eq!(offs.iter().filter(|m| m["gate"] == 0).count(), 2);
+        assert_eq!(offs.iter().filter(|m| m["gate"] != 0).count(), 310);
+        let gated: Vec<&&Value> = ons.iter().filter(|m| m["gate"] == 1).collect();
+        assert_eq!(gated.len(), 1);
+        assert_eq!(gated[0]["at"], 1_407_132);
+        assert_eq!(gated[0]["trk"], 3);
+        let off1 = offs.iter().find(|m| m["gate"] == 1).unwrap();
+        assert_eq!(off1["at"], 1_409_859);
+        assert_eq!(off1["trk"], 3);
+        assert_eq!(off1["inst"], 0);
+
+        // A dup cell repeats its attack every 2 ticks with 60% level each
+        // time: 0.65625, 0.39375, 0.23625 on track 1 (inst 6, degree 48).
+        let run: Vec<&Value> = ons
+            .iter()
+            .filter(|m| {
+                m["trk"] == 1
+                    && m["inst"] == 6
+                    && m["deg"] == 48.0
+                    && m["at"].as_u64().unwrap() >= 1_418_000
+                    && m["at"].as_u64().unwrap() <= 1_422_000
+            })
+            .copied()
+            .collect();
+        assert_eq!(run.len(), 3);
+        assert_eq!(run[0]["at"], 1_418_040);
+        assert_eq!(run[1]["at"], 1_419_858);
+        assert_eq!(run[2]["at"], 1_421_676);
+        assert!((run[0]["vel"].as_f64().unwrap() - 0.65625).abs() < 1e-9);
+        assert!((run[1]["vel"].as_f64().unwrap() - 0.39375).abs() < 1e-9);
+        assert!((run[2]["vel"].as_f64().unwrap() - 0.23625).abs() < 1e-9);
+
+        // A chord cell with len: the three voices share gate 67, the previous
+        // chord is released on the same frame, and one off ends all voices.
+        let at = 2_825_172i64;
+        let chord: Vec<&&Value> = ons
+            .iter()
+            .filter(|m| m["at"] == at && m["trk"] == 4)
+            .collect();
+        assert_eq!(chord.len(), 3);
+        let degs: Vec<f64> = chord.iter().map(|m| m["deg"].as_f64().unwrap()).collect();
+        assert_eq!(degs, vec![36.0, 39.0, 43.0]);
+        assert!(chord.iter().all(|m| m["gate"] == 67 && m["inst"] == 3));
+        assert!(offs
+            .iter()
+            .any(|m| m["at"] == at && m["trk"] == 4 && m["gate"] == 0));
+        let end = offs.iter().find(|m| m["gate"] == 67).unwrap();
+        assert_eq!(end["at"], 2_827_899);
+        assert_eq!(end["trk"], 4);
+        assert_eq!(end["inst"], 3);
+    }
+
+    fn blank_cell() -> Value {
+        json!({ "note": null, "inst": null, "vol": null, "fx": null })
+    }
+
+    #[test]
+    fn schedule_follows_tempo_lane_swing_and_explicit_gates() {
+        let mut p = demo();
+        p.add_track("Second");
+        let cell = blank_cell();
+        let rows: Vec<Value> = (0..8).map(|_| json!([cell.clone(), cell.clone()])).collect();
+        p.json["patterns"][0]["lines"] = json!(8);
+        p.json["patterns"][0]["rows"] = Value::Array(rows);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        p.json["swing"] = json!(0.3);
+        p.json["tempoLane"] = json!([{"row": 0, "bpm": 100.0}, {"row": 4, "bpm": 150.0}]);
+        p.json["tracks"][0]["swing"] = json!(0.0);
+        // Row 0: a 3-tick gate at 100 BPM (tick 1200) ends at 3600.
+        p.json["patterns"][0]["rows"][0][0] =
+            json!({"note": 36, "inst": 0, "vol": 64, "fx": null, "len": 3});
+        // Row 1 on track 1 swings: 0.3 * speed 4 * 0.5 = 0.6 tick (720 frames).
+        p.json["patterns"][0]["rows"][1][1] = json!({"note": 50, "inst": 0, "vol": 64, "fx": null});
+        // Row 3 on track 0 (no swing): a 6-tick gate crosses the tempo point.
+        p.json["patterns"][0]["rows"][3][0] =
+            json!({"note": 40, "inst": 0, "vol": 64, "fx": null, "len": 6});
+        // Row 7: sustained to the pattern end; no off at the end.
+        p.json["patterns"][0]["rows"][7][0] = json!({"note": 43, "inst": 0, "vol": 64, "fx": null});
+        let (msgs, _, total) = schedule_song(&p, 48_000.0, 0);
+        // Rows 0-3 at 100 BPM: 1200 * 4 = 4800 frames a row; rows 4-7 at
+        // 150 BPM: 800 * 4 = 3200 frames a row; total 4 * 4800 + 4 * 3200.
+        assert_eq!(total, 32_000);
+        let tempo: Vec<&Value> = msgs
+            .iter()
+            .filter(|m| m["t"] == "tempo" && m.get("at").is_some())
+            .collect();
+        assert_eq!(tempo.len(), 2);
+        assert_eq!(tempo[0]["at"], 0);
+        assert_eq!(tempo[0]["bpm"], 100.0);
+        assert_eq!(tempo[1]["at"], 19_200);
+        assert_eq!(tempo[1]["bpm"], 150.0);
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        assert_eq!(ons.len(), 4);
+        assert_eq!(ons[0]["at"], 0);
+        let g0 = ons[0]["gate"].as_u64().unwrap();
+        assert_eq!(offs.iter().find(|m| m["gate"] == g0).unwrap()["at"], 3600);
+        // Row 1 on track 1 swings: 4800 + round(0.6 tick * 1200) = 5520.
+        assert_eq!(ons[1]["at"], 5520);
+        // Row 3 (frame 14 400, no track swing) 6 ticks: 4 ticks at 100 BPM =
+        // 4800 frames, then 2 ticks at 150 BPM = 2/4 * 0.066667 s = 1600 frames.
+        assert_eq!(ons[2]["at"], 14_400);
+        let g3 = ons[2]["gate"].as_u64().unwrap();
+        assert_eq!(
+            offs.iter().find(|m| m["gate"] == g3).unwrap()["at"],
+            14_400 + 6400
+        );
+        // Row 7 starts at 19 200 + 3 * 3200 = 28 800 and is sustained.
+        assert_eq!(ons[3]["at"], 28_800);
+        assert!(!offs.iter().any(|m| m["gate"] == 0));
+    }
+
+    #[test]
+    fn schedule_plays_clips_with_windows_fades_and_lane_mutes() {
+        let mut p = demo();
+        let cell = blank_cell();
+        let rows: Vec<Value> = (0..4).map(|_| json!([cell.clone()])).collect();
+        p.json["patterns"][0]["lines"] = json!(4);
+        p.json["patterns"][0]["rows"] = Value::Array(rows);
+        p.json["order"] = json!([0]);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        // One second of silence at 48 kHz (192000 bytes = 64000 base64
+        // groups), as the base64 the project stores.
+        p.json["samples"] = json!({
+            "smp": { "name": "S", "rate": 48000.0, "ch": 1, "d": "AAAA".repeat(64000) }
+        });
+        p.json["instruments"] = json!([
+            { "name": "Bass", "wave": "saw", "attack": 0.004, "decay": 0.2, "sustain": 0.5, "release": 0.1, "cutoff": 900, "res": 0.3, "gain": 0.55, "pan": 0.5 },
+            { "name": "Sampler", "wave": "sine", "attack": 0.002, "decay": 0.1, "sustain": 1.0, "release": 0.05, "cutoff": 20000, "res": 0.1, "gain": 1.0, "pan": 0.5, "source": "sample",
+              "zones": [{ "sampleId": "smp", "lo": 0, "hi": 127, "root": 60, "mute": false, "gain": 0, "tune": 0, "velLo": 0, "velHi": 127, "start": 0, "end": 0, "loop": { "on": false, "start": 0, "end": 0 } }],
+              "fx": [] }
+        ]);
+        p.json["audioTracks"] = json!([
+            { "name": "Audio 1", "gain": 0.8, "mute": false, "punch": false, "punchIn": 0, "punchOut": 64 },
+            { "name": "Audio 2", "gain": 0.6, "mute": true, "punch": false, "punchIn": 0, "punchOut": 64 }
+        ]);
+        p.json["clips"] = json!([
+            // Lane 0: one-row fade in and out, one row offset, +300 cents, 1.5x stretch.
+            { "sampleId": "smp", "row": 0, "rows": 4, "gain": 0.8, "track": 0, "fadeIn": 1, "fadeOut": 1, "offset": 1, "pitch": 300, "stretch": 1.5, "mode": "resample" },
+            // Lane 1 is muted: the clip starts at level zero.
+            { "sampleId": "smp", "row": 0, "rows": 2, "gain": 0.9, "track": 1 },
+            // No lane: the original clip channel 17, from row 2.
+            { "sampleId": "smp", "row": 2, "rows": 2, "gain": 0.6 }
+        ]);
+        let (msgs, _, total) = schedule_song(&p, 48_000.0, 0);
+        // 120 BPM: 1000 frames a tick, 4000 frames a row, 4 rows.
+        assert_eq!(total, 4 * 4000);
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let c0 = ons[0];
+        assert_eq!(c0["trk"], 18);
+        assert_eq!(c0["inst"], 1);
+        assert_eq!(c0["deg"], 60.0);
+        assert_eq!(c0["at"], 0);
+        assert_eq!(c0["src"], 1);
+        assert_eq!(c0["sample"]["loop"], false);
+        // Fade in over one row: row 0 gain = 0.8 * 1/2.
+        assert!((c0["vel"].as_f64().unwrap() - 0.4).abs() < 1e-9);
+        let ratio = c0["sample"]["ratio"].as_f64().unwrap();
+        assert!((ratio - 2f64.powf(300.0 / 1200.0) * 1.5).abs() < 1e-6);
+        // One row of offset at 120 BPM: 4000 frames of a 48000-frame buffer.
+        assert!((c0["sample"]["start"].as_f64().unwrap() - 4000.0 / 48000.0).abs() < 1e-6);
+        assert_eq!(c0["sample"]["end"], 1.0);
+        assert_eq!(c0["sample"]["psKey"], "clip:0");
+        let gate0 = c0["gate"].as_u64().unwrap();
+        // Clip gate tokens count one ahead of the note gates.
+        assert_eq!(gate0, 2);
+        // Row 1: the fade-in ends and the envelope reaches 0.8.
+        let vols: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "vol").collect();
+        let v1 = vols
+            .iter()
+            .find(|m| m["at"] == 4000 && m["trk"] == 18)
+            .expect("clip level row 1");
+        assert!((v1["v"].as_f64().unwrap() - 0.8).abs() < 1e-9);
+        // The muted lane 1 clip starts at zero on row 0 and stops at row 2;
+        // lane 0 holds 0.8 and the clip on channel 17 starts at 0.6 on row 2.
+        let c1 = ons.iter().find(|m| m["trk"] == 19).unwrap();
+        assert_eq!(c1["at"], 0);
+        assert_eq!(c1["vel"], 0.0);
+        assert_eq!(c1["gate"], 3);
+        let c2 = ons.iter().find(|m| m["trk"] == 17).unwrap();
+        assert_eq!(c2["at"], 8000);
+        assert_eq!(c2["vel"], 0.6);
+        assert_eq!(c2["gate"], 4);
+        // Row 3: the lane 0 fade-out halves its level.
+        let v3 = vols
+            .iter()
+            .find(|m| m["at"] == 12000 && m["trk"] == 18)
+            .expect("clip fade out");
+        assert!((v3["v"].as_f64().unwrap() - 0.4).abs() < 1e-9);
+        assert!(!vols.iter().any(|m| m["trk"] == 19));
+        // The lane 0 clip's gate ends at row 4 = 16000 frames; the muted lane
+        // stops at row 2; the song closes every clip channel at its last tick.
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        assert!(offs
+            .iter()
+            .any(|m| m["at"] == 16000 && m["trk"] == 18 && m["gate"] == gate0));
+        assert!(offs.iter().any(|m| m["at"] == 8000 && m["trk"] == 19 && m["gate"] == 3));
+        assert!(offs.iter().any(|m| m["at"] == 16000 && m["trk"] == 17 && m["gate"] == 4));
+        for tr in [17, 18, 19] {
+            assert!(offs.iter().any(|m| m["at"] == 15_000 && m["trk"] == tr));
+        }
+    }
+
+    #[test]
+    fn schedule_fx_commands_emit_volumes_pitch_vibrato_and_step_filters() {
+        let mut p = demo();
+        let cell = blank_cell();
+        let rows: Vec<Value> = (0..10).map(|_| json!([cell.clone()])).collect();
+        p.json["patterns"][0]["lines"] = json!(10);
+        p.json["patterns"][0]["rows"] = Value::Array(rows);
+        p.json["order"] = json!([0]);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        p.json["tracks"][0]["swing"] = json!(0.0);
+        p.json["instruments"].as_array_mut().unwrap().push(json!({
+            "name": "Second", "wave": "saw", "attack": 0.004, "decay": 0.2, "sustain": 0.5,
+            "release": 0.1, "cutoff": 900, "res": 0.3, "gain": 0.55, "pan": 0.5
+        }));
+        let row = |r: usize| p.json["patterns"][0]["rows"][r][0].clone();
+        let _ = row;
+        p.json["patterns"][0]["rows"][0][0] =
+            json!({"note": 48, "inst": 0, "vol": 64, "fx": {"cmd": 10, "val": 96}});
+        p.json["patterns"][0]["rows"][1][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 5, "val": 0x28}});
+        p.json["patterns"][0]["rows"][2][0] =
+            json!({"note": 50, "inst": 0, "vol": null, "fx": {"cmd": 14, "val": 153}});
+        p.json["patterns"][0]["rows"][3][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 1, "val": 8}});
+        p.json["patterns"][0]["rows"][4][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 4, "val": 0x47}});
+        p.json["patterns"][0]["rows"][6][0] = json!({"note": 52, "inst": 1, "vol": null, "fx": null});
+        p.json["patterns"][0]["rows"][7][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 19, "val": 48}});
+        p.json["patterns"][0]["rows"][8][0] = json!({"note": -1, "inst": null, "vol": null, "fx": null});
+        p.json["patterns"][0]["rows"][9][0] = json!({"note": -2, "inst": null, "vol": null, "fx": null});
+        let (msgs, _, total) = schedule_song(&p, 48_000.0, 0);
+        // 120 BPM: 1000 frames a tick, 4000 frames a row, 10 rows.
+        assert_eq!(total, 40_000);
+        // Row 0: volume column 1.0, then A 96 = 150% shapes the note-on.
+        let vol: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "vol").collect();
+        let at0: Vec<&&Value> = vol.iter().filter(|m| m["at"] == 0).collect();
+        assert_eq!(at0.len(), 2);
+        assert!((at0[0]["v"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+        assert!((at0[1]["v"].as_f64().unwrap() - 1.5).abs() < 1e-9);
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        assert_eq!(ons.len(), 3);
+        assert!((ons[0]["vel"].as_f64().unwrap() - 1.5).abs() < 1e-9);
+        assert_eq!(ons[0]["at"], 0);
+        // Row 1 (frame 4000): the volume slide (0x28 = down 8) folds the
+        // level into the note (1.5 clamped to 1.0) and steps down 8/48 a
+        // tick on ticks 1..3.
+        for (i, want) in [(0, 0.875), (1, 0.75), (2, 0.625)] {
+            let m = vol.iter().find(|m| m["at"] == 5000 + i as u64 * 1000).unwrap();
+            assert!((m["v"].as_f64().unwrap() - want).abs() < 1e-9);
+        }
+        // Row 2 (frame 8000): E 153 detunes +25 cents; row 3 slides 8 cents
+        // a tick on ticks 0..3 = 12000, 13000, 14000, 15000.
+        let bends: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "bend").collect();
+        let at_row2 = bends.iter().find(|m| m["at"] == 8000).unwrap();
+        assert_eq!(at_row2["cents"], 25.0);
+        let want = [33.0, 41.0, 49.0, 57.0];
+        for (i, cents) in want.iter().enumerate() {
+            let m = bends
+                .iter()
+                .find(|m| m["at"] == 12_000 + i as u64 * 1000)
+                .unwrap();
+            assert!((m["cents"].as_f64().unwrap() - cents).abs() < 1e-9);
+        }
+        // Row 4 (frame 16000): vibrato speed 4 * 0.9 + 0.4 = 4.0, depth
+        // 7 * 9 = 63, written each tick of the row; it stops at the next note
+        // (row 6, with a bend back to 0 cents and vibrato depth 0).
+        let vibs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "vib").collect();
+        assert_eq!(vibs.len(), 5);
+        for (i, at) in [16_000u64, 17_000, 18_000, 19_000].iter().enumerate() {
+            let m = vibs.iter().find(|m| m["at"] == *at).unwrap();
+            assert_eq!(m["speed"], 4.0);
+            assert_eq!(m["depth"], 63.0);
+            assert_eq!(vibs[i]["at"], *at);
+        }
+        let stop = vibs.iter().find(|m| m["at"] == 24_000).unwrap();
+        assert_eq!(stop["speed"], 0.0);
+        assert_eq!(stop["depth"], 0.0);
+        assert!(bends.iter().any(|m| m["at"] == 24_000 && m["cents"] == 0.0));
+        // Row 6 (frame 24000): new note on instrument 1; row 7 (frame 28000):
+        // J drive on the held note sends a tfilt with its stage at the head.
+        let on6 = ons.iter().find(|m| m["at"] == 24_000).unwrap();
+        assert_eq!(on6["inst"], 1);
+        let tfilt: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "tfilt").collect();
+        assert_eq!(tfilt.len(), 1);
+        assert_eq!(tfilt[0]["at"], 28_000);
+        assert_eq!(tfilt[0]["inst"], 1);
+        assert_eq!(tfilt[0]["trk"], 0);
+        let stages = tfilt[0]["filt"]["stages"].as_array().unwrap();
+        assert_eq!(stages.len(), 1);
+        assert_eq!(stages[0]["fc"], 20000.0);
+        assert_eq!(stages[0]["res"], 0.0);
+        assert!((stages[0]["drive"].as_f64().unwrap() - 48.0 / 255.0).abs() < 1e-9);
+        assert!(tfilt[0]["filt"]["gate"].is_null());
+        // Rows 8 and 9 (frames 32000, 36000): note-off and note-cut cells
+        // release the sounding voice.
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        assert_eq!(offs.len(), 2);
+        assert_eq!(offs[0]["at"], 32_000);
+        assert_eq!(offs[0]["inst"], 1);
+        assert_eq!(offs[0]["gate"], 0);
+        assert_eq!(offs[1]["at"], 36_000);
+        assert_eq!(offs[1]["inst"], 1);
+        assert_eq!(offs[1]["gate"], 0);
+    }
+
+    #[test]
+    fn schedule_f_speed_and_tempo_keep_row_lengths() {
+        let mut p = demo();
+        let cell = blank_cell();
+        let rows: Vec<Value> = (0..8).map(|_| json!([cell.clone()])).collect();
+        p.json["patterns"][0]["lines"] = json!(8);
+        p.json["patterns"][0]["rows"] = Value::Array(rows);
+        p.json["order"] = json!([0]);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        p.json["tracks"][0]["swing"] = json!(0.0);
+        p.json["patterns"][0]["rows"][0][0] =
+            json!({"note": 48, "inst": 0, "vol": 64, "fx": null});
+        // Row 1: F 05 sets speed 5 at the row's own tick 0, so that row and
+        // the next ones run 5 ticks.
+        p.json["patterns"][0]["rows"][1][0] =
+            json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 15, "val": 5}});
+        // Row 2: a 4-tick gate, plus F 5A = tempo 90 from row 3 on.
+        p.json["patterns"][0]["rows"][2][0] =
+            json!({"note": 50, "inst": 0, "vol": null, "len": 4, "fx": {"cmd": 15, "val": 90}});
+        p.json["patterns"][0]["rows"][3][0] =
+            json!({"note": 52, "inst": 0, "vol": 64, "fx": null});
+        p.json["patterns"][0]["rows"][4][0] =
+            json!({"note": 55, "inst": 0, "vol": 64, "fx": null});
+        let (msgs, marks, total) = schedule_song(&p, 48_000.0, 0);
+        // Row 0: 4 ticks at 120 BPM = 4000. Rows 1 and 2: 5 ticks * 1000 =
+        // 5000 each; row 2's tempo command does not change its own ticks.
+        // Rows 3-7: tick = round(2.5 / 90 * 48000) = 1333, 5 ticks = 6665 a row.
+        assert_eq!(total, 4000 + 5000 + 5000 + 5 * 6665);
+        let frames: Vec<u64> = marks.iter().map(|m| m.frame).collect();
+        assert_eq!(
+            frames,
+            vec![0, 4000, 9000, 14000, 20665, 27330, 33995, 40660]
+        );
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        assert_eq!(ons.len(), 4);
+        assert_eq!(ons[0]["at"], 0);
+        assert_eq!(ons[1]["at"], 9000);
+        let gate2 = ons[1]["gate"].as_u64().unwrap();
+        assert!(gate2 > 0);
+        // Row 2's note is 4 ticks at the row's own 120 BPM: 9000 + 4000.
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        assert_eq!(
+            offs.iter().find(|m| m["gate"] == gate2).unwrap()["at"],
+            13_000
+        );
+        assert_eq!(ons[2]["at"], 14_000);
+        assert_eq!(ons[3]["at"], 20_665);
+        // One tempo event on row 3, the first row that hears 90 BPM.
+        let tempo: Vec<&Value> = msgs
+            .iter()
+            .filter(|m| m["t"] == "tempo" && m.get("at").is_some())
+            .collect();
+        assert_eq!(tempo.len(), 1);
+        assert_eq!(tempo[0]["at"], 14_000);
+        assert_eq!(tempo[0]["bpm"], 90.0);
+    }
+
+    #[test]
+    fn schedule_jump_break_and_track_routes_follow_the_order() {
+        let mut p = demo();
+        p.add_track("Second");
+        p.add_instrument("Second");
+        p.json["tracks"][1]["inst"] = json!(1);
+        let mk = || -> Value {
+            json!({
+                "name": "P", "lines": 4,
+                "rows": (0..4).map(|_| json!([blank_cell(), blank_cell()])).collect::<Vec<_>>()
+            })
+        };
+        let mut p0 = mk();
+        p0["rows"][0][0] = json!({"note": 48, "inst": 0, "vol": 64, "fx": null});
+        p0["rows"][1][1] = json!({"note": 43, "inst": 0, "vol": 64, "fx": null});
+        // A cell naming an instrument the song does not have plays the first.
+        p0["rows"][2][0] = json!({"note": 45, "inst": 7, "vol": 64, "fx": null});
+        p0["rows"][3][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 12, "val": 1}});
+        let mut p1 = mk();
+        p1["rows"][1][0] = json!({"note": 50, "inst": 0, "vol": 64, "fx": null});
+        p1["rows"][3][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 11, "val": 3}});
+        let mut p2 = mk();
+        p2["rows"][0][0] = json!({"note": 55, "inst": 0, "vol": 64, "fx": null});
+        let mut p3 = mk();
+        p3["rows"][0][0] = json!({"note": 60, "inst": 0, "vol": 64, "fx": null});
+        p3["rows"][2][0] = json!({"note": 62, "inst": 0, "vol": 64, "fx": null});
+        p.json["patterns"] = json!([p0, p1, p2, p3]);
+        p.json["order"] = json!([0, 1, 2, 3]);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        p.json["tracks"][0]["swing"] = json!(0.0);
+        p.json["tracks"][1]["swing"] = json!(0.0);
+        let (msgs, marks, total) = schedule_song(&p, 48_000.0, 0);
+        let flow: Vec<(usize, usize)> = marks.iter().map(|m| (m.order, m.row)).collect();
+        // Slot 0 rows 0..3, break to row 1 of slot 1, jump to slot 3; slot 2
+        // is skipped.
+        assert_eq!(
+            flow,
+            vec![
+                (0, 0), (0, 1), (0, 2), (0, 3),
+                (1, 1), (1, 2), (1, 3),
+                (3, 0), (3, 1), (3, 2), (3, 3),
+            ]
+        );
+        assert_eq!(total, 11 * 4000);
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let ats: Vec<u64> = ons.iter().map(|m| m["at"].as_u64().unwrap()).collect();
+        assert_eq!(ats, vec![0, 4000, 8000, 16_000, 28_000, 36_000]);
+        // Track 1 routes its notes to instrument 1 over the cell's choice.
+        assert_eq!(ons[1]["inst"], 1);
+        assert_eq!(ons[1]["deg"], 43.0);
+        // The out-of-range cell instrument falls back to instrument 0.
+        assert_eq!(ons[2]["inst"], 0);
+        assert_eq!(ons[2]["deg"], 45.0);
+        assert_eq!(ons[3]["deg"], 50.0);
+        assert_eq!(ons[4]["deg"], 60.0);
+        assert_eq!(ons[5]["deg"], 62.0);
+    }
+
+    #[test]
+    fn schedule_fade_arpeggio_and_window_bytes_shape_held_voices() {
+        let mut p = demo();
+        let cell = blank_cell();
+        let rows: Vec<Value> = (0..6).map(|_| json!([cell.clone()])).collect();
+        p.json["patterns"][0]["lines"] = json!(6);
+        p.json["patterns"][0]["rows"] = Value::Array(rows);
+        p.json["order"] = json!([0]);
+        p.json["bpm"] = json!(120.0);
+        p.json["speed"] = json!(4.0);
+        p.json["tracks"][0]["swing"] = json!(0.0);
+        p.json["samples"] = json!({
+            "smp": { "name": "S", "rate": 48000.0, "ch": 1, "d": "AAAA".repeat(64000) }
+        });
+        p.json["instruments"].as_array_mut().unwrap().push(json!({
+            "name": "Sampler", "wave": "sine", "attack": 0.002, "decay": 0.1, "sustain": 1.0,
+            "release": 0.05, "cutoff": 20000, "res": 0.1, "gain": 1.0, "pan": 0.5, "source": "sample",
+            "zones": [{ "sampleId": "smp", "lo": 0, "hi": 127, "root": 60, "mute": false, "gain": 0,
+                "tune": 0, "velLo": 0, "velHi": 127, "start": 0, "end": 0,
+                "loop": { "on": false, "start": 0, "end": 0 } }],
+            "fx": []
+        }));
+        // Row 0: arpeggio 0x47 on the note's own row (third, then fifth).
+        p.json["patterns"][0]["rows"][0][0] =
+            json!({"note": 48, "inst": 0, "vol": 64, "fx": {"cmd": 0, "val": 0x47}});
+        // Row 1: a 4-tick fade out: 0.75, 0.5, 0.25, 0.
+        p.json["patterns"][0]["rows"][1][0] =
+            json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 0x15, "val": 4}});
+        // Row 2: a sample note on instrument 1; rows 3-5 move its window.
+        p.json["patterns"][0]["rows"][2][0] = json!({"note": 50, "inst": 1, "vol": null, "fx": null});
+        p.json["patterns"][0]["rows"][3][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 9, "val": 128}});
+        p.json["patterns"][0]["rows"][4][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 7, "val": 200}});
+        p.json["patterns"][0]["rows"][5][0] = json!({"note": null, "inst": null, "vol": null, "fx": {"cmd": 13, "val": 60}});
+        let (msgs, _, total) = schedule_song(&p, 48_000.0, 0);
+        assert_eq!(total, 6 * 4000);
+        let bends: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "bend").collect();
+        let cents: Vec<f64> = bends.iter().map(|m| m["cents"].as_f64().unwrap()).collect();
+        assert_eq!(cents.len(), 4);
+        for (i, want) in [0.0, 400.0, 700.0, 0.0].iter().enumerate() {
+            assert!((cents[i] - want).abs() < 1e-6);
+            assert_eq!(bends[i]["at"], i as u64 * 1000);
+        }
+        let vol: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "vol").collect();
+        for (i, want) in [0.75, 0.5, 0.25, 0.0].iter().enumerate() {
+            let m = vol
+                .iter()
+                .find(|m| m["at"] == 4000 + i as u64 * 1000)
+                .unwrap();
+            assert!((m["v"].as_f64().unwrap() - want).abs() < 1e-9);
+        }
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let sample_on = ons.iter().find(|m| m["at"] == 8000).unwrap();
+        assert_eq!(sample_on["inst"], 1);
+        assert_eq!(sample_on["src"], 1);
+        assert_eq!(sample_on["sample"]["id"], "smp");
+        assert_eq!(sample_on["sample"]["start"], 0.0);
+        assert_eq!(sample_on["sample"]["end"], 1.0);
+        let wins: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "win").collect();
+        assert_eq!(wins.len(), 3);
+        let w0 = wins.iter().find(|m| m["at"] == 12_000).unwrap();
+        assert_eq!(w0["inst"], 1);
+        assert!((w0["start"].as_f64().unwrap() - 128.0 / 255.0).abs() < 1e-9);
+        assert_eq!(w0["end"], 1.0);
+        let w1 = wins.iter().find(|m| m["at"] == 16_000).unwrap();
+        assert!((w1["end"].as_f64().unwrap() - 200.0 / 255.0).abs() < 1e-9);
+        let w2 = wins.iter().find(|m| m["at"] == 20_000).unwrap();
+        assert!((w2["loopEnd"].as_f64().unwrap() - 60.0 / 255.0).abs() < 1e-9);
+        assert_eq!(w2["loop"], false);
+    }
+
+    #[test]
+    fn editor_instrument_follows_track_route_cell_and_first_note() {
+        let mut p = demo();
+        p.json["instruments"] = json!([
+            { "name": "Bass", "wave": "saw" },
+            { "name": "Lead", "wave": "sine" },
+            { "name": "Pad", "wave": "tri" }
+        ]);
+        p.json["tracks"] = json!([
+            { "name": "0", "inst": 2 },
+            { "name": "1" },
+            { "name": "2" }
+        ]);
+        p.json["patterns"] = json!([{ "name": "P", "lines": 2, "rows": [
+            [
+                { "note": 36, "inst": 0, "vol": 48, "fx": null },
+                { "note": 36, "inst": 1, "vol": 48, "fx": null },
+                { "note": null, "inst": null, "vol": null, "fx": null }
+            ],
+            [
+                { "note": null, "inst": null, "vol": null, "fx": null },
+                { "note": null, "inst": null, "vol": null, "fx": null },
+                { "note": null, "inst": null, "vol": null, "fx": null }
+            ]
+        ] }]);
+        // A track route wins over the cell.
+        assert_eq!(p.edit_instrument_for_track(0, 0, 0), Some(2));
+        // Then the cell under the cursor.
+        assert_eq!(p.edit_instrument_for_track(0, 0, 1), Some(1));
+        // Then the first instrument written on the track.
+        p.json["patterns"][0]["rows"][0][2]["inst"] = json!(1);
+        assert_eq!(p.edit_instrument_for_track(0, 1, 2), Some(1));
+        // Out-of-range numbers are skipped, not clamped.
+        p.json["patterns"][0]["rows"][0][2]["inst"] = json!(9);
+        p.json["patterns"][0]["rows"][0][1]["inst"] = json!(8);
+        assert_eq!(p.edit_instrument_for_track(0, 1, 2), None);
+        assert_eq!(p.edit_instrument_for_track(0, 0, 1), None);
+        p.json["tracks"][0]["inst"] = json!(7);
+        assert_eq!(p.edit_instrument_for_track(0, 0, 0), Some(0));
+    }
+
+    #[test]
+    fn sampler_files_and_preview_follow_the_chosen_zone() {
+        let mut p = demo();
+        p.json["instruments"][0]["source"] = json!("sample");
+        p.json["samples"] = json!({
+            "s1": { "name": "Loop", "rate": 48000.0, "ch": 1, "d": crate::sampler::b64_encode(&[0u8; 32]) }
+        });
+        p.json["instruments"][0]["zones"] = json!([
+            { "sampleId": "s1", "lo": 0, "hi": 60, "root": 36, "mute": true, "gain": 0.0, "tune": 0.0,
+              "velLo": 0, "velHi": 127, "start": 0, "end": 0, "loop": {"on": false, "start": 0, "end": 0} },
+            { "sampleId": "s1", "lo": 0, "hi": 60, "root": 24, "mute": false, "gain": 0.0, "tune": 0.0,
+              "velLo": 0, "velHi": 127, "start": 0, "end": 0, "loop": {"on": false, "start": 0, "end": 0} }
+        ]);
+        // Preview plays the chosen zone even when it is muted.
+        let msg = p.zone_audition_message(0, 0, 0.85).unwrap();
+        assert_eq!(msg["t"], "on");
+        assert_eq!(msg["sample"]["id"], "s1");
+        assert_eq!(msg["deg"], 36.0);
+        assert_eq!(msg["sample"]["psKey"], "zone:0");
+        assert!(p.zone_audition_message(0, 2, 0.85).is_none());
+        // Trimming moves the windows of every zone on that sample.
+        p.json["instruments"][0]["zones"][1]["start"] = json!(4);
+        p.json["instruments"][0]["zones"][1]["end"] = json!(8);
+        p.json["instruments"][0]["zones"][1]["loop"] = json!({"on": true, "start": 4, "end": 8});
+        let old = p.trim_sample_zones("s1", 8, 2, 6);
+        assert_eq!(old.len(), 2);
+        assert_eq!((old[0].0, old[0].1), (0, 0));
+        assert_eq!((old[1].0, old[1].1), (0, 1));
+        assert_eq!(old[1].2["start"], 4);
+        assert_eq!(old[1].2["loop"]["end"], 8);
+        assert_eq!(p.json["instruments"][0]["zones"][1]["start"], 2);
+        assert_eq!(p.json["instruments"][0]["zones"][1]["end"], 0);
+        assert_eq!(p.json["instruments"][0]["zones"][1]["loop"]["start"], 2);
+        assert_eq!(p.json["instruments"][0]["zones"][1]["loop"]["end"], 0);
+        // A new sample gets a fresh id and a host message.
+        let audio = crate::sampler::SampleAudio {
+            name: "Kick".into(), rate: 48000.0, ch: 1, data: vec![0.5; 16],
+        };
+        let id = p.add_sample("Kick", &audio);
+        let msg = p.sample_message(&id).unwrap();
+        assert_eq!(msg["t"], "smp");
+        assert_eq!(msg["id"], id);
+        assert_eq!(p.sample_name(&id), "Kick");
+    }
+
+    #[test]
+    fn fx_cells_match_the_web_step_effects() {
+        let mut p = demo();
+        assert!(p.set_cell_fx(0, 1, 0, Some((16, 64))));
+        assert_eq!(p.cell_fx_pair(0, 1, 0), Some((16, 64)));
+        assert_eq!(
+            p.json["patterns"][0]["rows"][1][0]["fx"],
+            json!({"cmd": 16, "val": 64})
+        );
+        assert_eq!(crate::model::fx_text(16, 0x40), "G40");
+        assert_eq!(crate::model::fx_text(10, 0x80), "A80");
+        assert_eq!(crate::model::fx_text(15, 0xff), "FFF");
+        assert_eq!(crate::model::fx_text(31, 0), "V00");
+        assert_eq!(crate::model::fx_text(20, 1), "K01");
+        assert_eq!(crate::model::fx_name(16), "Low-pass");
+        assert_eq!(crate::model::fx_name(0x15), "Fade out");
+        assert!(crate::model::fx_name(3).contains("Glide"));
+        assert!(crate::model::fx_name(3).contains("not in native playback"));
+        assert_eq!(crate::model::fx_name(20), "FX K");
+        // Ranges are clamped when written and when read.
+        assert!(p.set_cell_fx(0, 1, 0, Some((99, 300))));
+        assert_eq!(
+            p.json["patterns"][0]["rows"][1][0]["fx"],
+            json!({"cmd": 31, "val": 255})
+        );
+        assert_eq!(p.cell_fx_pair(0, 1, 0), Some((31, 255)));
+        // A new note keeps the cell's effect.
+        assert!(p.set_note(0, 1, 0, 48.0, 0));
+        assert_eq!(p.cell_fx_pair(0, 1, 0), Some((31, 255)));
+        // Clearing the FX field leaves the note alone; clearing the lane
+        // removes an FX-only row too.
+        assert!(p.set_cell_fx(0, 1, 0, None));
+        assert!(p.cell_fx_pair(0, 1, 0).is_none());
+        assert_eq!(p.cell_note(0, 1, 0), Some(48.0));
+        assert!(p.set_cell_fx(0, 1, 0, Some((10, 64))));
+        p.json["patterns"][0]["rows"][1][0]["note"] = Value::Null;
+        p.json["patterns"][0]["rows"][1][0]["inst"] = Value::Null;
+        p.json["patterns"][0]["rows"][1][0]["vol"] = Value::Null;
+        assert!(p.clear_track(0, 0));
+        assert!(p.cell_fx_pair(0, 1, 0).is_none());
     }
 }

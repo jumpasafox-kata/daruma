@@ -1,7 +1,7 @@
 //! Plugin hosting for Daruma Native.
 //!
 //! The audio host (`edo-host`) hosts the plugins; this module is the app side:
-//! the unified browser over the host's scan (AU, CLAP, VST3 and LADSPA), the
+//! the unified browser over the host's scan (AU, CLAP, VST3, VST2 and LADSPA), the
 //! parameter sheet for a plugin's own knobs, and the bookkeeping that keeps
 //! the host's instrument assignment and insert slots in step with the song.
 //!
@@ -64,10 +64,12 @@ impl PluginInfo {
         }
     }
 
-    /// The short format badge: AU, CLAP, VST3 or LADSPA.
+    /// The short format badge: AU, CLAP, VST3, VST2 or LADSPA.
     pub(crate) fn format_group(&self) -> &'static str {
         if self.format.starts_with("VST3") {
             "VST3"
+        } else if self.format.starts_with("VST2") {
+            "VST2"
         } else if self.format == "AU" {
             "AU"
         } else if self.format.eq_ignore_ascii_case("CLAP") {
@@ -94,7 +96,7 @@ pub(crate) struct PluginBrowser {
     pub(crate) mode: PickMode,
     pub(crate) target_inst: usize,
     pub(crate) filter: String,
-    /// Empty for all formats, else AU, CLAP, VST3 or LADSPA.
+    /// Empty for all formats, else AU, CLAP, VST3, VST2 or LADSPA.
     pub(crate) format: String,
     pub(crate) plugins: Vec<PluginInfo>,
     pub(crate) selected: Option<usize>,
@@ -119,7 +121,7 @@ impl Default for PluginBrowser {
             scanned_once: false,
             scan_deadline: None,
             offline_check: None,
-            message: "Open the browser to scan AU, CLAP, VST3 and LADSPA plugins.".into(),
+            message: "Open the browser to scan AU, CLAP, VST3, VST2 and LADSPA plugins.".into(),
         }
     }
 }
@@ -151,7 +153,7 @@ impl PluginBrowser {
         self.scanned_once = true;
         self.scan_deadline = Some(Instant::now() + Duration::from_secs(30));
         self.offline_check = Some(Instant::now() + Duration::from_millis(1200));
-        self.message = "Scanning AU, CLAP, VST3 and LADSPA plugins…".into();
+        self.message = "Scanning AU, CLAP, VST3, VST2 and LADSPA plugins…".into();
     }
 
     /// Collect a finished scan or give up after the timeout.
@@ -196,10 +198,11 @@ impl PluginBrowser {
         }
         let n = |f: &str| self.plugins.iter().filter(|p| p.format_group() == f).count();
         self.message = format!(
-            "Found {count} plugins · {} AU · {} CLAP · {} VST3 · {} LADSPA",
+            "Found {count} plugins · {} AU · {} CLAP · {} VST3 · {} VST2 · {} LADSPA",
             n("AU"),
             n("CLAP"),
             n("VST3"),
+            n("VST2"),
             n("LADSPA")
         );
     }
@@ -312,7 +315,7 @@ impl PluginBrowser {
                         })
                         .width(120.0)
                         .show_ui(ui, |ui| {
-                            for f in ["", "AU", "CLAP", "VST3", "LADSPA"] {
+                            for f in ["", "AU", "CLAP", "VST3", "VST2", "LADSPA"] {
                                 let label = if f.is_empty() { "All formats" } else { f };
                                 if ui.selectable_label(self.format == f, label).clicked() {
                                     self.format = f.to_string();
@@ -918,6 +921,20 @@ impl PluginSync {
     }
 }
 
+/// Append messages that clear the host's instrument plugin assignments and
+/// hosted insert slots for `count` old song instrument slots (project swap).
+pub(crate) fn clear_plugin_slots(count: usize, out: &mut Vec<Value>) {
+    for inst in 0..count {
+        out.push(json!({"t": "assign", "inst": inst, "plugin": ""}));
+        for slot in 0..MAX_INSERT_PLUGINS {
+            out.push(json!({
+                "t": "fxins", "inst": inst, "slot": slot, "plugin": "",
+                "req": next_req()
+            }));
+        }
+    }
+}
+
 /// Append the messages that make the host's plugin state for `inst` match the
 /// song. Only differences go out, so a knob move never reloads a plugin.
 pub(crate) fn sync_plugin_messages(
@@ -1170,6 +1187,7 @@ mod tests {
                 PluginInfo { id: "au:i".into(), name: "AU Synth".into(), format: "AU".into(), vendor: "Apple".into(), effect: false, editor_unsafe: false },
                 PluginInfo { id: "clap:e".into(), name: "CLAP Fx".into(), format: "CLAP".into(), vendor: "Maker".into(), effect: true, editor_unsafe: false },
                 PluginInfo { id: "vst3:e".into(), name: "VST3 Fx".into(), format: "VST3".into(), vendor: "Maker".into(), effect: true, editor_unsafe: false },
+                PluginInfo { id: "vst2:e".into(), name: "VST2 Fx".into(), format: "VST2".into(), vendor: "Maker".into(), effect: true, editor_unsafe: false },
                 PluginInfo { id: "ladspa:e".into(), name: "LADSPA Fx".into(), format: "LADSPA".into(), vendor: "".into(), effect: true, editor_unsafe: false },
                 PluginInfo { id: "bad".into(), name: "Unsafe".into(), format: "AU".into(), vendor: "".into(), effect: false, editor_unsafe: true },
             ],
@@ -1181,17 +1199,20 @@ mod tests {
         assert_eq!(rows, vec![0]);
         b.mode = PickMode::Effect;
         let (rows, total) = b.visible();
-        assert_eq!(total, 3);
-        assert_eq!(rows, vec![1, 2, 3]);
+        assert_eq!(total, 4);
+        assert_eq!(rows, vec![1, 2, 3, 4]);
         b.format = "VST3".into();
         assert_eq!(b.visible().0, vec![2]);
+        b.format = "VST2".into();
+        assert_eq!(b.visible().0, vec![3]);
         b.format.clear();
         b.filter = "ladspa".into();
-        assert_eq!(b.visible().0, vec![3]);
+        assert_eq!(b.visible().0, vec![4]);
         b.filter = "maker".into();
-        assert_eq!(b.visible().0, vec![1, 2]);
+        assert_eq!(b.visible().0, vec![1, 2, 3]);
         assert_eq!(PluginInfo::default().format_group(), "Other");
         assert_eq!(PluginInfo { format: "VST3i".into(), ..Default::default() }.format_group(), "VST3");
+        assert_eq!(PluginInfo { format: "VST2i".into(), ..Default::default() }.format_group(), "VST2");
     }
 
     #[test]

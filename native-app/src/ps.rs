@@ -33,6 +33,66 @@ pub const PS_OCTAVE_LABELS: [&str; 6] = [
 
 pub const PS_BINAURAL_MODES: [&str; 3] = ["Left/Right", "Right/Left", "Symmetric"];
 
+/// Named starting points the Sampler's PaulStretch card offers.
+pub const PS_PRESETS: [&str; 5] = [
+    "Stretch ×8",
+    "Ambient wash",
+    "Infinite pad",
+    "Metallic choir",
+    "Shorten",
+];
+
+/// One of the named PaulStretch presets. Every value stays inside the range
+/// `from_value` accepts, so a preset round-trips through a project file.
+pub fn preset(index: usize) -> PaulStretch {
+    let mut ps = PaulStretch::default();
+    match index {
+        // Ambient wash: a long, wide, gently filtered stretch.
+        1 => {
+            ps.stretch = 24.0;
+            ps.window_size = 8192;
+            ps.window = 4;
+            ps.spread_on = true;
+            ps.spread = 1.0;
+            ps.filter_on = true;
+            ps.filter.low = 80.0;
+            ps.filter.high = 12_000.0;
+        }
+        // Infinite pad: HyperStretch with tonal preservation.
+        2 => {
+            ps.mode = 1;
+            ps.stretch = 64.0;
+            ps.window_size = 16_384;
+            ps.window = 4;
+            ps.onset = 0.25;
+            ps.tonal_on = true;
+            ps.tonal.preserve = 0.35;
+            ps.tonal.bandwidth = 0.6;
+        }
+        // Metallic choir: octave stack, a small frequency shift and a lift.
+        3 => {
+            ps.stretch = 12.0;
+            ps.window_size = 4096;
+            ps.window = 3;
+            ps.octave_on = true;
+            ps.octave = [0.0, 0.4, 0.8, 0.4, 0.0, 0.0];
+            ps.freq_shift_on = true;
+            ps.freq_shift = 12.0;
+            ps.comp_on = true;
+            ps.comp_power = 1.0;
+        }
+        // Shorten: play the input faster than it was recorded.
+        4 => {
+            ps.mode = 2;
+            ps.stretch = 0.5;
+            ps.window_size = 2048;
+            ps.window = 2;
+        }
+        _ => {}
+    }
+    ps
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PsCurve {
     pub enabled: bool,
@@ -1230,6 +1290,18 @@ mod tests {
         // Clamped to mode 0's maximum and filled with the remaining defaults.
         assert_eq!(msg["ps"]["stretch"], 10000.0);
         assert_eq!(msg["ps"]["windowSize"], 4096);
+    }
+
+    #[test]
+    fn presets_round_trip_through_project_files() {
+        for i in 0..PS_PRESETS.len() {
+            let ps = preset(i);
+            assert_eq!(PaulStretch::from_value(&ps.to_value()), ps);
+        }
+        assert_eq!(preset(0).stretch, 8.0);
+        assert_eq!(preset(2).mode, 1);
+        assert_eq!(preset(4).mode, 2);
+        assert_eq!(PS_PRESETS.len(), 5);
     }
 
     #[test]

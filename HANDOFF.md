@@ -173,6 +173,9 @@ x86_64 package and sidecar are built and checked; the installed app also opened
 a window and connected its sidecar headlessly, and its x86_64 test plugin opened
 a 420x280 editor. The x86_64 Flatpak is built and passed the same window, sidecar,
 48 kHz output and 420x280 plugin-editor smoke. Audio Units and VST3 remain macOS-only.
+Linux also builds a Windows host (`edo-host-wine.exe`) and runs it under Wine to
+load Windows VST2 DLLs; the Engine settings switch replaces the native host with
+it. That Wine path is compiled and type-checked but was not run live on this Mac.
 
 `native/platform/` (crate `daruma-platform`) holds the shared platform layer, and
 builds for macOS, Linux and Windows:
@@ -240,12 +243,35 @@ back into the out-of-process host, at the cost of the plugin window (the paramet
 sheet still works). macOS keeps its sandbox-by-default rule and `DARUMA_INPROC=1`.
 
 `main.rs` is one file for all three platforms now: the CoreAudio callback, the
-WASAPI thread and the PulseAudio thread call the same `render_block`, `scan_all`
-adds Audio Units and VST3 only on macOS, and `instantiate_plugin` refuses anything
-but CLAP elsewhere. Audio Units and VST3 are `cfg`-gated out of the Windows and
-Linux builds, and the `Plugin` enum has no variants for them there, so no match can
-accidentally reach one. The shared scan and parameter types moved to
-`native/src/info.rs`.
+WASAPI thread and the PulseAudio thread call the same `render_block`. `scan_all`
+adds Audio Units and VST3 only on macOS and VST2 (`native/src/vst2.rs`) only on
+Windows; the Linux app runs that Windows host under Wine instead. Audio Units and
+VST3 are `cfg`-gated out of the Windows and Linux builds, and the `Plugin` enum has
+no variants for them there, so no match can accidentally reach one. VST2 is
+`cfg`-gated to Windows and compiled for tests elsewhere. The shared scan and
+parameter types moved to `native/src/info.rs`.
+
+Linux Wine VST2 mode: `scripts/sidecar.mjs` cross-builds the Windows host with
+`x86_64-pc-windows-gnu` (needs `gcc-mingw-w64-x86-64`) into
+`src-tauri/binaries/edo-host-wine.exe-<linux-triple>`, which Tauri installs as
+`/usr/bin/edo-host-wine.exe`; `src-tauri/tauri.linux.conf.json` lists it as an
+external binary and recommends `wine`. `spawn_host` runs `wine` (or `wine64`) on
+it with `DARUMA_WINE_HOST=1` and `DARUMA_LINUX_HOME=$HOME`, sets
+`PR_SET_PDEATHSIG` so it stops with Daruma, and omits `--watch-parent` because a
+Windows PID would not match the Linux parent. `host_arch` accepts `wine`/`native`
+on Linux and saves a successful choice in `${XDG_CONFIG_HOME:-~/.config}/daruma/host-backend`;
+`setup` reads it so the next launch starts the same host (and falls back to the
+Linux host for that launch if Wine or the helper is gone). The page's Engine
+settings shows the switch; hello sends `platform` and `backend`. Opening or
+restoring a song whose instrument or live insert uses a `vst2:` plugin makes the
+page switch the native Linux host to Wine before restoring the song, and that
+choice is saved too. VST2 roots also cover the Linux VST folders through Wine's `Z:` drive;
+Windows VST2 ABI, callback, parameters, chunks and editor attachment live in
+`native/src/vst2.rs`. VST2 editor windows also get a 16 ms Win32 editor-thread
+timer that calls `effEditIdle` and applies `audioMasterSizeWindow` resizes there,
+without taking the audio gate. The timer uses a task-safe `Vst2EditorHandle`
+(`Arc<Vst2Shared>` plus an effect mutex), so idle ticks do not need the engine
+lock and stop cleanly before close or plugin drop.
 
 ### The Linux sidecar
 
@@ -360,9 +386,11 @@ Units stay macOS-only.
 `src-tauri/tauri.linux.conf.json` gives Linux a native decorated, maximized window;
 the shared macOS overlay titlebar is not used there. It replaces the macOS bundle
 target with `deb`, uses the PNG icon set, drops the macOS `.icns` resources, sets
-the Debian section to `sound`, and declares the sidecar's runtime libraries
-(`libpulse0`, `libx11-6`, `libasound2`). Tauri adds the WebKit and GTK dependencies.
-The Linux menu omits Hide and Hide Others, which have no Linux equivalent.
+the Debian section to `sound`, declares the sidecar's runtime libraries
+(`libpulse0`, `libx11-6`, `libasound2`), lists `binaries/edo-host` and
+`binaries/edo-host-wine.exe` as external binaries, and recommends `wine`. Tauri
+adds the WebKit and GTK dependencies. The Linux menu omits Hide and Hide Others,
+which have no Linux equivalent.
 
 `rust-toolchain.toml` pins Rust 1.92, the version the current Tauri 2.13 crates
 require, and installs rustfmt and clippy. `bun run app:build:linux` syncs the icons
@@ -382,8 +410,9 @@ the `ubuntu-24.04` job builds and smokes the x86_64 `.deb` and Flatpak, and the
 `ubuntu-24.04-arm` job does the same for arm64. Each job builds with
 `bun run app:build:linux`, then runs `bun run app:check:linux`. The check
 (`scripts/check-linux-package.sh`) verifies the Debian fields, both ELF binaries,
-Tauri/WebKit and ALSA/X11 linkage, the asset plugin, the desktop entry, the
-icons, and the sidecar's `--help` and `--clap-paths`. The workflow then installs
+the Windows host PE file and the `wine` recommendation, Tauri/WebKit and
+ALSA/X11 linkage, the asset plugin, the desktop entry, the icons, and the
+sidecar's `--help` and `--clap-paths`. The workflow then installs
 the `.deb` and runs `bun run app:smoke:linux`, which starts Xvfb, openbox and a
 PulseAudio null sink, launches `daruma`, and requires a Daruma window, `client
 connected` in the host log, a 48 kHz sink input, and the fixture's 420x280
@@ -458,7 +487,7 @@ the permission the page connects and scans. The Flatpak sees CLAP plugins under
 so plugins installed for the desktop must be copied into the home folder.
 
 `bun run app:build:flatpak` (`scripts/build-flatpak.sh`) stages `daruma`,
-`edo-host`, `libgsttauriasset.so` and the 512 px icon from the `.deb` and
+`edo-host`, `edo-host-wine.exe`, `libgsttauriasset.so` and the 512 px icon from the `.deb` and
 `src-tauri/icons/icon.png`. It chooses the Flatpak architecture with
 `FLATPAK_ARCH` or `flatpak --default-arch`, maps it to the Debian name (`amd64`
 for `x86_64`, `arm64` for `aarch64`), and requires the matching `.deb` version

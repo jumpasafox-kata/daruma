@@ -17,6 +17,20 @@ fn new_fx_device(kind: &str) -> Value {
             "envA": 0.005, "envD": 0.25, "envS": 0.4, "envAmt": 0.0,
             "sweepSync": 3, "rate": 3.2, "lfoWave": 0
         }),
+        "kijambiya" => json!({
+            "kind": "kijambiya", "on": true, "active": true,
+            "bands": [
+                crate::model::kijambiya_default_band(0),
+                crate::model::kijambiya_default_band(1),
+                crate::model::kijambiya_default_band(2)
+            ],
+            "patternOn": true, "manual": 0,
+            "dry": 0.0, "dryPan": 0.0, "dryDuck": 0.0, "master": 1.0,
+            "phaserRate": 0.5, "phaserFb": 0.3,
+            "delaySync": 3, "delayTime": 0.25, "delayFeedback": 0.3, "delayPan": 0.0,
+            "gateSync": 4, "gateSwing": 0.0, "gateShift": 0,
+            "lfoWave": 0, "sweepSync": 3, "rate": 3.2, "spread": 0.66
+        }),
         "sidechain" => json!({
             "kind": "sidechain", "on": true, "active": true, "key": -1,
             "thresh": 0.02, "duckDepth": 0.8, "attack": 0.004, "release": 0.12
@@ -32,19 +46,643 @@ fn new_fx_device(kind: &str) -> Value {
     }
 }
 
+/* ------------------------------------------------------------ kijambiya */
+
+const KIJ_SYNC: [&str; 6] = ["1/1", "1/2", "1/4", "1/8", "1/16", "1/32"];
+
+fn kij_sync_select(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash,
+    cur: i64,
+    free: bool,
+) -> Option<i64> {
+    let mut pick = None;
+    let text = if cur < 0 {
+        "Free"
+    } else {
+        KIJ_SYNC[cur.clamp(0, 5) as usize]
+    };
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(text)
+        .width(96.0)
+        .show_ui(ui, |ui| {
+            if free && ui.selectable_label(cur < 0, "Free").clicked() {
+                pick = Some(-1);
+            }
+            for (i, label) in KIJ_SYNC.iter().enumerate() {
+                if ui.selectable_label(cur == i as i64, *label).clicked() {
+                    pick = Some(i as i64);
+                }
+            }
+        });
+    pick
+}
+
+fn kij_slider(
+    ui: &mut egui::Ui,
+    dev: &mut Value,
+    key: &str,
+    label: &str,
+    min: f64,
+    max: f64,
+    def: f64,
+    log: bool,
+    decimals: usize,
+    suffix: &str,
+) -> bool {
+    let mut v = jnum(dev, key, def);
+    let mut s = egui::Slider::new(&mut v, min..=max)
+        .text(label)
+        .fixed_decimals(decimals);
+    if log {
+        s = s.logarithmic(true);
+    }
+    if !suffix.is_empty() {
+        s = s.suffix(suffix);
+    }
+    if ui.add(s).changed() {
+        dev[key] = json!(v.clamp(min, max));
+        true
+    } else {
+        false
+    }
+}
+
+fn kij_int_slider(
+    ui: &mut egui::Ui,
+    dev: &mut Value,
+    key: &str,
+    label: &str,
+    min: i64,
+    max: i64,
+    def: i64,
+) -> bool {
+    let mut v = dev.get(key).and_then(|x| x.as_i64()).unwrap_or(def).clamp(min, max);
+    if ui
+        .add(egui::Slider::new(&mut v, min..=max).text(label).fixed_decimals(0))
+        .changed()
+    {
+        dev[key] = json!(v.clamp(min, max));
+        true
+    } else {
+        false
+    }
+}
+
+fn kij_filter_type(ui: &mut egui::Ui, dev: &mut Value, id: impl std::hash::Hash) -> bool {
+    let cur = dev.get("type").and_then(|v| v.as_str()).unwrap_or("lowpass");
+    let ti = FILTER_TYPES.iter().position(|t| *t == cur).unwrap_or(0);
+    let mut pick: Option<usize> = None;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(FILTER_LABELS.get(ti).copied().unwrap_or("Low pass"))
+        .width(ui.available_width())
+        .show_ui(ui, |ui| {
+            for (i, name) in FILTER_LABELS.iter().enumerate() {
+                if ui.selectable_label(ti == i, *name).clicked() {
+                    pick = Some(i);
+                }
+            }
+        });
+    if let Some(i) = pick {
+        dev["type"] = json!(FILTER_TYPES[i]);
+        true
+    } else {
+        false
+    }
+}
+
+/// A momentary gate button: lit and `true` while the pointer holds it down.
+fn kij_hold_button(ui: &mut egui::Ui, label: &str, lit: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(38.0, 21.0), Sense::click_and_drag());
+    let c = pal();
+    let p = ui.painter();
+    let bg = if lit {
+        with_alpha(c.accent, 215)
+    } else if resp.hovered() {
+        c.btn_hover
+    } else {
+        c.btn
+    };
+    p.rect_filled(rect, CornerRadius::same(3), bg);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(3),
+        Stroke::new(1.0_f32, if lit { c.accent } else { c.btn_line }),
+        StrokeKind::Inside,
+    );
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        mono(10.0),
+        if lit { c.bg } else { c.text },
+    );
+    let resp = resp.on_hover_text(format!("hold channel {label} open"));
+    resp.is_pointer_button_down_on()
+}
+
+fn ensure_kijambiya(dev: &mut Value) {
+    let ok = dev
+        .get("bands")
+        .and_then(|b| b.as_array())
+        .is_some_and(|a| a.len() >= 3 && a.iter().all(|b| b.is_object()));
+    if ok {
+        return;
+    }
+    let mut bands: Vec<Value> = dev
+        .get("bands")
+        .and_then(|b| b.as_array())
+        .map(|a| a.clone())
+        .unwrap_or_default();
+    for i in 0..3 {
+        if !bands.get(i).is_some_and(|b| b.is_object()) {
+            let fresh = crate::model::kijambiya_default_band(i);
+            if i < bands.len() {
+                bands[i] = fresh;
+            } else {
+                bands.push(fresh);
+            }
+        }
+    }
+    bands.truncate(3);
+    dev["bands"] = Value::Array(bands);
+}
+
+/// The kijambiya card: pattern player, manual gates, the sweep figure, one
+/// folded group per channel, then the sweep, phaser, delay and output stages.
+/// A port of the kijambiya branch of the web instrument editor.
+fn kijambiya_card(ui: &mut egui::Ui, dev: &mut Value, di: usize, bpm: f64) -> bool {
+    ensure_kijambiya(dev);
+    let mut changed = false;
+
+    // Pattern on and the pattern picker (the named and Euclidean figures).
+    let mut pattern_on = jbool(dev, "patternOn", true);
+    if ui
+        .checkbox(&mut pattern_on, "Pattern on")
+        .on_hover_text("Play the bands' gate patterns; when off the gates rest unless a manual gate is held")
+        .changed()
+    {
+        dev["patternOn"] = json!(pattern_on);
+        changed = true;
+    }
+    let pats = crate::model::gate_patterns();
+    let masks: [u16; 3] = std::array::from_fn(|i| {
+        dev["bands"][i]
+            .get("steps")
+            .and_then(|v| v.as_u64())
+            .map(|s| (s & 0xffff) as u16)
+            .unwrap_or(0xaaaa)
+    });
+    let current = pats.iter().position(|(_, m)| masks.iter().all(|x| x == m));
+    let mut pick_pattern: Option<usize> = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Pattern").size(11.0).color(pal().dim));
+        egui::ComboBox::from_id_salt(("kij_pattern", di))
+            .selected_text(match current {
+                Some(i) => pats[i].0.clone(),
+                None => "Custom".to_string(),
+            })
+            .width((ui.available_width() - 4.0).max(120.0))
+            .show_ui(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(260.0)
+                    .show(ui, |ui| {
+                        if current.is_none() {
+                            ui.label(RichText::new("Custom").size(10.5).color(pal().dim));
+                        }
+                        for (i, (name, _)) in pats.iter().enumerate() {
+                            if ui.selectable_label(current == Some(i), name).clicked() {
+                                pick_pattern = Some(i);
+                            }
+                        }
+                    });
+            });
+    });
+    if let Some(i) = pick_pattern {
+        let mask = pats[i].1;
+        for bi in 0..3 {
+            dev["bands"][bi]["steps"] = json!(mask);
+        }
+        changed = true;
+    }
+
+    // Resolution, shuffle and shift: the clock all three gates share.
+    let gate_sync = dev.get("gateSync").and_then(|v| v.as_i64()).unwrap_or(4);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Resolution").size(11.0).color(pal().dim));
+        if let Some(v) = kij_sync_select(ui, ("kij_gate_sync", di), gate_sync, false) {
+            dev["gateSync"] = json!(v);
+            changed = true;
+        }
+    });
+    if kij_slider(ui, dev, "gateSwing", "Shuffle", 0.0, 0.6, 0.0, false, 2, "") {
+        changed = true;
+    }
+    if kij_int_slider(ui, dev, "gateShift", "Shift", -16, 16, 0) {
+        changed = true;
+    }
+
+    // Manual gates: hold HP, BP or LP open while the button is pressed.
+    let cur_manual = dev.get("manual").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut manual = 0i64;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Manual").size(11.0).color(pal().dim));
+        for (i, name) in ["HP", "BP", "LP"].iter().enumerate() {
+            let held = (cur_manual & (1 << i)) != 0;
+            if kij_hold_button(ui, name, held) {
+                manual |= 1 << i;
+            }
+        }
+    });
+    if manual != cur_manual {
+        dev["manual"] = json!(manual);
+        changed = true;
+    }
+    let manual_now = manual;
+
+    // The sweep figure: three waves on the one sweep, spread dragged sideways.
+    let sweep_sync = dev.get("sweepSync").and_then(|v| v.as_i64()).unwrap_or(3);
+    let free_rate = jnum(dev, "rate", 3.2);
+    let rate_hz = if sweep_sync < 0 {
+        free_rate
+    } else {
+        crate::model::sync_hz(bpm, sweep_sync)
+    };
+    let time = ui.input(|i| i.time) as f32;
+    let phase = -(time * rate_hz as f32).rem_euclid(4096.0);
+    let shape = dev.get("lfoWave").and_then(|v| v.as_u64()).unwrap_or(0).min(8) as usize;
+    let spread = jnum(dev, "spread", 0.66);
+    let depths: [f64; 3] = std::array::from_fn(|i| jnum(&dev["bands"][i], "mod", 0.5));
+    // The figure's rate chip reads in Hz, as the web sweep figure's does.
+    let rate_label = if rate_hz < 1.0 {
+        format!("{:.2} Hz", rate_hz)
+    } else {
+        format!("{:.1} Hz", rate_hz)
+    };
+    if let Some(ns) = super::fxfig::sweep_figure(ui, shape, phase, spread, depths, &rate_label) {
+        dev["spread"] = json!(ns);
+        changed = true;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(40));
+
+    // One folded group per channel, as Alligator's front panel has them.
+    for bi in 0..3 {
+        let b = &dev["bands"][bi];
+        let btype = b
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or(["highpass", "bandpass", "lowpass"][bi]);
+        let ti = FILTER_TYPES.iter().position(|t| *t == btype).unwrap_or(0);
+        let cutoff = jnum(b, "cutoff", [180.0, 900.0, 4200.0][bi]);
+        let div = b.get("div").and_then(|v| v.as_i64()).unwrap_or(1).clamp(0, 5) as usize;
+        let len = jnum(b, "len", 16.0).round().clamp(1.0, 16.0) as i64;
+        let on = jbool(b, "on", true);
+        let shut = b.get("steps").and_then(|v| v.as_u64()).unwrap_or(0xaaaa) & 0xffff == 0;
+        let clock = format!(
+            "{}{}",
+            crate::model::BAND_DIV_LABELS[div],
+            if len == 16 {
+                String::new()
+            } else {
+                format!(" · {len}/16")
+            }
+        );
+        let summary = format!(
+            "Channel {} · {} · {}{}{}",
+            bi + 1,
+            super::fxfig::filter_short(ti),
+            super::fxfig::hz_text(cutoff),
+            format_args!(" · {clock}"),
+            format_args!(
+                "{}{}",
+                if on { "" } else { " · filter off" },
+                if shut { " · gate shut" } else { "" }
+            )
+        );
+        let dev_active = jbool(dev, "on", true) && jbool(dev, "active", true);
+        egui::CollapsingHeader::new(RichText::new(summary).size(11.0).color(pal().text_2))
+            .id_salt(("kij_band", di, bi))
+            .default_open(false)
+            .show(ui, |ui| {
+                let Some(band) = dev.get_mut("bands").and_then(|b| b.get_mut(bi)) else {
+                    return;
+                };
+                let mut c = false;
+                let mut filter_on = jbool(band, "on", true);
+                if ui.checkbox(&mut filter_on, "Filter").changed() {
+                    band["on"] = json!(filter_on);
+                    c = true;
+                }
+                if kij_filter_type(ui, band, ("kij_band_type", di, bi)) {
+                    c = true;
+                }
+                let cutoff_def = [180.0, 900.0, 4200.0][bi];
+                if kij_slider(ui, band, "cutoff", "Cutoff", 20.0, 20000.0, cutoff_def, true, 0, " Hz") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "res", "Reso", 0.0, 0.95, 0.35, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "mod", "Sweep", -1.0, 1.0, 0.5, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "gain", "Level", 0.0, 4.0, 1.6, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "pan", "Pan", -1.0, 1.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "phaser", "Phaser", 0.0, 1.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "send", "Delay send", 0.0, 1.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "track", "Key", 0.0, 2.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                let bdiv = band.get("div").and_then(|v| v.as_i64()).unwrap_or(1).clamp(0, 5) as usize;
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Div").size(11.0).color(pal().dim));
+                    let mut nd = bdiv;
+                    egui::ComboBox::from_id_salt(("kij_band_div", di, bi))
+                        .selected_text(crate::model::BAND_DIV_LABELS[bdiv])
+                        .width(80.0)
+                        .show_ui(ui, |ui| {
+                            for (i, label) in crate::model::BAND_DIV_LABELS.iter().enumerate() {
+                                if ui.selectable_label(bdiv == i, *label).clicked() {
+                                    nd = i;
+                                }
+                            }
+                        });
+                    if nd != bdiv {
+                        band["div"] = json!(nd);
+                        c = true;
+                    }
+                });
+                if kij_int_slider(ui, band, "len", "Length", 1, 16, 16) {
+                    c = true;
+                }
+                if kij_int_slider(ui, band, "shift", "Shift", -16, 16, 0) {
+                    c = true;
+                }
+                if kij_slider(ui, band, "drive", "Drive", 0.0, 1.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                // This band's own sixteen-step gate strip.
+                let held = (manual_now & (1 << bi)) != 0;
+                let active = dev_active;
+                let blen = jnum(band, "len", 16.0).round().clamp(1.0, 16.0) as u8;
+                let mut steps = band
+                    .get("steps")
+                    .and_then(|v| v.as_u64())
+                    .map(|s| (s & 0xffff) as u16)
+                    .unwrap_or(0xaaaa);
+                if super::fxfig::gate_strip(ui, &mut steps, blen, held, active, pal().accent) {
+                    band["steps"] = json!(steps);
+                    c = true;
+                }
+                if kij_slider(ui, band, "depth", "Gate", 0.0, 1.0, 1.0, false, 2, "") {
+                    c = true;
+                }
+                section(ui, "Amp envelope");
+                super::fxfig::env_figure(
+                    ui,
+                    jnum(band, "envA", 0.002),
+                    jnum(band, "envD", 0.0),
+                    jnum(band, "envR", 0.03),
+                    None,
+                    pal().accent_2,
+                );
+                if kij_slider(ui, band, "envA", "Attack", 0.0, 2.0, 0.002, false, 3, " s") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "envD", "Decay", 0.0, 4.0, 0.0, false, 3, " s") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "envR", "Release", 0.0, 4.0, 0.03, false, 3, " s") {
+                    c = true;
+                }
+                section(ui, "Filter envelope");
+                let famt = jnum(band, "fenvAmt", 0.0);
+                super::fxfig::env_figure(
+                    ui,
+                    jnum(band, "fenvA", 0.002),
+                    jnum(band, "fenvD", 0.25),
+                    jnum(band, "fenvR", 0.12),
+                    Some(famt),
+                    pal().accent,
+                );
+                if kij_slider(ui, band, "fenvAmt", "Amount", -1.0, 1.0, 0.0, false, 2, "") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "fenvA", "Attack", 0.0, 2.0, 0.002, false, 3, " s") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "fenvD", "Decay", 0.0, 4.0, 0.25, false, 3, " s") {
+                    c = true;
+                }
+                if kij_slider(ui, band, "fenvR", "Release", 0.0, 4.0, 0.12, false, 3, " s") {
+                    c = true;
+                }
+                if c {
+                    changed = true;
+                }
+            });
+    }
+
+    // The one sweep that walks all three bands.
+    egui::CollapsingHeader::new(RichText::new("Sweep").size(11.0).color(pal().text_2))
+        .id_salt(("kij_sweep", di))
+        .default_open(false)
+        .show(ui, |ui| {
+            let mut c = false;
+            let ss = dev.get("sweepSync").and_then(|v| v.as_i64()).unwrap_or(3);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Lock to").size(11.0).color(pal().dim));
+                if let Some(v) = kij_sync_select(ui, ("kij_sweep_sync", di), ss, true) {
+                    dev["sweepSync"] = json!(v);
+                    c = true;
+                }
+            });
+            if kij_slider(ui, dev, "rate", "Rate", 0.05, 16.0, 3.2, false, 2, " Hz") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "spread", "Spread", 0.0, 1.0, 0.66, false, 2, "") {
+                c = true;
+            }
+            let wave = dev.get("lfoWave").and_then(|v| v.as_u64()).unwrap_or(0).min(8) as usize;
+            let mut nw = wave;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Wave").size(11.0).color(pal().dim));
+                egui::ComboBox::from_id_salt(("kij_sweep_wave", di))
+                    .selected_text(LFO_WAVES.get(wave).copied().unwrap_or("Sine"))
+                    .width(120.0)
+                    .show_ui(ui, |ui| {
+                        for (i, name) in LFO_WAVES.iter().enumerate() {
+                            if ui.selectable_label(wave == i, *name).clicked() {
+                                nw = i;
+                            }
+                        }
+                    });
+            });
+            if nw != wave {
+                dev["lfoWave"] = json!(nw);
+                c = true;
+            }
+            changed |= c;
+        });
+
+    // The global phaser, the send delay and the output mixer.
+    egui::CollapsingHeader::new(RichText::new("Phaser").size(11.0).color(pal().text_2))
+        .id_salt(("kij_phaser", di))
+        .default_open(false)
+        .show(ui, |ui| {
+            let mut c = false;
+            if kij_slider(ui, dev, "phaserRate", "Rate", 0.02, 12.0, 0.5, true, 2, " Hz") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "phaserFb", "Feedback", 0.0, 0.95, 0.3, false, 2, "") {
+                c = true;
+            }
+            changed |= c;
+        });
+    egui::CollapsingHeader::new(RichText::new("Delay").size(11.0).color(pal().text_2))
+        .id_salt(("kij_delay", di))
+        .default_open(false)
+        .show(ui, |ui| {
+            let mut c = false;
+            let ds = dev.get("delaySync").and_then(|v| v.as_i64()).unwrap_or(3);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Sync").size(11.0).color(pal().dim));
+                if let Some(v) = kij_sync_select(ui, ("kij_delay_sync", di), ds, true) {
+                    dev["delaySync"] = json!(v);
+                    c = true;
+                }
+            });
+            if kij_slider(ui, dev, "delayTime", "Time", 0.001, 2.0, 0.25, true, 3, " s") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "delayFeedback", "Feedback", 0.0, 0.95, 0.3, false, 2, "") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "delayPan", "Pan", -1.0, 1.0, 0.0, false, 2, "") {
+                c = true;
+            }
+            changed |= c;
+        });
+    egui::CollapsingHeader::new(RichText::new("Output").size(11.0).color(pal().text_2))
+        .id_salt(("kij_output", di))
+        .default_open(false)
+        .show(ui, |ui| {
+            let mut c = false;
+            if kij_slider(ui, dev, "dry", "Dry", 0.0, 1.0, 0.0, false, 2, "") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "dryDuck", "Dry duck", 0.0, 1.0, 0.0, false, 2, "") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "dryPan", "Dry pan", -1.0, 1.0, 0.0, false, 2, "") {
+                c = true;
+            }
+            if kij_slider(ui, dev, "master", "Master", 0.0, 1.0, 1.0, false, 2, "") {
+                c = true;
+            }
+            changed |= c;
+        });
+
+    let mut on = jbool(dev, "on", true);
+    if ui.checkbox(&mut on, "On").changed() {
+        dev["on"] = json!(on);
+        changed = true;
+    }
+    changed
+}
+
 impl NativeApp {
     pub(super) fn right_panel(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("instrument_inspector")
-            .resizable(true)
-            .default_width(332.0)
-            .min_width(300.0)
-            .max_width(430.0)
+        if self.panels.right_min {
+            let count = self.project.instrument_count();
+            let dot = if count == 0 {
+                pal().dim_2
+            } else {
+                instrument_color(self.instrument.min(count - 1))
+            };
+            egui::SidePanel::right("right_rail_min")
+                .resizable(false)
+                .exact_width(30.0)
+                .frame(Frame::new().fill(pal().panel).inner_margin(Margin::symmetric(4, 10)))
+                .show(ctx, |ui| {
+                    // The whole folded strip is one click target that restores it.
+                    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+                    let hovered = resp.hovered();
+                    let c = pal();
+                    let p = ui.painter();
+                    let btn = Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.top() + 10.0),
+                        Vec2::splat(22.0),
+                    );
+                    if resp.is_pointer_button_down_on() {
+                        p.rect_filled(btn, CornerRadius::same(4), c.accent_bg);
+                    } else if hovered {
+                        p.rect_filled(btn, CornerRadius::same(4), c.panel_2);
+                    }
+                    paint_fold_chevron(
+                        p,
+                        btn.center(),
+                        FoldDir::Left,
+                        if hovered { c.bright } else { c.dim },
+                    );
+                    p.circle_filled(egui::pos2(rect.center().x, rect.top() + 34.0), 4.5, dot);
+                    paint_stacked_label(
+                        p,
+                        rect.center().x,
+                        rect.top() + 52.0,
+                        &tr("Instrument").to_uppercase(),
+                        9.0,
+                        c.dim_2,
+                    );
+                    if resp.clicked() {
+                        self.panels.right_min = false;
+                    }
+                    resp.on_hover_text("Restore instrument panel");
+                });
+            return;
+        }
+        // The Sampler needs room for the waveform and keyzone map, so its tab
+        // gets its own wider side panel; the other tabs keep the slim inspector.
+        let sampling = self.inst_tab == InstTab::Sampler && self.project.instrument_count() > 0;
+        let panel = if sampling {
+            egui::SidePanel::right("sampler_panel")
+                .resizable(true)
+                .default_width(500.0)
+                .min_width(380.0)
+                .max_width(540.0)
+        } else {
+            egui::SidePanel::right("instrument_inspector")
+                .resizable(true)
+                .default_width(332.0)
+                .min_width(300.0)
+                .max_width(430.0)
+        };
+        let mut minimize = false;
+        panel
             .frame(Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(10, 10)))
             .show(ctx, |ui| {
                 let count = self.project.instrument_count();
                 if count == 0 {
                     card(ui, |ui| {
-                        section(ui, "Instrument");
+                        ui.horizontal(|ui| {
+                            section(ui, "Instrument");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if fold_button(ui, FoldDir::Right, "Minimize instrument panel")
+                                    .clicked()
+                                {
+                                    minimize = true;
+                                }
+                            });
+                        });
                         empty_state(ui, "No instruments", "Create an oscillator or sampler to start shaping sound.");
                         if primary_btn(ui, "+ New instrument", false).clicked() {
                             self.push_undo();
@@ -53,12 +691,24 @@ impl NativeApp {
                             self.dirty = true;
                         }
                     });
+                    if minimize {
+                        self.panels.right_min = true;
+                    }
                     return;
                 }
                 self.clamp_state();
                 let idx = self.instrument;
                 card(ui, |ui| {
-                    section(ui, "Instrument");
+                    ui.horizontal(|ui| {
+                        section(ui, "Instrument");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if fold_button(ui, FoldDir::Right, "Minimize instrument panel")
+                                .clicked()
+                            {
+                                minimize = true;
+                            }
+                        });
+                    });
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         let (dot, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
@@ -80,12 +730,29 @@ impl NativeApp {
                     });
                     ui.add_space(3.0);
                     ui.horizontal(|ui| {
-                        badge(
-                            ui,
-                            &format!("INST {:02X}", idx),
-                            pal().accent,
-                            pal().accent_bg,
-                        );
+                        let mut pick: Option<usize> = None;
+                        egui::ComboBox::from_id_salt("insp_inst_pick")
+                            .selected_text(format!("INST {:02X}", idx))
+                            .width(86.0)
+                            .show_ui(ui, |ui| {
+                                for i in 0..count {
+                                    let name = self.project.instrument_name(i);
+                                    let kind = if self.project.instrument_is_sample(i) {
+                                        "SMP"
+                                    } else {
+                                        "OSC"
+                                    };
+                                    if ui
+                                        .selectable_label(i == idx, format!("{i:02X} · {name} ({kind})"))
+                                        .clicked()
+                                    {
+                                        pick = Some(i);
+                                    }
+                                }
+                            });
+                        if let Some(i) = pick {
+                            self.instrument = i;
+                        }
                         if self.project.instrument_is_sample(idx) {
                             badge(ui, "SAMPLER", pal().cyan, pal().info_bg);
                         } else {
@@ -101,6 +768,10 @@ impl NativeApp {
                         });
                     });
                 });
+                if minimize {
+                    self.panels.right_min = true;
+                    return;
+                }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -118,7 +789,7 @@ impl NativeApp {
                         InstTab::Sound => self.sound_tab(ui),
                         InstTab::Inserts => self.fx_tab(ui),
                         InstTab::Mod => self.mod_tab(ui),
-                        InstTab::Zones => self.zones_tab(ui),
+                        InstTab::Sampler => self.zones_tab(ui),
                     });
             });
     }
@@ -271,6 +942,16 @@ impl NativeApp {
                     }
                 }
             } else {
+                let scan = super::voicefig::engine_figure(ui, &model);
+                if let Some((morph, timbre)) = scan {
+                    self.begin_edit_undo(&format!("voice:{idx}:scan"));
+                    self.project.set_instrument_model_macro(idx, "morph", morph);
+                    self.project.set_instrument_model_macro(idx, "timbre", timbre);
+                    model.set_macro("morph", morph);
+                    model.set_macro("timbre", timbre);
+                    chain_changed = true;
+                }
+                ui.add_space(4.0);
                 for (key, label) in [
                     ("harmonics", "Harmonics"),
                     ("timbre", "Timbre"),
@@ -594,6 +1275,12 @@ impl NativeApp {
                 if btn(ui, "+ Filter", false).on_hover_text("Add a Philtermangler filter").clicked() {
                     self.fx_add("filtermangler");
                 }
+                if btn(ui, "+ Filter gate", false)
+                    .on_hover_text("Add a kijambiya three-band filter gate (Alligator)")
+                    .clicked()
+                {
+                    self.fx_add("kijambiya");
+                }
                 if btn(ui, "+ Sidechain", false).on_hover_text("Add a ducking sidechain").clicked() {
                     self.fx_add("sidechain");
                 }
@@ -647,6 +1334,7 @@ impl NativeApp {
         let mut editor_asks: Vec<(usize, Option<usize>)> = Vec::new();
         let mut param_asks: Vec<(usize, Option<usize>, String)> = Vec::new();
         let mut plugin_names: Vec<(String, Option<usize>)> = Vec::new();
+        let bpm = self.project.bpm();
         for di in 0..count {
             let kind = self.project.json["instruments"][idx]["fx"][di]
                 .get("kind")
@@ -654,6 +1342,15 @@ impl NativeApp {
                 .unwrap_or("")
                 .to_string();
             let mut changed = false;
+            let mut direct_changed = false;
+            let prev_dev = if matches!(
+                kind.as_str(),
+                "filtermangler" | "kijambiya" | "alligator" | "idiamin"
+            ) {
+                Some(self.project.json["instruments"][idx]["fx"][di].clone())
+            } else {
+                None
+            };
             let mut power_changed = false;
             let mut act: Option<FxAction> = None;
             let plugin_slot = super::plugins::plugin_slot_of(&self.project, idx, di);
@@ -719,6 +1416,19 @@ impl NativeApp {
                             .unwrap_or("lowpass");
                         let ti = FILTER_TYPES.iter().position(|t| *t == cur_type).unwrap_or(0);
                         let label = FILTER_LABELS.get(ti).copied().unwrap_or("Low pass");
+                        if let Some((c, r)) = super::fxfig::filter_pad(
+                            ui,
+                            ti,
+                            jnum(dev, "cutoff", 1800.0),
+                            jnum(dev, "res", 0.25),
+                            None,
+                        ) {
+                            dev["cutoff"] = json!(c);
+                            dev["res"] = json!(r);
+                            changed = true;
+                            direct_changed = true;
+                        }
+                        ui.add_space(3.0);
                         egui::ComboBox::from_id_salt(("fx_type", di))
                             .selected_text(label)
                             .width(ui.available_width())
@@ -807,6 +1517,13 @@ impl NativeApp {
                         if ui.add(egui::Slider::new(&mut env_amt, -1.0..=1.0).text("Env -> cutoff").fixed_decimals(2)).changed() {
                             dev["envAmt"] = json!(env_amt);
                             changed = true;
+                        }
+                    }
+                    "kijambiya" | "alligator" | "idiamin" => {
+                        ui.add_space(2.0);
+                        if kijambiya_card(ui, dev, di, bpm) {
+                            changed = true;
+                            direct_changed = true;
                         }
                     }
                     "sidechain" => {
@@ -927,6 +1644,11 @@ impl NativeApp {
             });
             if changed {
                 chain_changed = true;
+            }
+            if direct_changed {
+                if let Some(prev) = prev_dev {
+                    self.push_fx_undo(idx, di, prev, &format!("fx:{idx}:{di}"));
+                }
             }
             if power_changed {
                 plugin_power_changed = true;
@@ -1431,272 +2153,6 @@ impl NativeApp {
         }
     }
 
-    // --------------------------------------------------------------- zones
-
-    fn zones_tab(&mut self, ui: &mut egui::Ui) {
-        let idx = self.instrument;
-        if idx >= self.project.instrument_count() {
-            return;
-        }
-        let samples = self.project.sample_ids();
-        if self.zone_pick >= samples.len() {
-            self.zone_pick = 0;
-        }
-        card(ui, |ui| {
-            section(ui, "Sample bank");
-            ui.add_space(2.0);
-            if samples.is_empty() {
-                ui.label(
-                    RichText::new("No samples in this song yet. Samples are stored inline in .drmi projects made by the web app.")
-                        .size(10.5)
-                        .color(pal().dim),
-                );
-            } else {
-                let mut pick = self.zone_pick;
-                egui::ComboBox::from_id_salt("zone_sample_pick")
-                    .selected_text(truncate(samples.get(pick).map(|s| s.as_str()).unwrap_or(""), 24))
-                    .width(170.0)
-                    .show_ui(ui, |ui| {
-                        for (i, id) in samples.iter().enumerate() {
-                            if ui.selectable_label(pick == i, id).clicked() {
-                                pick = i;
-                            }
-                        }
-                    });
-                self.zone_pick = pick;
-                ui.allocate_ui_with_layout(
-                    Vec2::new(ui.available_width(), 26.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        if btn(ui, "+ Add zone", false)
-                            .on_hover_text("Map this sample across the full range and switch the instrument to sampler")
-                            .clicked()
-                        {
-                            let sample = samples[self.zone_pick].clone();
-                            self.push_undo();
-                            if self.project.add_zone(idx, &sample) {
-                                self.dirty = true;
-                                self.status = format!("Added zone for {sample}");
-                            }
-                        }
-                    },
-                );
-                ui.add_space(3.0);
-                for id in &samples {
-                    if let Some(meta) = self.project.sample_meta(id) {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} · {:.1} kHz · {} ch · {:.2} s",
-                                truncate(id, 20),
-                                meta.rate / 1000.0,
-                                meta.ch,
-                                meta.frames as f64 / meta.rate.max(1.0)
-                            ))
-                            .monospace()
-                            .size(10.0)
-                            .color(pal().dim),
-                        );
-                    }
-                }
-            }
-        });
-        ui.add_space(6.0);
-
-        let zc = self.project.zone_count(idx);
-        if zc == 0 {
-            card(ui, |ui| {
-                empty_state(
-                    ui,
-                    "No sample zones",
-                    "Add a sample from the bank above to make this a sampler instrument.",
-                );
-            });
-            return;
-        }
-        let mut remove_zone: Option<usize> = None;
-        let mut dirty = false;
-        let mut zone_ps_live: Vec<usize> = Vec::new();
-        let mut ps_status: Option<String> = None;
-        for zi in 0..zc {
-            let mut rm = false;
-            let key = (idx, zi);
-            let mut ps_open = self.zone_ps_open.contains(&key);
-            let mut ps_open_changed = false;
-            let mut ps_changed = false;
-            let mut ps_structural = false;
-            let ps_before = self.project.json["instruments"][idx]["zones"][zi]
-                .get("ps")
-                .cloned();
-            let peek = self.project.json["instruments"][idx]["zones"][zi]
-                .get("sampleId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("sample")
-                .to_string();
-            let frames = self
-                .project
-                .sample_meta(&peek)
-                .map(|m| m.frames as i64)
-                .unwrap_or(0);
-            card(ui, |ui| {
-                let zone = &mut self.project.json["instruments"][idx]["zones"][zi];
-                let sid = zone.get("sampleId").and_then(|v| v.as_str()).unwrap_or("sample").to_string();
-                ui.horizontal(|ui| {
-                    badge(ui, &format!("ZONE {:02}", zi), pal().cyan, pal().info_bg);
-                    ui.label(RichText::new(truncate(&sid, 18)).monospace().size(11.0).color(pal().text));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if btn(ui, "x", false).on_hover_text("Remove zone").clicked() {
-                            rm = true;
-                        }
-                        let mute = jbool(zone, "mute", false);
-                        if pill_button(ui, "MUTE", mute, pal().accent).clicked() {
-                            zone["mute"] = json!(!mute);
-                            dirty = true;
-                        }
-                    });
-                });
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr("Root")).size(10.0).color(pal().dim));
-                    let mut root = zone.get("root").and_then(|v| v.as_i64()).unwrap_or(0);
-                    if ui.add(egui::DragValue::new(&mut root).range(0..=256)).changed() {
-                        zone["root"] = json!(root);
-                        dirty = true;
-                    }
-                    ui.label(RichText::new("Lo").size(10.0).color(pal().dim));
-                    let mut lo = zone.get("lo").and_then(|v| v.as_i64()).unwrap_or(0);
-                    if ui.add(egui::DragValue::new(&mut lo).range(0..=256)).changed() {
-                        zone["lo"] = json!(lo);
-                        dirty = true;
-                    }
-                    ui.label(RichText::new("Hi").size(10.0).color(pal().dim));
-                    let mut hi = zone.get("hi").and_then(|v| v.as_i64()).unwrap_or(127);
-                    if ui.add(egui::DragValue::new(&mut hi).range(0..=256)).changed() {
-                        zone["hi"] = json!(hi);
-                        dirty = true;
-                    }
-                });
-                let mut gain = jnum(zone, "gain", 0.0);
-                if ui.add(egui::Slider::new(&mut gain, -24.0..=12.0).text(tr("Gain dB")).fixed_decimals(1)).changed() {
-                    zone["gain"] = json!(gain);
-                    dirty = true;
-                }
-                let mut tune = jnum(zone, "tune", 0.0);
-                if ui.add(egui::Slider::new(&mut tune, -2400.0..=2400.0).text(tr("Tune ¢")).fixed_decimals(0)).changed() {
-                    zone["tune"] = json!(tune);
-                    dirty = true;
-                }
-                let loop_on = zone.get("loop").map(|l| jbool(l, "on", false)).unwrap_or(false);
-                ui.horizontal(|ui| {
-                    if pill_button(ui, "LOOP", loop_on, pal().ok).clicked() {
-                        if !zone.get("loop").is_some_and(|v| v.is_object()) {
-                            zone["loop"] = json!({"on": false, "start": 0, "end": 0});
-                        }
-                        zone["loop"]["on"] = json!(!loop_on);
-                        dirty = true;
-                    }
-                    if loop_on && frames > 0 {
-                        let mut ls = zone["loop"].get("start").and_then(|v| v.as_i64()).unwrap_or(0);
-                        let mut le = zone["loop"].get("end").and_then(|v| v.as_i64()).unwrap_or(0);
-                        ui.label(RichText::new(tr("from")).size(10.0).color(pal().dim));
-                        if ui.add(egui::DragValue::new(&mut ls).range(0..=frames)).changed() {
-                            zone["loop"]["start"] = json!(ls);
-                            dirty = true;
-                        }
-                        ui.label(RichText::new(tr("to")).size(10.0).color(pal().dim));
-                        if ui.add(egui::DragValue::new(&mut le).range(0..=frames)).changed() {
-                            zone["loop"]["end"] = json!(le);
-                            dirty = true;
-                        }
-                    }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if pill_button(ui, "PaulStretch", ps_open, pal().yellow)
-                        .on_hover_text("Spectral stretch settings for this zone; edits reach sounding notes live")
-                        .clicked()
-                    {
-                        ps_open = !ps_open;
-                        ps_open_changed = true;
-                        if ps_open && !zone.get("ps").is_some_and(|p| p.is_object()) {
-                            zone["ps"] = crate::ps::PaulStretch::default().to_value();
-                            dirty = true;
-                            ps_changed = true;
-                            ps_structural = true;
-                            ps_status = Some(format!("PaulStretch on for zone {zi:02}"));
-                        }
-                    }
-                });
-                if ps_open {
-                    let raw = zone.get("ps").cloned().unwrap_or(Value::Null);
-                    let mut ps = crate::ps::PaulStretch::from_value(&raw);
-                    let changed = crate::ps::render_controls(ui, ("zone_ps", idx, zi), &mut ps);
-                    if changed || !raw.is_object() {
-                        zone["ps"] = ps.to_value();
-                        dirty = true;
-                        ps_changed = true;
-                    }
-                    ui.add_space(3.0);
-                    if btn(ui, "Clear PaulStretch", false).clicked() {
-                        if let Some(obj) = zone.as_object_mut() {
-                            obj.remove("ps");
-                        }
-                        ps_open = false;
-                        ps_open_changed = true;
-                        ps_changed = true;
-                        ps_structural = true;
-                        dirty = true;
-                        ps_status = Some(format!("PaulStretch off for zone {zi:02}"));
-                    }
-                }
-            });
-            if ps_open_changed {
-                if ps_open {
-                    self.zone_ps_open.insert(key);
-                } else {
-                    self.zone_ps_open.remove(&key);
-                }
-            }
-            if ps_changed {
-                let ps_now = self.project.json["instruments"][idx]["zones"][zi]
-                    .get("ps")
-                    .cloned();
-                if ps_now != ps_before {
-                    let coalesce = if ps_structural {
-                        None
-                    } else {
-                        Some(format!("zone:{idx}:{zi}"))
-                    };
-                    self.push_ps_undo_zone(idx, zi, ps_before.clone(), coalesce.as_deref());
-                }
-                zone_ps_live.push(zi);
-            }
-            if rm {
-                remove_zone = Some(zi);
-            }
-            ui.add_space(5.0);
-        }
-        if let Some(zi) = remove_zone {
-            self.push_undo();
-            if let Some(arr) = self.project.json["instruments"][idx]["zones"].as_array_mut() {
-                if zi < arr.len() {
-                    arr.remove(zi);
-                }
-            }
-            self.zone_ps_open.retain(|(i, _)| *i != idx);
-            self.dirty = true;
-            self.status = "Removed sample zone".into();
-        } else if dirty {
-            self.dirty = true;
-        }
-        if remove_zone.is_none() {
-            for zi in zone_ps_live {
-                self.send_zone_ps(idx, zi);
-            }
-        }
-        if let Some(msg) = ps_status {
-            self.status = msg;
-        }
-    }
 }
 
 fn paint_adsr(ui: &mut egui::Ui, amp: AmpParams) {

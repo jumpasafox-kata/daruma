@@ -209,6 +209,10 @@ pub(crate) struct HostLink {
 
 type HostSocket = tungstenite::WebSocket<TcpStream>;
 
+/// Host ports tried in order, and how long to wait between reconnect tries.
+const HOST_PORTS: [u16; 2] = [8767, 8766];
+const HOST_RETRY: Duration = Duration::from_millis(1000);
+
 fn set_host_connected(meters: &Arc<Mutex<HostMeters>>, on: bool) {
     if let Ok(mut m) = meters.lock() {
         m.connected = on;
@@ -358,63 +362,63 @@ fn absorb_host_text(
     }
 }
 
-/// Send one job, connecting first when needed. Returns false when the link
-/// failed (not reachable or disconnected); status messages are sent inside.
 fn clear_plugin_sync(sync: &Arc<Mutex<PluginSync>>) {
     if let Ok(mut s) = sync.lock() {
         s.clear();
     }
 }
 
-fn deliver_job(
-    socket: &mut Option<HostSocket>,
-    job: &HostJob,
-    meters: &Arc<Mutex<HostMeters>>,
-    sync: &Arc<Mutex<PluginSync>>,
-    status_tx: &Sender<String>,
-) -> bool {
-    if socket.is_none() {
-        match connect_host() {
-            Ok(ws) => {
-                let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(4)));
-                let _ = ws.get_ref().set_nodelay(true);
-                *socket = Some(ws);
-                set_host_connected(meters, true);
-                let _ = status_tx.send("audio host connected".into());
-            }
-            Err(e) => {
-                set_host_connected(meters, false);
-                clear_plugin_sync(sync);
-                let _ = status_tx.send(format!(
-                    "audio host not reachable ({e}) - start it with `bun run host`"
-                ));
-                return false;
-            }
+/// Send one job on the open socket. Returns false when there is no socket or
+/// the send failed; the caller handles the lost link once.
+fn deliver_job(socket: &mut Option<HostSocket>, job: &HostJob) -> bool {
+    let Some(ws) = socket.as_mut() else {
+        return false;
+    };
+    let mut failed = false;
+    for message in &job.messages {
+        let text = message.to_string();
+        if ws.send(tungstenite::Message::Text(text)).is_err() {
+            failed = true;
+            break;
         }
     }
-    let mut failed = false;
-    if let Some(ws) = socket.as_mut() {
-        for message in &job.messages {
-            let text = message.to_string();
-            if ws.send(tungstenite::Message::Text(text)).is_err() {
-                failed = true;
-                break;
-            }
-        }
-        let _ = ws.flush();
+    if !failed && ws.flush().is_err() {
+        failed = true;
     }
     if failed {
         *socket = None;
-        set_host_connected(meters, false);
-        clear_plugin_sync(sync);
-        let _ = status_tx.send("audio host disconnected".into());
         return false;
     }
     true
 }
 
+/// Mark the connection down, clear the host plugin bookkeeping, and report
+/// the loss once per outage. Retries stay silent until the host is back.
+fn mark_link_lost(
+    socket: &mut Option<HostSocket>,
+    meters: &Arc<Mutex<HostMeters>>,
+    sync: &Arc<Mutex<PluginSync>>,
+    status_tx: &Sender<String>,
+    offline_reported: &mut bool,
+    next_connect: &mut Instant,
+    retry: Duration,
+) {
+    *socket = None;
+    set_host_connected(meters, false);
+    clear_plugin_sync(sync);
+    if !*offline_reported {
+        let _ = status_tx.send("audio host disconnected".into());
+        *offline_reported = true;
+    }
+    *next_connect = Instant::now() + retry;
+}
+
 impl HostLink {
     fn new(ctx: &egui::Context) -> HostLink {
+        Self::start(ctx, &HOST_PORTS, HOST_RETRY)
+    }
+
+    fn start(ctx: &egui::Context, ports: &[u16], retry: Duration) -> HostLink {
         let (tx, jobs) = mpsc::channel::<HostJob>();
         let (status_tx, rx) = mpsc::channel::<String>();
         let meters = Arc::new(Mutex::new(HostMeters::default()));
@@ -425,11 +429,31 @@ impl HostLink {
         let worker_inbox = Arc::clone(&inbox);
         let sync = Arc::new(Mutex::new(PluginSync::default()));
         let worker_sync = Arc::clone(&sync);
+        let ports = ports.to_vec();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut socket: Option<HostSocket> = None;
             let mut scope_on = false;
             let mut last_hello: Option<Instant> = None;
+            let mut offline_reported = false;
+            let mut next_connect = Instant::now();
+            let reset_offline = |socket: &mut Option<HostSocket>,
+                                 scope_on: &mut bool,
+                                 last_hello: &mut Option<Instant>,
+                                 offline_reported: &mut bool,
+                                 next_connect: &mut Instant| {
+                mark_link_lost(
+                    socket,
+                    &worker_meters,
+                    &worker_sync,
+                    &status_tx,
+                    offline_reported,
+                    next_connect,
+                    retry,
+                );
+                *scope_on = false;
+                *last_hello = None;
+            };
             loop {
                 // Collect the jobs that are ready, waiting briefly when idle so
                 // a send still goes out at once.
@@ -442,14 +466,54 @@ impl HostLink {
                 while let Ok(job) = jobs.try_recv() {
                     pending.push(job);
                 }
-                for job in &pending {
-                    deliver_job(&mut socket, job, &worker_meters, &worker_sync, &status_tx);
-                    ctx.request_repaint();
-                }
                 if socket.is_none() {
                     scope_on = false;
                     last_hello = None;
                 }
+                // Connect on a timer without needing a user action. This lets
+                // a host that starts later, or restarts, come back on its own.
+                if socket.is_none() && Instant::now() >= next_connect {
+                    match connect_host_ports(&ports) {
+                        Ok(ws) => {
+                            let _ = ws
+                                .get_ref()
+                                .set_read_timeout(Some(Duration::from_millis(4)));
+                            let _ = ws.get_ref().set_nodelay(true);
+                            socket = Some(ws);
+                            set_host_connected(&worker_meters, true);
+                            offline_reported = false;
+                            let _ = status_tx.send("audio host connected".into());
+                            ctx.request_repaint();
+                        }
+                        Err(e) => {
+                            next_connect = Instant::now() + retry;
+                            if !offline_reported {
+                                set_host_connected(&worker_meters, false);
+                                clear_plugin_sync(&worker_sync);
+                                let _ = status_tx.send(format!(
+                                    "audio host not reachable ({e}) - start it with `bun run host`"
+                                ));
+                                offline_reported = true;
+                                ctx.request_repaint();
+                            }
+                        }
+                    }
+                }
+                for job in &pending {
+                    let had_socket = socket.is_some();
+                    let sent = deliver_job(&mut socket, job);
+                    if had_socket && !sent {
+                        reset_offline(
+                            &mut socket,
+                            &mut scope_on,
+                            &mut last_hello,
+                            &mut offline_reported,
+                            &mut next_connect,
+                        );
+                    }
+                    ctx.request_repaint();
+                }
+                let mut link_failed = false;
                 // The scope stream runs whenever the socket is open, as in the
                 // HTML app: the host analyses ~30 windows a second and the
                 // scope cards only draw the newest one.
@@ -457,38 +521,51 @@ impl HostLink {
                     if let Some(ws) = socket.as_mut() {
                         let msg = json!({"t": "scope", "on": true}).to_string();
                         if ws.send(tungstenite::Message::Text(msg)).is_ok() {
-                            let _ = ws.flush();
-                            scope_on = true;
+                            if ws.flush().is_ok() {
+                                scope_on = true;
+                            } else {
+                                link_failed = true;
+                            }
                         } else {
-                            socket = None;
-                            set_host_connected(&worker_meters, false);
-                            clear_plugin_sync(&worker_sync);
+                            link_failed = true;
                         }
                     }
                 }
                 // Ask the host which MIDI input ports it has open, so the
                 // Preferences picker follows controllers plugged in later.
                 if socket.is_some()
+                    && !link_failed
                     && last_hello.is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
                 {
                     if let Some(ws) = socket.as_mut() {
                         let msg = json!({"t": "hello"}).to_string();
                         if ws.send(tungstenite::Message::Text(msg)).is_ok() {
-                            let _ = ws.flush();
-                            last_hello = Some(Instant::now());
+                            if ws.flush().is_ok() {
+                                last_hello = Some(Instant::now());
+                            } else {
+                                link_failed = true;
+                            }
                         } else {
-                            socket = None;
-                            set_host_connected(&worker_meters, false);
-                            clear_plugin_sync(&worker_sync);
+                            link_failed = true;
                         }
                     }
+                }
+                if link_failed {
+                    reset_offline(
+                        &mut socket,
+                        &mut scope_on,
+                        &mut last_hello,
+                        &mut offline_reported,
+                        &mut next_connect,
+                    );
+                    ctx.request_repaint();
                 }
 
                 // Drain everything the host has sent since the last pass. The
                 // short read timeout ends this loop without closing the link.
+                let mut closed = false;
                 if let Some(ws) = socket.as_mut() {
                     let mut any = false;
-                    let mut closed = false;
                     for _ in 0..64 {
                         match ws.read() {
                             Ok(tungstenite::Message::Text(text)) => {
@@ -522,16 +599,19 @@ impl HostLink {
                             }
                         }
                     }
-                    if closed {
-                        socket = None;
-                        scope_on = false;
-                        set_host_connected(&worker_meters, false);
-                        clear_plugin_sync(&worker_sync);
-                        let _ = status_tx.send("audio host disconnected".into());
-                        ctx.request_repaint();
-                    } else if any {
+                    if any && !closed {
                         ctx.request_repaint();
                     }
+                }
+                if closed {
+                    reset_offline(
+                        &mut socket,
+                        &mut scope_on,
+                        &mut last_hello,
+                        &mut offline_reported,
+                        &mut next_connect,
+                    );
+                    ctx.request_repaint();
                 }
             }
         });
@@ -608,9 +688,9 @@ impl HostLink {
     }
 }
 
-fn connect_host() -> Result<tungstenite::WebSocket<TcpStream>, String> {
+fn connect_host_ports(ports: &[u16]) -> Result<tungstenite::WebSocket<TcpStream>, String> {
     let mut last = String::new();
-    for port in [8767u16, 8766u16] {
+    for &port in ports {
         let url = format!("ws://127.0.0.1:{port}");
         let addr: SocketAddr = format!("127.0.0.1:{port}")
             .parse()
@@ -3573,5 +3653,196 @@ mod tests {
         assert_eq!(browser.plugins.len(), 1);
         assert_eq!(browser.plugins[0].format_group(), "AU");
         assert!(!browser.scanning);
+    }
+
+    fn free_tcp_port() -> u16 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    fn serve_test_host(
+        listener: std::net::TcpListener,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        received: mpsc::Sender<Value>,
+    ) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(20)));
+            let Ok(mut ws) = tungstenite::accept(stream) else {
+                return;
+            };
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                match ws.read() {
+                    Ok(tungstenite::Message::Text(text)) => {
+                        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                            if received.send(v).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Ok(tungstenite::Message::Close(_)) => break,
+                    Ok(_) => {}
+                    Err(tungstenite::Error::Io(e))
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        ) => {}
+                    Err(_) => break,
+                }
+            }
+        })
+    }
+
+    fn wait_for_host_message(
+        rx: &mpsc::Receiver<Value>,
+        timeout: Duration,
+        pred: impl Fn(&Value) -> bool,
+    ) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+                Ok(v) => {
+                    if pred(&v) {
+                        return true;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+    }
+
+    fn collect_statuses(link: &HostLink, all: &mut Vec<String>) {
+        while let Ok(msg) = link.rx.try_recv() {
+            all.push(msg);
+        }
+    }
+
+    fn wait_for_status(
+        link: &HostLink,
+        all: &mut Vec<String>,
+        timeout: Duration,
+        pred: impl Fn(&[String]) -> bool,
+    ) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            collect_statuses(link, all);
+            if pred(all) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn host_link_reconnects_after_late_start_and_restart_without_repeating_offline() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let port1 = free_tcp_port();
+        let mut port2 = free_tcp_port();
+        while port2 == port1 {
+            port2 = free_tcp_port();
+        }
+        let ctx = egui::Context::default();
+        let link = HostLink::start(&ctx, &[port1, port2], Duration::from_millis(60));
+        link.connect();
+        let mut seen = Vec::new();
+        let count = |s: &[String], needle: &str| s.iter().filter(|m| m.contains(needle)).count();
+
+        assert!(
+            wait_for_status(&link, &mut seen, Duration::from_secs(2), |s| {
+                count(s, "not reachable") >= 1
+            }),
+            "no offline status: {seen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(220));
+        collect_statuses(&link, &mut seen);
+        assert_eq!(count(&seen, "not reachable"), 1, "offline repeated: {seen:?}");
+        assert_eq!(count(&seen, "audio host connected"), 0, "unexpected connect: {seen:?}");
+
+        // The host starts later: the worker connects by itself.
+        let listener1 = std::net::TcpListener::bind(("127.0.0.1", port1)).unwrap();
+        let stop1 = Arc::new(AtomicBool::new(false));
+        let (tx1, rx1) = mpsc::channel();
+        let server1 = serve_test_host(listener1, Arc::clone(&stop1), tx1);
+        assert!(
+            wait_for_status(&link, &mut seen, Duration::from_secs(2), |s| {
+                count(s, "audio host connected") >= 1
+            }),
+            "did not connect to a late host: {seen:?}"
+        );
+        assert!(link.meters().connected);
+        assert!(wait_for_host_message(&rx1, Duration::from_secs(1), |v| {
+            v["t"] == "scope" && v["on"] == true
+        }));
+        assert!(wait_for_host_message(&rx1, Duration::from_secs(1), |v| {
+            v["t"] == "hello"
+        }));
+        std::thread::sleep(Duration::from_millis(60));
+        collect_statuses(&link, &mut seen);
+        assert_eq!(count(&seen, "not reachable"), 1, "offline repeated: {seen:?}");
+
+        // The host stops: report the loss once, then retry without status spam.
+        stop1.store(true, Ordering::Relaxed);
+        server1.join().unwrap();
+        assert!(
+            wait_for_status(&link, &mut seen, Duration::from_secs(2), |s| {
+                count(s, "audio host disconnected") >= 1
+            }),
+            "no disconnect status: {seen:?}"
+        );
+        assert!(!link.meters().connected);
+        std::thread::sleep(Duration::from_millis(220));
+        collect_statuses(&link, &mut seen);
+        assert_eq!(
+            count(&seen, "audio host disconnected"),
+            1,
+            "disconnect repeated: {seen:?}"
+        );
+        assert_eq!(count(&seen, "not reachable"), 1, "offline repeated: {seen:?}");
+
+        // The host restarts on the second port: automatic reconnect again.
+        let listener2 = std::net::TcpListener::bind(("127.0.0.1", port2)).unwrap();
+        let stop2 = Arc::new(AtomicBool::new(false));
+        let (tx2, rx2) = mpsc::channel();
+        let server2 = serve_test_host(listener2, Arc::clone(&stop2), tx2);
+        assert!(
+            wait_for_status(&link, &mut seen, Duration::from_secs(2), |s| {
+                count(s, "audio host connected") >= 2
+            }),
+            "did not reconnect after restart: {seen:?}"
+        );
+        assert!(link.meters().connected);
+        assert!(wait_for_host_message(&rx2, Duration::from_secs(1), |v| {
+            v["t"] == "scope" && v["on"] == true
+        }));
+        assert!(wait_for_host_message(&rx2, Duration::from_secs(1), |v| {
+            v["t"] == "hello"
+        }));
+        // Jobs use the new socket, not just the handshake.
+        link.send(vec![json!({"t": "panic"})]);
+        assert!(wait_for_host_message(&rx2, Duration::from_secs(1), |v| {
+            v["t"] == "panic"
+        }));
+        std::thread::sleep(Duration::from_millis(60));
+        collect_statuses(&link, &mut seen);
+        assert_eq!(count(&seen, "not reachable"), 1, "offline repeated: {seen:?}");
+        assert_eq!(count(&seen, "audio host connected"), 2, "connect repeated: {seen:?}");
+        assert_eq!(
+            count(&seen, "audio host disconnected"),
+            1,
+            "disconnect repeated: {seen:?}"
+        );
+        drop(link);
+        stop2.store(true, Ordering::Relaxed);
+        server2.join().unwrap();
     }
 }

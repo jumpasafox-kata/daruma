@@ -396,9 +396,13 @@ signed; macOS Gatekeeper still rejects it if it is copied to another Mac.
 
 The packaged archive has `daruma-native` (`.exe` on Windows) and `edo-host`
 next to each other. Start `edo-host --serve` (or run `bun run host` from a
-checkout) before the app starts; the app connects to it at startup. Without
-the host the editor still opens and saves projects; the status bar says the
-host is not reachable.
+checkout) before the app starts; the app connects to it at startup. The app
+retries the connection every second while the host is offline, so a host that
+starts later or restarts while the app is open connects again on its own and
+the open song's chains and plugins are sent again. The status bar reports the
+problem once per outage and stays silent while the app retries. Without the host
+the editor still opens and saves projects; the status bar says the host is not
+reachable.
 
 Headless check of a project file:
 

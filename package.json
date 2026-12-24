@@ -33,6 +33,7 @@
     "native:run": "cargo run --manifest-path native-app/Cargo.toml --",
     "native:test": "cargo test --manifest-path native-app/Cargo.toml",
     "native:build": "sh scripts/build-native-app.sh",
+    "native:install": "sh scripts/install-native-app.sh",
     "web:package": "sh scripts/package-web.sh",
     "app:dmg:unsigned": "sh scripts/make-unsigned-dmg.sh",
     "app:dmg:unsigned:universal": "ARCH=universal sh scripts/make-unsigned-dmg.sh",

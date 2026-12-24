@@ -28,8 +28,8 @@ case "$ARCH" in
 esac
 
 echo "Building daruma-native $VERSION for $PLATFORM-$ARCH_NAME"
-cargo build --release --manifest-path native/Cargo.toml --bin edo-host
-cargo build --release --manifest-path native-app/Cargo.toml
+cargo build --release --locked --manifest-path native/Cargo.toml --bin edo-host
+cargo build --release --locked --manifest-path native-app/Cargo.toml
 
 STAGE_PARENT=$(mktemp -d)
 NAME="daruma-native-$VERSION-$PLATFORM-$ARCH_NAME"

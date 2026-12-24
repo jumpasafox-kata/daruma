@@ -716,6 +716,20 @@ fn build_menu_with(
         true,
         Some("CmdOrCtrl+Alt+V"),
     )?;
+    // Language names stay in their own language, as they do in Preferences,
+    // so a reader can find their language without knowing the current one.
+    let lang_en = MenuItem::with_id(handle, "language-en", "English", true, None::<&str>)?;
+    let lang_ru = MenuItem::with_id(handle, "language-ru", "Русский", true, None::<&str>)?;
+    let lang_zh = MenuItem::with_id(handle, "language-zh", "简体中文", true, None::<&str>)?;
+    let lang_es = MenuItem::with_id(handle, "language-es", "Español", true, None::<&str>)?;
+    let lang_fr = MenuItem::with_id(handle, "language-fr", "Français", true, None::<&str>)?;
+    let lang_ar = MenuItem::with_id(handle, "language-ar", "العربية", true, None::<&str>)?;
+    let language = Submenu::with_items(
+        handle,
+        l("Language"),
+        true,
+        &[&lang_en, &lang_ru, &lang_zh, &lang_es, &lang_fr, &lang_ar],
+    )?;
     let view = Submenu::with_items(
         handle,
         l("View"),
@@ -725,6 +739,8 @@ fn build_menu_with(
             &view_roll,
             &view_arranger,
             &arranger_vertical,
+            &PredefinedMenuItem::separator(handle)?,
+            &language,
         ],
     )?;
 

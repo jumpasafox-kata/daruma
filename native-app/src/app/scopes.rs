@@ -1,0 +1,787 @@
+//! Live audio-scope views: the host-driven oscilloscope card (wave trace, XY
+//! figure and scale pad), the Lissajous device card (colour grid, presets and
+//! five drawing modes), and the vector figure screen shared with vector voices.
+//!
+//! All analysis runs in the host (`native/src/scope.rs`); the worker in
+//! `app.rs` decodes each frame and this module draws the newest window plus
+//! the trail history.
+
+use super::*;
+use crate::i18n::tr;
+use crate::model::VectorScopeStyle;
+use egui::{CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+
+/// Scale limits of the oscilloscope pad, matching `src/fx.ts`.
+pub(crate) const SCOPE_SPAN_MIN: f32 = 16.0;
+pub(crate) const SCOPE_SPAN_MAX: f32 = 512.0;
+pub(crate) const SCOPE_GAIN_MIN: f32 = 0.5;
+pub(crate) const SCOPE_GAIN_MAX: f32 = 8.0;
+
+pub(crate) const LISSAJOUS_MODES: [&str; 5] = ["Line", "Dots", "Glow", "Rainbow", "Beam"];
+
+pub(crate) struct LissajousPreset {
+    pub name: &'static str,
+    pub hue: f32,
+    pub level: f32,
+    pub mode: i64,
+    pub trail: f32,
+}
+
+/// The presets sternmull's Oscilloscope 2.0 ships, in `src/fx.ts` order.
+pub(crate) const LISSAJOUS_PRESETS: &[LissajousPreset] = &[
+    LissajousPreset { name: "Phosphor", hue: 0.34, level: 0.72, mode: 2, trail: 0.5 },
+    LissajousPreset { name: "Amber CRT", hue: 0.08, level: 0.74, mode: 0, trail: 0.25 },
+    LissajousPreset { name: "Ice", hue: 0.56, level: 0.82, mode: 0, trail: 0.04 },
+    LissajousPreset { name: "Neon", hue: 0.85, level: 0.8, mode: 2, trail: 0.65 },
+    LissajousPreset { name: "Ember", hue: 0.02, level: 0.76, mode: 2, trail: 0.8 },
+    LissajousPreset { name: "Rainbow", hue: 0.5, level: 0.76, mode: 3, trail: 0.35 },
+    LissajousPreset { name: "Dots", hue: 0.2, level: 0.7, mode: 1, trail: 0.12 },
+    LissajousPreset { name: "Beam", hue: 0.34, level: 0.82, mode: 4, trail: 0.58 },
+];
+
+/// Everything one Lissajous figure needs to draw.
+#[derive(Clone, Copy)]
+pub(crate) struct FigureLook {
+    pub hue: f32,
+    pub level: f32,
+    pub mode: usize,
+    pub trail: f32,
+    pub scale: f32,
+    pub swap: bool,
+    pub on: bool,
+}
+
+impl FigureLook {
+    pub(crate) fn from_vector(style: &VectorScopeStyle) -> FigureLook {
+        FigureLook {
+            hue: style.hue,
+            level: 0.82,
+            mode: style.mode.min(LISSAJOUS_MODES.len() - 1),
+            trail: style.trail,
+            scale: style.scale,
+            swap: false,
+            on: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScopeColors {
+    bg: Color32,
+    grid: Color32,
+    accent: Color32,
+    accent2: Color32,
+    ok: Color32,
+}
+
+fn scope_colors() -> ScopeColors {
+    let c = pal();
+    ScopeColors {
+        bg: c.pat_bg,
+        grid: c.pat_grid,
+        accent: c.accent,
+        accent2: c.accent_2,
+        ok: c.ok,
+    }
+}
+
+fn jf(dev: &Value, key: &str, fallback: f32) -> f32 {
+    dev.get(key)
+        .and_then(|v| v.as_f64())
+        .map(|v| v as f32)
+        .filter(|v| v.is_finite())
+        .unwrap_or(fallback)
+}
+
+/// The colour grid: hue across, brightness up, and the handle where the
+/// device's ink sits.
+pub(crate) fn lissajous_fields(dev: &Value) -> FigureLook {
+    let d = &LISSAJOUS_PRESETS[0];
+    FigureLook {
+        hue: jf(dev, "hue", d.hue).clamp(0.0, 1.0),
+        level: jf(dev, "level", d.level).clamp(0.0, 1.0),
+        mode: (jf(dev, "drawMode", d.mode as f32).round() as i64).clamp(0, 4) as usize,
+        trail: jf(dev, "trail", d.trail).clamp(0.0, 0.92),
+        scale: jf(dev, "scale", 1.0).clamp(0.2, 3.0),
+        swap: dev.get("swapXY").and_then(|v| v.as_bool()).unwrap_or(false),
+        on: dev.get("on").and_then(|v| v.as_bool()).unwrap_or(true),
+    }
+}
+
+/// HSL (hue in degrees, saturation and lightness 0..1) to sRGB.
+fn hsl(h: f32, s: f32, l: f32) -> Color32 {
+    let h = (((h % 360.0) + 360.0) % 360.0) / 360.0;
+    let s = s.clamp(0.0, 1.0);
+    let l = l.clamp(0.0, 1.0);
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let channel = |t: f32| -> u8 {
+        let t = ((t % 1.0) + 1.0) % 1.0;
+        let v = if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        };
+        (v.clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    Color32::from_rgb(
+        channel(h + 1.0 / 3.0),
+        channel(h),
+        channel(h - 1.0 / 3.0),
+    )
+}
+
+fn trace_colour(hue: f32, level: f32) -> Color32 {
+    hsl(hue * 360.0, 0.92, 10.0 + level.clamp(0.0, 1.0) * 48.0)
+}
+
+pub(crate) fn span_fraction(span: f32) -> f32 {
+    let s = span.clamp(SCOPE_SPAN_MIN, SCOPE_SPAN_MAX);
+    (SCOPE_SPAN_MAX / s).ln() / (SCOPE_SPAN_MAX / SCOPE_SPAN_MIN).ln()
+}
+
+pub(crate) fn span_of(fx: f32) -> f32 {
+    let t = fx.clamp(0.0, 1.0);
+    (SCOPE_SPAN_MAX * (SCOPE_SPAN_MIN / SCOPE_SPAN_MAX).powf(t)).round()
+}
+
+pub(crate) fn gain_fraction(gain: f32) -> f32 {
+    let g = gain.clamp(SCOPE_GAIN_MIN, SCOPE_GAIN_MAX);
+    1.0 - (g / SCOPE_GAIN_MIN).ln() / (SCOPE_GAIN_MAX / SCOPE_GAIN_MIN).ln()
+}
+
+pub(crate) fn gain_of(fy: f32) -> f32 {
+    let t = 1.0 - fy.clamp(0.0, 1.0);
+    SCOPE_GAIN_MIN * (SCOPE_GAIN_MAX / SCOPE_GAIN_MIN).powf(t)
+}
+
+fn screen_frame(painter: &egui::Painter, rect: Rect, c: &ScopeColors) {
+    painter.rect_filled(rect, CornerRadius::same(5), c.bg);
+    let grid = with_alpha(c.grid, 210);
+    for f in [0.25f32, 0.5, 0.75] {
+        let y = rect.top() + rect.height() * f;
+        let x = rect.left() + rect.width() * f;
+        painter.line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            Stroke::new(1.0_f32, grid),
+        );
+        painter.line_segment(
+            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+            Stroke::new(1.0_f32, grid),
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(5),
+        Stroke::new(1.0_f32, c.grid),
+        StrokeKind::Inside,
+    );
+}
+
+fn paint_wave(painter: &egui::Painter, rect: Rect, frame: Option<&ScopeFrame>, span: f32, gain: f32) {
+    let c = scope_colors();
+    screen_frame(painter, rect, &c);
+    let Some(frame) = frame else {
+        return;
+    };
+    if frame.wave.len() < 2 {
+        return;
+    }
+    let n = (span.round() as usize).clamp(2, frame.wave.len());
+    let mid = rect.center().y;
+    let amp = (rect.height() / 2.0 - 3.0) * gain;
+    let mut pts: Vec<Pos2> = Vec::with_capacity(n);
+    for i in 0..n {
+        let s = frame.wave[(i * frame.wave.len()) / n];
+        let x = rect.left() + (i as f32 / (n - 1) as f32) * rect.width();
+        let y = (mid - s.clamp(-1.0, 1.0) * amp).clamp(rect.top() + 1.0, rect.bottom() - 1.0);
+        pts.push(egui::pos2(x, y));
+    }
+    let clip = painter.with_clip_rect(rect);
+    clip.add(Shape::line(pts, Stroke::new(1.4_f32, c.accent2)));
+}
+
+fn paint_xy(painter: &egui::Painter, rect: Rect, frame: Option<&ScopeFrame>, span: f32, gain: f32) {
+    let c = scope_colors();
+    screen_frame(painter, rect, &c);
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let base = (rect.width().min(rect.height()) / 2.0 - 3.0).max(1.0);
+    painter.circle_stroke(
+        egui::pos2(cx, cy),
+        base,
+        Stroke::new(1.0_f32, with_alpha(c.grid, 220)),
+    );
+    let Some(frame) = frame else {
+        return;
+    };
+    let pairs = (frame.xy.len() / 2).min(span.round().max(1.0) as usize);
+    if pairs < 2 {
+        return;
+    }
+    let r = base * gain;
+    let pts: Vec<Pos2> = (0..pairs)
+        .map(|i| {
+            let l = frame.xy[i * 2];
+            let rr = frame.xy[i * 2 + 1];
+            egui::pos2(cx + rr * r, cy - l * r)
+        })
+        .collect();
+    let clip = painter.with_clip_rect(rect);
+    clip.add(Shape::line(pts, Stroke::new(1.2_f32, c.accent)));
+}
+
+fn paint_pad(painter: &egui::Painter, rect: Rect, span: f32, gain: f32) {
+    let c = scope_colors();
+    painter.rect_filled(rect, CornerRadius::same(5), c.bg);
+    // The field tint runs from the wide, quiet end (bottom left) to the
+    // narrow, loud one (top right).
+    let mut mesh = egui::Mesh::default();
+    let mid = mix(c.bg, mix(c.ok, c.accent, 0.5), 0.18);
+    mesh.colored_vertex(rect.left_top(), mid);
+    mesh.colored_vertex(rect.right_top(), mix(c.bg, c.accent, 0.18));
+    mesh.colored_vertex(rect.right_bottom(), mid);
+    mesh.colored_vertex(rect.left_bottom(), mix(c.bg, c.ok, 0.18));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+    let grid = with_alpha(c.grid, 230);
+    for i in 1..3 {
+        let x = rect.left() + rect.width() * i as f32 / 3.0;
+        let y = rect.top() + rect.height() * i as f32 / 3.0;
+        painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], Stroke::new(1.0_f32, grid));
+        painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0_f32, grid));
+    }
+    let px = rect.left() + 4.0 + span_fraction(span) * (rect.width() - 8.0);
+    let py = rect.top() + 4.0 + gain_fraction(gain) * (rect.height() - 8.0);
+    painter.line_segment([egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())], Stroke::new(1.0_f32, grid));
+    painter.line_segment([egui::pos2(rect.left(), py), egui::pos2(rect.right(), py)], Stroke::new(1.0_f32, grid));
+    painter.circle_filled(egui::pos2(px, py), 3.2, c.accent);
+    painter.rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0_f32, c.grid), StrokeKind::Inside);
+}
+
+/// Paint the Lissajous colour grid: hue across, brightness up, handle at the
+/// device's ink.
+fn paint_colour_grid(painter: &egui::Painter, rect: Rect, hue: f32, level: f32) {
+    let cols = 32usize;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=cols {
+        let f = i as f32 / cols as f32;
+        let h = f * 360.0;
+        let x = rect.left() + f * rect.width();
+        mesh.colored_vertex(egui::pos2(x, rect.top()), hsl(h, 0.92, 0.58));
+        mesh.colored_vertex(egui::pos2(x, rect.bottom()), hsl(h, 0.92, 0.09));
+        if i < cols {
+            let b = i as u32 * 2;
+            mesh.add_triangle(b, b + 2, b + 1);
+            mesh.add_triangle(b + 1, b + 2, b + 3);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, pal().line),
+        StrokeKind::Inside,
+    );
+    let px = rect.left() + 5.0 + hue.clamp(0.0, 1.0) * (rect.width() - 10.0);
+    let py = rect.top() + 5.0 + (1.0 - level.clamp(0.0, 1.0)) * (rect.height() - 10.0);
+    painter.circle_stroke(
+        egui::pos2(px, py),
+        5.8,
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 150)),
+    );
+    painter.circle_stroke(
+        egui::pos2(px, py),
+        4.6,
+        Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 235)),
+    );
+}
+
+fn figure_points(xy: &[f32], pairs: usize, rect: Rect, look: &FigureLook) -> Vec<Pos2> {
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let r = (rect.width().min(rect.height()) / 2.0 - 4.0) * look.scale.max(0.2);
+    (0..pairs)
+        .map(|i| {
+            let l = xy[i * 2];
+            let rr = xy[i * 2 + 1];
+            let (x, y) = if look.swap { (rr, l) } else { (l, rr) };
+            egui::pos2(cx + x * r, cy - y * r)
+        })
+        .collect()
+}
+
+/// Draw one XY window as `look.mode` sees it, with an opacity multiplier for
+/// trail ghosts. The clip keeps a magnified figure inside its box.
+fn draw_figure_xy(painter: &egui::Painter, rect: Rect, xy: &[f32], look: &FigureLook, alpha: f32) {
+    let pairs = (xy.len() / 2).min(1024);
+    if pairs < 2 {
+        return;
+    }
+    let ink = trace_colour(look.hue, look.level);
+    let ink_a = |a: f32| with_alpha(ink, (a.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let clip = painter.with_clip_rect(rect);
+    match look.mode {
+        1 => {
+            for i in 0..pairs {
+                let l = xy[i * 2];
+                let rr = xy[i * 2 + 1];
+                let r = (rect.width().min(rect.height()) / 2.0 - 4.0) * look.scale.max(0.2);
+                let (x, y) = if look.swap { (rr, l) } else { (l, rr) };
+                clip.circle_filled(
+                    egui::pos2(rect.center().x + x * r, rect.center().y - y * r),
+                    1.4,
+                    ink_a(alpha),
+                );
+            }
+        }
+        3 => {
+            let arcs = 32usize;
+            let per = ((pairs + arcs - 1) / arcs).max(2);
+            for a in 0..arcs {
+                let from = a * per;
+                if from >= pairs {
+                    break;
+                }
+                let to = (from + per + 1).min(pairs);
+                let col = hsl(
+                    (a as f32 / arcs as f32) * 360.0,
+                    0.92,
+                    12.0 + look.level * 44.0,
+                );
+                let pts = figure_points(xy, to, rect, look);
+                if pts.len() >= 2 {
+                    clip.add(Shape::line(
+                        pts[from..to].to_vec(),
+                        Stroke::new(1.4_f32, with_alpha(col, (alpha.clamp(0.0, 1.0) * 255.0) as u8)),
+                    ));
+                }
+            }
+        }
+        4 => {
+            let pts = figure_points(xy, pairs, rect, look);
+            for (width, a) in [(4.2f32, 0.10f32), (2.0, 0.24), (0.85, 0.95)] {
+                clip.add(Shape::line(
+                    pts.clone(),
+                    Stroke::new(width, ink_a(alpha * a)),
+                ));
+            }
+            if let Some(last) = pts.last() {
+                clip.circle_filled(*last, 1.7, ink_a(alpha));
+            }
+        }
+        2 => {
+            let pts = figure_points(xy, pairs, rect, look);
+            clip.add(Shape::line(
+                pts.clone(),
+                Stroke::new(5.0_f32, ink_a(alpha * 0.22)),
+            ));
+            clip.add(Shape::line(pts, Stroke::new(1.6_f32, ink_a(alpha))));
+        }
+        _ => {
+            let pts = figure_points(xy, pairs, rect, look);
+            clip.add(Shape::line(pts, Stroke::new(1.3_f32, ink_a(alpha))));
+        }
+    }
+}
+
+/// The strongest spectral peak in the current window, in Hz. `spec` covers DC
+/// to Nyquist over its bins, so bin `k` sits at `k * sr / (2 * bins)`.
+pub(crate) fn peak_hz(frame: &ScopeFrame) -> Option<f32> {
+    if frame.spec.len() < 2 || !(frame.sr > 0.0) {
+        return None;
+    }
+    let (k, v) = frame
+        .spec
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))?;
+    if k == 0 || !(*v > 0.002) {
+        return None;
+    }
+    Some(k as f32 * frame.sr / (2.0 * frame.spec.len() as f32))
+}
+
+/// Paint the figure screen: grid, circle, fading trail frames and the newest
+/// window.
+pub(crate) fn paint_figure(
+    painter: &egui::Painter,
+    rect: Rect,
+    frame: Option<&ScopeFrame>,
+    look: &FigureLook,
+) {
+    let c = scope_colors();
+    painter.rect_filled(rect, CornerRadius::same(5), c.bg);
+    let inner = rect.shrink(1.0);
+    let cx = inner.center().x;
+    let cy = inner.center().y;
+    let base = (inner.width().min(inner.height()) / 2.0 - 4.0).max(1.0);
+    let grid = with_alpha(c.grid, 150);
+    painter.line_segment(
+        [egui::pos2(cx, inner.top()), egui::pos2(cx, inner.bottom())],
+        Stroke::new(1.0_f32, grid),
+    );
+    painter.line_segment(
+        [egui::pos2(inner.left(), cy), egui::pos2(inner.right(), cy)],
+        Stroke::new(1.0_f32, grid),
+    );
+    painter.circle_stroke(egui::pos2(cx, cy), base, Stroke::new(1.0_f32, grid));
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(5),
+        Stroke::new(1.0_f32, c.grid),
+        StrokeKind::Inside,
+    );
+    let Some(frame) = frame else {
+        return;
+    };
+    if !look.on || frame.xy.len() < 4 {
+        return;
+    }
+    if look.trail > 0.01 {
+        for (k, past) in frame.past.iter().take(3).enumerate() {
+            let a = look.trail.powi(k as i32 + 1) * 0.5;
+            if a > 0.01 {
+                draw_figure_xy(painter, inner, past, look, a);
+            }
+        }
+    }
+    draw_figure_xy(painter, inner, &frame.xy, look, 1.0);
+}
+
+/// One device field changed by a display card. The inspector applies these
+/// edits after the card closure ends, so it can snapshot undo first.
+pub(crate) struct CardEdit {
+    pub key: &'static str,
+    pub value: Value,
+}
+
+/// The oscilloscope card body: wave screen, XY screen and the scale pad.
+/// Returns the `span` / `traceGain` edits for the fields the player changed.
+pub(crate) fn scope_card(
+    ui: &mut egui::Ui,
+    dev: &Value,
+    frame: Option<&ScopeFrame>,
+) -> Vec<CardEdit> {
+    let live = jbool(dev, "on", true) && jbool(dev, "active", true);
+    let frame = if live { frame } else { None };
+    let mut span = jf(dev, "span", SCOPE_SPAN_MAX)
+        .round()
+        .clamp(SCOPE_SPAN_MIN, SCOPE_SPAN_MAX);
+    let mut gain = ((jf(dev, "traceGain", 1.0) * 100.0).round() / 100.0)
+        .clamp(SCOPE_GAIN_MIN, SCOPE_GAIN_MAX);
+    let (orig_span, orig_gain) = (span, gain);
+    let w = ui.available_width().max(80.0);
+    let (wave_rect, _) = ui.allocate_exact_size(Vec2::new(w, 104.0), Sense::hover());
+    paint_wave(ui.painter(), wave_rect, frame, span, gain);
+    ui.add_space(6.0);
+    let side = 142.0f32.min(w);
+    ui.horizontal(|ui| {
+        let (xy_rect, _) = ui.allocate_exact_size(Vec2::new(side, side), Sense::hover());
+        paint_xy(ui.painter(), xy_rect, frame, span, gain);
+        ui.add_space(6.0);
+        let pw = (ui.available_width() - 2.0).max(60.0);
+        let (pad_rect, resp) = ui.allocate_exact_size(Vec2::new(pw, side), Sense::click_and_drag());
+        if let Some(pos) = resp.interact_pointer_pos() {
+            if resp.clicked() || resp.dragged() {
+                let fx = ((pos.x - pad_rect.left() - 4.0) / (pad_rect.width() - 8.0)).clamp(0.0, 1.0);
+                let fy = ((pos.y - pad_rect.top() - 4.0) / (pad_rect.height() - 8.0)).clamp(0.0, 1.0);
+                let new_span = span_of(fx).clamp(SCOPE_SPAN_MIN, SCOPE_SPAN_MAX);
+                let new_gain = ((gain_of(fy) * 100.0).round() / 100.0)
+                    .clamp(SCOPE_GAIN_MIN, SCOPE_GAIN_MAX);
+                if (new_span - span).abs() > 0.001 || (new_gain - gain).abs() > 0.001 {
+                    span = new_span;
+                    gain = new_gain;
+                }
+            }
+        }
+        paint_pad(ui.painter(), pad_rect, span, gain);
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.label(
+            RichText::new(format!("{:.0} smp", span))
+                .monospace()
+                .size(10.5)
+                .color(pal().dim),
+        );
+        ui.label(RichText::new("·").size(10.5).color(pal().dim_2));
+        ui.label(
+            RichText::new(format!("{:.1}×", gain))
+                .monospace()
+                .size(10.5)
+                .color(pal().dim),
+        );
+        if let Some(hz) = frame.and_then(peak_hz) {
+            ui.label(RichText::new("·").size(10.5).color(pal().dim_2));
+            ui.label(
+                RichText::new(format!("peak {:.0} Hz", hz))
+                    .monospace()
+                    .size(10.5)
+                    .color(pal().dim),
+            );
+        }
+        ui.label(
+            RichText::new(tr("drag the pad: time across, level up and down"))
+                .size(10.0)
+                .color(pal().dim_2),
+        );
+    });
+    let mut edits = Vec::new();
+    if (span - orig_span).abs() > 0.001 {
+        edits.push(CardEdit { key: "span", value: json!(span as f64) });
+    }
+    if (gain - orig_gain).abs() > 0.001 {
+        edits.push(CardEdit { key: "traceGain", value: json!(gain as f64) });
+    }
+    edits
+}
+
+/// The Lissajous device card body: figure screen, colour grid, presets, mode,
+/// scale, trail, swap and the device's own On switch. Returns the field edits
+/// the player made. The figure draws only while both `active` and `on` hold.
+pub(crate) fn lissajous_card(
+    ui: &mut egui::Ui,
+    dev: &Value,
+    frame: Option<&ScopeFrame>,
+) -> Vec<CardEdit> {
+    let orig = lissajous_fields(dev);
+    let active = jbool(dev, "active", true);
+    let mut look = orig;
+    let w = ui.available_width().max(80.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 170.0), Sense::hover());
+
+    // Colour grid: hue across, brightness up. Values are rounded before they
+    // are compared, so a held pointer does not rewrite the same field.
+    let (grid_rect, gresp) = ui.allocate_exact_size(Vec2::new(w, 46.0), Sense::click_and_drag());
+    if let Some(pos) = gresp.interact_pointer_pos() {
+        if gresp.clicked() || gresp.dragged() {
+            let raw_hue = ((pos.x - grid_rect.left()) / grid_rect.width()).clamp(0.0, 1.0);
+            let raw_level = (1.0 - (pos.y - grid_rect.top()) / grid_rect.height()).clamp(0.0, 1.0);
+            let hue = ((raw_hue * 1000.0).round() / 1000.0).clamp(0.0, 1.0);
+            let level = ((raw_level * 1000.0).round() / 1000.0).clamp(0.0, 1.0);
+            if (hue - look.hue).abs() > 0.0005 || (level - look.level).abs() > 0.0005 {
+                look.hue = hue;
+                look.level = level;
+            }
+        }
+    }
+    if gresp.hovered() || gresp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+    paint_colour_grid(ui.painter(), grid_rect, look.hue, look.level);
+    ui.add_space(4.0);
+
+    let preset_at = LISSAJOUS_PRESETS.iter().position(|p| {
+        (look.hue - p.hue).abs() < 0.003
+            && (look.level - p.level).abs() < 0.003
+            && look.mode as i64 == p.mode
+    });
+    let mut pick_preset: Option<usize> = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr("Preset")).size(11.0).color(pal().dim));
+        egui::ComboBox::from_id_salt("liss_preset")
+            .selected_text(
+                preset_at
+                    .map(|i| LISSAJOUS_PRESETS[i].name)
+                    .unwrap_or("Custom"),
+            )
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                for (i, p) in LISSAJOUS_PRESETS.iter().enumerate() {
+                    if ui.selectable_label(preset_at == Some(i), p.name).clicked() {
+                        pick_preset = Some(i);
+                    }
+                }
+                let _ = ui.selectable_label(preset_at.is_none(), "Custom");
+            });
+    });
+    if let Some(i) = pick_preset {
+        let p = &LISSAJOUS_PRESETS[i];
+        look.hue = p.hue;
+        look.level = p.level;
+        look.mode = p.mode as usize;
+        look.trail = p.trail;
+    }
+    let mut pick_mode: Option<usize> = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr("Mode")).size(11.0).color(pal().dim));
+        egui::ComboBox::from_id_salt("liss_mode")
+            .selected_text(LISSAJOUS_MODES[look.mode])
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                for (i, name) in LISSAJOUS_MODES.iter().enumerate() {
+                    if ui.selectable_label(look.mode == i, *name).clicked() {
+                        pick_mode = Some(i);
+                    }
+                }
+            });
+    });
+    if let Some(m) = pick_mode {
+        look.mode = m;
+    }
+    let mut scale = look.scale;
+    if ui
+        .add(egui::Slider::new(&mut scale, 0.2..=3.0).text(tr("Scale")).fixed_decimals(2))
+        .changed()
+    {
+        look.scale = ((scale * 100.0).round() / 100.0).clamp(0.2, 3.0);
+    }
+    let mut trail = look.trail;
+    if ui
+        .add(egui::Slider::new(&mut trail, 0.0..=0.92).text(tr("Trail")).fixed_decimals(2))
+        .changed()
+    {
+        look.trail = ((trail * 100.0).round() / 100.0).clamp(0.0, 0.92);
+    }
+    let mut swap = look.swap;
+    if ui.checkbox(&mut swap, tr("Swap")).changed() {
+        look.swap = swap;
+    }
+    let mut on = look.on;
+    if ui.checkbox(&mut on, tr("On")).changed() {
+        look.on = on;
+    }
+    // Painted after the controls so a drag shows in the same frame.
+    let mut display = look;
+    display.on = look.on && active;
+    paint_figure(ui.painter(), rect, frame, &display);
+
+    let mut edits = Vec::new();
+    if (look.hue - orig.hue).abs() > 0.0005 {
+        edits.push(CardEdit { key: "hue", value: json!(look.hue as f64) });
+    }
+    if (look.level - orig.level).abs() > 0.0005 {
+        edits.push(CardEdit { key: "level", value: json!(look.level as f64) });
+    }
+    if look.mode != orig.mode {
+        edits.push(CardEdit { key: "drawMode", value: json!(look.mode as i64) });
+    }
+    if (look.scale - orig.scale).abs() > 0.005 {
+        edits.push(CardEdit { key: "scale", value: json!(look.scale as f64) });
+    }
+    if (look.trail - orig.trail).abs() > 0.005 {
+        edits.push(CardEdit { key: "trail", value: json!(look.trail as f64) });
+    }
+    if look.swap != orig.swap {
+        edits.push(CardEdit { key: "swapXY", value: json!(look.swap) });
+    }
+    if look.on != orig.on {
+        edits.push(CardEdit { key: "on", value: json!(look.on) });
+    }
+    edits
+}
+
+/// The live vector figure shown in the Sound card under a vector voice.
+pub(crate) fn vector_figure(
+    ui: &mut egui::Ui,
+    frame: Option<&ScopeFrame>,
+    style: &VectorScopeStyle,
+    height: f32,
+) {
+    let w = ui.available_width().max(80.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
+    let look = FigureLook::from_vector(style);
+    paint_figure(ui.painter(), rect, frame, &look);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peak_frequency_reads_the_brightest_spectral_bin() {
+        let mut spec = vec![0.0f32; 256];
+        spec[4] = 0.8;
+        spec[9] = 0.2;
+        let frame = ScopeFrame {
+            sr: 48_000.0,
+            spec: spec.clone(),
+            ..ScopeFrame::default()
+        };
+        // Bin 4 of 256 covers 4 * 48000 / 512 = 375 Hz.
+        let hz = peak_hz(&frame).expect("a peak");
+        assert!((hz - 375.0).abs() < 0.01, "peak at {hz} Hz");
+        let silent = ScopeFrame {
+            sr: 48_000.0,
+            spec: vec![0.0; 256],
+            ..ScopeFrame::default()
+        };
+        assert!(peak_hz(&silent).is_none());
+        let empty = ScopeFrame::default();
+        assert!(peak_hz(&empty).is_none());
+    }
+
+    #[test]
+    fn scope_pad_scales_round_trip() {
+        for span in [16.0f32, 32.0, 64.0, 128.0, 256.0, 512.0] {
+            assert!((span_of(span_fraction(span)) - span).abs() <= 1.0, "span {span}");
+        }
+        for gain in [0.5f32, 1.0, 2.0, 4.0, 8.0] {
+            assert!((gain_of(gain_fraction(gain)) - gain).abs() < 0.02, "gain {gain}");
+        }
+        assert_eq!(span_fraction(SCOPE_SPAN_MAX), 0.0);
+        assert_eq!(span_fraction(SCOPE_SPAN_MIN), 1.0);
+        assert_eq!(gain_fraction(SCOPE_GAIN_MAX), 0.0);
+        assert_eq!(gain_fraction(SCOPE_GAIN_MIN), 1.0);
+        // Out-of-range values clamp the way the pad does.
+        assert_eq!(span_of(-1.0), SCOPE_SPAN_MAX);
+        assert_eq!(span_of(2.0), SCOPE_SPAN_MIN);
+        assert!((gain_of(-1.0) - SCOPE_GAIN_MAX).abs() < 1e-4);
+        assert!((gain_of(2.0) - SCOPE_GAIN_MIN).abs() < 1e-4);
+    }
+
+    #[test]
+    fn lissajous_defaults_match_the_phosphor_preset() {
+        let look = lissajous_fields(&json!({}));
+        let p = &LISSAJOUS_PRESETS[0];
+        assert_eq!(p.name, "Phosphor");
+        assert!((look.hue - 0.34).abs() < 1e-6);
+        assert!((look.level - 0.72).abs() < 1e-6);
+        assert_eq!(look.mode, 2);
+        assert!((look.trail - 0.5).abs() < 1e-6);
+        assert!((look.scale - 1.0).abs() < 1e-6);
+        assert!(!look.swap);
+        assert!(look.on);
+        // Stored values out of range are clamped, not trusted.
+        let look = lissajous_fields(&json!({
+            "hue": 4.0, "level": -2.0, "drawMode": 9, "trail": 3.0, "scale": 0.0,
+            "swapXY": true, "on": false
+        }));
+        assert_eq!(look.hue, 1.0);
+        assert_eq!(look.level, 0.0);
+        assert_eq!(look.mode, 4);
+        assert_eq!(look.trail, 0.92);
+        assert_eq!(look.scale, 0.2);
+        assert!(look.swap);
+        assert!(!look.on);
+    }
+
+    #[test]
+    fn hsl_and_trace_colours_are_valid() {
+        let red = hsl(0.0, 1.0, 0.5);
+        assert_eq!((red.r(), red.g(), red.b()), (255, 0, 0));
+        let green = hsl(120.0, 1.0, 0.5);
+        assert_eq!((green.r(), green.g(), green.b()), (0, 255, 0));
+        let blue = hsl(240.0, 1.0, 0.5);
+        assert_eq!((blue.r(), blue.g(), blue.b()), (0, 0, 255));
+        let ink = trace_colour(0.5, 0.5);
+        assert_eq!(ink.a(), 255);
+        // A hue outside 0..1 still lands on the colour wheel.
+        let wrapped = trace_colour(1.5, 0.5);
+        assert_eq!(wrapped, trace_colour(0.5, 0.5));
+    }
+}

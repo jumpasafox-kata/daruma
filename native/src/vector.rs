@@ -889,7 +889,9 @@ fn trop(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
 
     let mut x = 0.0f32;
     let mut y = 0.0f32;
-    let mut amp = radius;
+    // The stack's relative amplitudes start at one; Radius scales the result
+    // after normalising, so it sets the size instead of cancelling out.
+    let mut amp = 1.0f32;
     let mut norm = 0.0f32;
     for k in 0..rings {
         let fk = k as f32;
@@ -901,10 +903,12 @@ fn trop(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
         let r = amp * breath;
         x += r * angle.cos();
         y += r * angle.sin();
-        norm += r;
+        // Pulse breathes the radius, so the normaliser keeps the un-breathed
+        // amplitude; dividing by r would cancel the breath out.
+        norm += amp;
         amp *= 0.55 + 0.3 * twist + 0.2 * spread;
     }
-    let scale = 0.85 / norm.max(0.25);
+    let scale = 0.85 * radius / norm.max(0.25);
     (clip(x * scale, -1.0, 1.0), clip(y * scale, -1.0, 1.0))
 }
 
@@ -1002,10 +1006,10 @@ fn radar(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
     let ring = (2.0 * PI * (phase * rings + seconds * sweep * 0.7)).sin() * fade * 0.22;
     x += ring * angle.cos();
     y += ring * angle.sin();
-    // Kick: a short radial push at the start of each tunnel crossing.
+    // Kick: a short radial push along the beam at the start of each tunnel crossing.
     let push = (-14.0 * cross).exp() * kick * 0.35;
-    x += push * radius.cos() * 0.0;
-    y += push;
+    x += push * angle.cos();
+    y += push * angle.sin();
     (clip(x * 0.95, -1.0, 1.0), clip(y * 0.95, -1.0, 1.0))
 }
 
@@ -1138,7 +1142,7 @@ fn starfield(p: [f32; PARAMS], phase: f32, seconds: f32) -> (f32, f32) {
     let spin = p[6].clamp(-1.0, 1.0);
     let jitter = p[7].clamp(0.0, 1.0);
 
-    let count = stars.min(32);
+    let count = stars;
     let mut x = 0.0f32;
     let mut y = 0.0f32;
     for i in 0..count {
@@ -1739,20 +1743,64 @@ mod reinterpretation_tests {
     }
 
     #[test]
-    fn the_controls_actually_change_the_reinterpretations() {
+    fn every_control_of_every_reinterpretation_changes_the_figure() {
+        let phases = [0.07f32, 0.31, 0.62];
+        let clocks = [0.13f32, 0.42];
         for shape in NEW_SHAPES {
             let defaults = VectorModel::default_params(shape);
-            let base = frame(shape, defaults, 0.31, 0.42);
             let count = shape_ranges(shape).len();
-            let mut moved = false;
             for i in 0..count {
-                let mut p = defaults;
                 let (lo, hi) = shape_ranges(shape)[i];
-                p[i] = if defaults[i] > (lo + hi) * 0.5 { lo } else { hi };
-                let other = frame(shape, p, 0.31, 0.42);
-                moved |= (other.0 - base.0).abs() + (other.1 - base.1).abs() > 1e-4;
+                let mut moved = false;
+                for target in [lo, hi] {
+                    let mut p = defaults;
+                    p[i] = target;
+                    for &phase in &phases {
+                        for &clock in &clocks {
+                            let a = frame(shape, defaults, phase, clock);
+                            let b = frame(shape, p, phase, clock);
+                            moved |= (a.0 - b.0).abs() + (a.1 - b.1).abs() > 1e-4;
+                        }
+                    }
+                }
+                assert!(
+                    moved,
+                    "shape {shape} control {i} did not change the figure"
+                );
             }
-            assert!(moved, "shape {shape} ignored all of its controls");
         }
+    }
+
+    #[test]
+    fn starfield_counts_every_star_up_to_sixty_four() {
+        let mut low = VectorModel::default_params(SHAPE_STARFIELD);
+        let mut high = low;
+        low[0] = 40.0;
+        high[0] = 64.0;
+        let (lx, ly) = starfield(low, 0.31, 0.42);
+        let (hx, hy) = starfield(high, 0.31, 0.42);
+        assert!(
+            (lx - hx).abs() + (ly - hy).abs() > 1e-4,
+            "Stars above 32 did not change the figure"
+        );
+    }
+
+    #[test]
+    fn radar_kick_pushes_along_the_beam_in_both_channels() {
+        let mut off = VectorModel::default_params(SHAPE_RADAR);
+        let mut on = off;
+        off[8] = 0.0;
+        on[8] = 1.0;
+        let (ox, oy) = radar(off, 0.05, 0.1);
+        let (nx, ny) = radar(on, 0.05, 0.1);
+        assert!(ox.is_finite() && oy.is_finite() && nx.is_finite() && ny.is_finite());
+        assert!(
+            (ox - nx).abs() > 1e-4,
+            "Radar Kick did not move the horizontal channel"
+        );
+        assert!(
+            (oy - ny).abs() > 1e-4,
+            "Radar Kick did not move the vertical channel"
+        );
     }
 }

@@ -64,7 +64,7 @@ jobs:
       - name: Test and build the native app
         shell: bash
         run: |
-          cargo test --manifest-path native-app/Cargo.toml
+          cargo test --locked --manifest-path native-app/Cargo.toml
           sh scripts/build-native-app.sh
 
       - name: Keep the native archive

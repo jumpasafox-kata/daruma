@@ -2,7 +2,7 @@
 // with small, direct panels rather than seven separate sheets, because these
 // controls are read together — a gate, the take it belongs to, the patch it
 // feeds, the controller that moves it.
-import { MAX_RETURN, type AudioClip, type Cell, type Song } from './song';
+import { MAX_RETURN, clipVoice, type AudioClip, type Cell, type Song } from './song';
 import {
   SHORTCUT_ACTIONS,
   applyMidiCC,
@@ -16,7 +16,7 @@ import {
 import { patchFromMixer, applyPatchToMixer, patchMatchesMixer, isAudioEdge } from './routing';
 import { frozenTrackForClip } from './freeze';
 import { samplePeak } from './samples';
-import { defaultPaulStretch } from './paulstretch';
+import { defaultPaulStretch, normalisePaulStretch, type PaulStretch } from './paulstretch';
 import { renderPaulStretchControls } from './psui';
 
 export interface StudioHost {
@@ -37,6 +37,8 @@ export interface StudioHost {
   mixerChanged(): void;
   addClip(track: number): void;
   removeClip(index: number): void;
+  /** A clip's PaulStretch settings changed: update its sounding voice now. */
+  paulStretchChanged(inst: number, key: string, ps: PaulStretch | null): void;
   exportScore(): void;
 }
 
@@ -214,6 +216,20 @@ export class Studio {
   private changed(label: string, structural = false): void {
     this.host.commit(label, structural);
     this.render();
+  }
+
+  /** Send a clip's PaulStretch settings to the voice that clip already owns. */
+  private pushClipPs(clip: AudioClip, index: number, song: Song): void {
+    const voice = clipVoice(song, clip);
+    if (!voice) return;
+    let ps: PaulStretch | null = null;
+    if (clip.mode === 'paulstretch') {
+      const zone = song.instruments[voice.inst]?.zones?.find(
+        (z) => z.sampleId === clip.sampleId && !z.mute,
+      );
+      ps = normalisePaulStretch(clip.ps ?? zone?.ps ?? defaultPaulStretch());
+    }
+    this.host.paulStretchChanged(voice.inst, `clip:${index}`, ps);
   }
 
   private renderTiming(): void {
@@ -500,6 +516,7 @@ export class Studio {
       clip.mode = mode.value === 'granular' ? 'granular' : mode.value === 'paulstretch' ? 'paulstretch' : 'resample';
       if (clip.mode === 'paulstretch' && !clip.ps) clip.ps = defaultPaulStretch();
       this.changed('Clip mode');
+      this.pushClipPs(clip, index, song);
     };
     grid.append(
       field('Lane', track),
@@ -522,7 +539,10 @@ export class Studio {
       if (!clip.ps) clip.ps = defaultPaulStretch();
       const psWrap = h('div', 'studio-ps');
       psWrap.append(h('div', 'studio-copy', 'PaulStretch'));
-      renderPaulStretchControls(psWrap, clip.ps, (label) => this.host.commit(label));
+      renderPaulStretchControls(psWrap, clip.ps, (label) => {
+        this.host.commit(label);
+        this.pushClipPs(clip, index, song);
+      });
       card.append(psWrap);
     }
     // Clip tools: normalize the clip gain to its sample peak, and put a copy

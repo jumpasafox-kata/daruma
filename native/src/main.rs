@@ -38,7 +38,7 @@ mod wasapi;
 mod pulse;
 mod wav;
 
-use engine::{Cmd, Engine, Ev, EvKind, MAX_INST, PREROLL_FRAMES};
+use engine::{Cmd, Engine, Ev, EvKind, NoteTune, Tuning, MAX_INST, PREROLL_FRAMES};
 #[cfg(target_os = "macos")]
 use ffi::*;
 use plugin::Plugin;
@@ -976,6 +976,11 @@ fn parse_sample_spec(v: &serde_json::Value) -> Option<crate::synth::SampleSpec> 
             }
         },
         ps: v.get("ps").and_then(parse_paulstretch),
+        ps_tag: v
+            .get("psKey")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string(),
     })
 }
 
@@ -1154,6 +1159,41 @@ fn parse_sample(v: &serde_json::Value) -> Option<(String, crate::synth::SampleBu
     ))
 }
 
+/// The song's tuning from a `tuning` message. Missing or bad numbers fall back
+/// to the 12-EDO defaults, and non-finite steps are skipped.
+fn parse_tuning(v: &serde_json::Value) -> Option<Tuning> {
+    let root_hz = v
+        .get("rootHz")
+        .and_then(|x| x.as_f64())
+        .filter(|x| x.is_finite() && *x > 0.0)?;
+    let period_cents = v
+        .get("periodCents")
+        .and_then(|x| x.as_f64())
+        .filter(|x| x.is_finite() && *x > 0.0)
+        .unwrap_or(1200.0);
+    let divisions = v
+        .get("divisions")
+        .and_then(|x| x.as_f64())
+        .filter(|x| x.is_finite() && *x > 0.0)
+        .unwrap_or(12.0);
+    let steps = v
+        .get("steps")
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_f64())
+                .filter(|x| x.is_finite())
+                .collect::<Vec<_>>()
+        })
+        .filter(|s| !s.is_empty());
+    Some(Tuning {
+        root_hz,
+        period_cents,
+        divisions,
+        steps,
+    })
+}
+
 /// Turn one protocol message into engine work. Shared by realtime and offline
 /// modes so both exercise exactly the same code path.
 fn run_message(
@@ -1317,6 +1357,14 @@ fn run_message(
                 emit(Cmd::Tempo { bpm });
             }
         }
+        // The song's tuning. Live playback re-pitches every queued note-on that
+        // carries a degree, so the next note follows the new tuning without a
+        // restart; an offline render usually sends this once before its events.
+        "tuning" => {
+            if let Some(tuning) = parse_tuning(v) {
+                emit(Cmd::Tuning(tuning));
+            }
+        }
         "ret" => emit(Cmd::Return {
             r: ju(v, "ret"),
             gain: jf(v, "gain"),
@@ -1337,6 +1385,15 @@ fn run_message(
                 filt: v.get("filt").and_then(parse_filter),
                 src: v.get("src").and_then(|x| x.as_u64()).unwrap_or(0) == 1,
                 sample: v.get("sample").and_then(parse_sample_spec),
+                // A cutoff lane opens this voice's own Sound filter.
+                cut: v.get("cut").and_then(|x| x.as_f64()).map(|x| x as f32),
+                // Scheduled notes carry their degree so a tuning change can
+                // re-pitch them in the host queue; live notes leave it empty.
+                tune: v.get("deg").and_then(|x| x.as_f64()).map(|degree| NoteTune {
+                    degree,
+                    sample_root: v.get("sampleRoot").and_then(|x| x.as_f64()),
+                    sample_tune: v.get("sampleTune").and_then(|x| x.as_f64()).unwrap_or(0.0),
+                }),
             },
         })),
         // One sample of the song's bank. Sent when a song loads and again only
@@ -1350,20 +1407,52 @@ fn run_message(
             }
         }
         // A live knob move on an instrument's insert chain: the host re-filters
-        // the notes that instrument is already holding.
-        "chain" => emit(Cmd::Chain {
-            inst: ju(v, "inst"),
-            filt: v.get("filt").and_then(parse_filter),
-            model: v.get("model").and_then(parse_model),
-            vector: v.get("vector").and_then(parse_vector),
-            amp: v.get("amp").and_then(parse_amp),
-            smp_lfo: v.get("smplfo").and_then(parse_lfo),
-        }),
+        // the notes that instrument is already holding. A message carrying
+        // `at` is a drawn automation lane on its row, so it stays frame-stamped
+        // and changes only the chain.
+        "chain" => {
+            let inst = ju(v, "inst");
+            if let Some(at) = v.get("at").and_then(|x| x.as_i64()) {
+                emit(Cmd::Event(Ev {
+                    at,
+                    kind: EvKind::InstrumentChain {
+                        inst,
+                        filt: v.get("filt").and_then(parse_filter),
+                    },
+                }));
+            } else {
+                emit(Cmd::Chain {
+                    inst,
+                    filt: v.get("filt").and_then(parse_filter),
+                    model: v.get("model").and_then(parse_model),
+                    vector: v.get("vector").and_then(parse_vector),
+                    amp: v.get("amp").and_then(parse_amp),
+                    smp_lfo: v.get("smplfo").and_then(parse_lfo),
+                });
+            }
+        }
         // A live sample window move: a drawn lane on its row, or a command byte.
-        // The host retargets the notes that instrument is holding.
-        "win" => emit(Cmd::Window {
+        // The host retargets the notes that instrument is holding; a lane carries
+        // `at` so it lands on the row instead of early.
+        "win" => {
+            let inst = ju(v, "inst");
+            let win = parse_window(v);
+            if let Some(at) = v.get("at").and_then(|x| x.as_i64()) {
+                emit(Cmd::Event(Ev {
+                    at,
+                    kind: EvKind::Window { inst, win },
+                }));
+            } else {
+                emit(Cmd::Window { inst, win });
+            }
+        }
+        // A live PaulStretch edit for one zone or clip: the host updates the
+        // sounding voices with that tag, so the move is heard on the note or
+        // clip that is already playing.
+        "ps" => emit(Cmd::PaulStretch {
             inst: ju(v, "inst"),
-            win: parse_window(v),
+            tag: v.get("key").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            ps: v.get("ps").and_then(parse_paulstretch),
         }),
         "off" => emit(Cmd::Event(Ev {
             at: ji(v, "at"),
@@ -2108,6 +2197,7 @@ fn client_loop(
     let mut last_frame = 0i64;
     let mut last_rendered = 0u64;
     let mut scopes = ScopeClient { shared, on: false };
+    let mut midi_in = midi::Cursor::new();
 
     loop {
         if PARENT_GONE.load(Ordering::Relaxed) || STOP_REQUESTED.load(Ordering::Relaxed) {
@@ -2213,22 +2303,8 @@ fn client_loop(
             // copy the tail and let the browser do the drawing.
             // Controller notes, in the order they arrived. The app decides what
             // each key means; the host only knows MIDI.
-            for ev in midi::drain() {
-                let msg = if ev.cc.is_some() {
-                    serde_json::json!({
-                        "t": "midi",
-                        "k": "cc",
-                        "cc": ev.note,
-                        "val": ev.vel,
-                    })
-                } else {
-                    serde_json::json!({
-                        "t": "midi",
-                        "k": if ev.up { "off" } else { "on" },
-                        "note": ev.note,
-                        "vel": ev.vel,
-                    })
-                };
+            for ev in midi_in.take() {
+                let msg = midi::socket_message(&ev);
                 let _ = ws.send(Message::Text(msg.to_string()));
             }
             if scopes.on {
@@ -2962,6 +3038,8 @@ fn main() {
                             // how the per-voice split gets measured.
                             src: std::env::var_os("DSP_BENCH_SAMPLE").is_some(),
                             sample: None,
+                            cut: None,
+                            tune: None,
                         },
                     }));
                 }
@@ -3324,6 +3402,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::approx_constant)]
     fn a_note_message_carries_the_sample_it_plays() {
         let msg = serde_json::json!({
             "t": "on",
@@ -3333,6 +3412,7 @@ mod tests {
             "vel": 0.8,
             "at": 1234,
             "src": 1,
+            "cut": 20000.0,
             "sample": {"id": "aaa", "ratio": 1.4142, "gain": 0.5, "start": 0.1, "end": 0.9, "loop": true, "loopStart": 0.2, "loopEnd": 0.8}
         });
         let mut seen: Vec<Cmd> = Vec::new();
@@ -3340,10 +3420,13 @@ mod tests {
         run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
         match seen.first().map(|c| c) {
             Some(Cmd::Event(Ev {
-                kind: EvKind::NoteOn { src, sample, .. },
+                kind: EvKind::NoteOn {
+                    src, sample, cut, ..
+                },
                 ..
             })) => {
                 assert!(*src, "the note must be marked as a sample note");
+                assert_eq!(*cut, Some(20_000.0));
                 let s = sample.as_ref().expect("a sample spec");
                 assert_eq!(s.id, "aaa");
                 assert!((s.ratio - 1.4142).abs() < 1e-3);
@@ -3395,6 +3478,58 @@ mod tests {
     }
 
     #[test]
+    fn an_automation_chain_message_becomes_a_timed_filter_event() {
+        let msg = serde_json::json!({
+            "t": "chain",
+            "inst": 1,
+            "at": 480,
+            "filt": {"stages": [{"t": 0, "fc": 640.0, "res": 0.1}], "gate": null, "duck": null}
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                at,
+                kind: EvKind::InstrumentChain { inst, filt },
+            })) => {
+                assert_eq!(*at, 480);
+                assert_eq!(*inst, 1);
+                let chain = filt.as_ref().expect("a chain");
+                assert_eq!(chain.stages.len(), 1);
+                assert!((chain.stages[0].cutoff - 640.0).abs() < 1e-6);
+            }
+            _ => panic!("timed chain did not become an instrument chain event"),
+        }
+    }
+
+    #[test]
+    fn an_automation_window_message_becomes_a_timed_window_event() {
+        let msg = serde_json::json!({
+            "t": "win", "inst": 0, "at": 960,
+            "start": 0.25, "end": 0.75, "loop": true, "loopStart": 0.3, "loopEnd": 0.7
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                at,
+                kind: EvKind::Window { inst, win },
+            })) => {
+                assert_eq!(*at, 960);
+                assert_eq!(*inst, 0);
+                assert!(win.loop_on);
+                assert!((win.start - 0.25).abs() < 1e-6);
+                assert!((win.end - 0.75).abs() < 1e-6);
+                assert!((win.loop_start - 0.3).abs() < 1e-6);
+                assert!((win.loop_end - 0.7).abs() < 1e-6);
+            }
+            _ => panic!("timed win did not become a window event"),
+        }
+    }
+
+    #[test]
     fn an_oscillator_note_carries_no_sample() {
         let msg = serde_json::json!({
             "t": "on", "inst": 0, "trk": 0, "hz": 220.0, "vel": 1.0, "at": 0
@@ -3411,6 +3546,77 @@ mod tests {
                 assert!(sample.is_none());
             }
             _ => panic!("expected a note-on event"),
+        }
+    }
+
+    #[test]
+    fn a_tuning_message_becomes_a_tuning_command() {
+        let msg = serde_json::json!({
+            "t": "tuning", "rootHz": 261.6256, "periodCents": 1902.0,
+            "divisions": 13, "steps": null
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Tuning(t)) => {
+                assert_eq!(t.root_hz, 261.6256);
+                assert_eq!(t.period_cents, 1902.0);
+                assert_eq!(t.divisions, 13.0);
+                assert!(t.steps.is_none());
+            }
+            _ => panic!("expected a tuning command"),
+        }
+        let msg = serde_json::json!({
+            "t": "tuning", "rootHz": 200.0, "steps": [0, 700, 1100]
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Tuning(t)) => {
+                assert_eq!(t.steps.as_deref(), Some(&[0.0, 700.0, 1100.0][..]));
+                assert_eq!(t.period_cents, 1200.0);
+                assert_eq!(t.divisions, 12.0);
+            }
+            _ => panic!("expected a tuning command"),
+        }
+        // A tuning without a root is ignored rather than resets the host.
+        let mut seen: Vec<Cmd> = Vec::new();
+        let msg = serde_json::json!({"t": "tuning", "divisions": 31});
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        assert!(seen.is_empty());
+    }
+
+    #[test]
+    fn a_scheduled_note_carries_its_degree_and_sample_pitch() {
+        let msg = serde_json::json!({
+            "t": "on", "inst": 0, "trk": 0, "hz": 220.0, "vel": 0.8,
+            "at": 480, "deg": 24.0, "sampleRoot": 12.0, "sampleTune": 100.0
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                kind: EvKind::NoteOn { tune: Some(tune), .. },
+                ..
+            })) => {
+                assert_eq!(tune.degree, 24.0);
+                assert_eq!(tune.sample_root, Some(12.0));
+                assert_eq!(tune.sample_tune, 100.0);
+            }
+            _ => panic!("expected a note-on with its degree"),
+        }
+        // A live note without a degree stays outside tuning retunes.
+        let msg = serde_json::json!({"t": "on", "inst": 0, "trk": 0, "hz": 220.0, "vel": 1.0, "at": 0});
+        let mut seen: Vec<Cmd> = Vec::new();
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                kind: EvKind::NoteOn { tune, .. },
+                ..
+            })) => assert!(tune.is_none()),
+            _ => panic!("expected a note-on"),
         }
     }
 
@@ -3469,6 +3675,48 @@ mod tests {
             }
             _ => panic!("expected a chain command"),
         }
+    }
+
+    #[test]
+    fn a_ps_message_becomes_a_live_paulstretch_command() {
+        let msg = serde_json::json!({
+            "t": "ps",
+            "inst": 3,
+            "key": "clip:2",
+            "ps": {"stretch": 16, "freeze": true, "pitchOn": true, "pitchCents": -300}
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::PaulStretch { inst, tag, ps }) => {
+                assert_eq!(*inst, 3);
+                assert_eq!(tag, "clip:2");
+                let ps = ps.as_ref().expect("paulstretch settings");
+                assert!((ps.stretch - 16.0).abs() < 1e-9);
+                assert!(ps.freeze);
+                assert!(ps.pitch_on);
+                assert!((ps.pitch_cents + 300.0).abs() < 1e-6);
+            }
+            _ => panic!("expected a live PaulStretch command"),
+        }
+        // Null settings clear the stretcher on the tagged voices.
+        let clear = serde_json::json!({"t": "ps", "inst": 3, "key": "clip:2", "ps": null});
+        seen.clear();
+        run_message(&clear, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::PaulStretch { ps, .. }) => assert!(ps.is_none()),
+            _ => panic!("expected a PaulStretch clear command"),
+        }
+    }
+
+    #[test]
+    fn a_sample_payload_carries_its_paulstretch_tag() {
+        let v = serde_json::json!({"id": "s", "ratio": 1, "psKey": "zone:1"});
+        let spec = parse_sample_spec(&v).expect("sample spec");
+        assert_eq!(spec.ps_tag, "zone:1");
+        let plain = serde_json::json!({"id": "s"});
+        assert_eq!(parse_sample_spec(&plain).unwrap().ps_tag, "");
     }
 
     #[test]
@@ -3634,6 +3882,8 @@ mod rt_proof {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         })
     }

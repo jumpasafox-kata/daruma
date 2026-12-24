@@ -826,7 +826,7 @@ export const VECTOR_SHAPES: VectorShapeSpec[] = [
     name: 'Tropic rings',
     scope: { hue: 0.95, trail: 0.58, scale: 0.92, mode: 4 },
     hint:
-      'Inspired by Sternmull’s trop: a creative reinterpretation, not a patcher translation. Rings stacks circles that shrink and speed up; Count sets the turns; Twist and Spread colour the stack; Orbit, Pulse and Spin move it.',
+      'Inspired by Sternmull’s trop: a creative reinterpretation, not a patcher translation. Rings stacks circles that shrink and speed up; Radius sets their size; Count sets the turns; Twist and Spread colour the stack; Orbit, Pulse and Spin move it.',
     params: [
       { label: 'Rings', min: 1, max: 8, step: 1, def: 4, fmt: count },
       { label: 'Count', min: 1, max: 12, step: 1, def: 5, fmt: count },
@@ -892,7 +892,7 @@ export const VECTOR_SHAPES: VectorShapeSpec[] = [
     name: 'Fractal spiral',
     scope: { hue: 0.66, trail: 0.64, scale: 0.9, mode: 4 },
     hint:
-      'Inspired by Sternmull’s fractal spiral 1.8: a creative reinterpretation, not a patcher translation. Depth stacks turning arms, Scale and Rotate shrink and turn each level, Branches fans them out, and Drift, Echo, Warp and Spin move the whole figure.',
+      'Inspired by Sternmull’s fractal spiral 1.8: a creative reinterpretation, not a patcher translation. Depth stacks turning arms, Twist sets their turns, Scale and Rotate shrink and turn each level, Branches fans them out, and Drift, Echo, Warp and Spin move the whole figure.',
     params: [
       { label: 'Depth', min: 1, max: 5, step: 1, def: 3, fmt: count },
       { label: 'Twist', min: 0.25, max: 8, step: 0.01, def: 2, fmt: fixed },

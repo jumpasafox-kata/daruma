@@ -1108,6 +1108,41 @@ impl PsVoice {
         self.sh.half
     }
 
+    /// True while this voice is holding its input for a freeze.
+    pub fn is_frozen(&self) -> bool {
+        self.sh.freeze
+    }
+
+    /// Apply edited settings to a voice that is already sounding. The input
+    /// position and channel history stay where they are when the FFT size is
+    /// unchanged, so a stretch, effect or Freeze move is heard on the note or
+    /// clip that is playing instead of waiting for the next note. A different
+    /// window size rebuilds the channel buffers and primes again from the
+    /// current input position.
+    pub fn set_spec(&mut self, spec: &PaulStretchSpec, sr: f32) {
+        let new = Shared::new(spec, sr);
+        if new.half == self.sh.half {
+            self.sh = new;
+            return;
+        }
+        let r0 = self.ch[0].rng.max(1);
+        let r1 = self.ch[1].rng.max(1);
+        self.ch = [Channel::new(&new, r0), Channel::new(&new, r1)];
+        self.sh = new;
+        self.out_idx = self.sh.half;
+        self.initialized = false;
+        self.require_new = false;
+        self.remained = 0.0;
+        self.extra_credit = 0.0;
+        self.done = false;
+        self.pending_onset = 0.0;
+    }
+
+    /// The current input read position, in frames.
+    pub fn position(&self) -> f32 {
+        self.in_pos as f32
+    }
+
     fn wrap(&self, pos: f64) -> f64 {
         let len = (self.b - self.a).max(1e-6);
         if pos >= self.b {
@@ -1640,5 +1675,97 @@ mod tests {
         spec.freeze = true;
         let out = render(&spec, &sample, 6000);
         assert!(rms(&out) > 0.01, "frozen rms {}", rms(&out));
+    }
+
+    #[test]
+    fn a_running_voice_follows_edited_settings() {
+        let rate = 48000.0;
+        let sample = sine_sample(48000, rate, 440.0, true);
+        let mut spec = PaulStretchSpec::default();
+        spec.window_size = 512;
+        spec.stretch = 8.0;
+        let mut a = PsVoice::new(&spec, rate, input(sample.frames()));
+        let mut b = PsVoice::new(&spec, rate, input(sample.frames()));
+        let mut before = Vec::new();
+        for _ in 0..6000 {
+            let (l, r, done) = a.next_frame(&sample);
+            assert!(!done);
+            before.push((l, r));
+            let _ = b.next_frame(&sample);
+        }
+        // An edit on the running voice: pitch shift + one octave, applied at once.
+        let mut edited = spec.clone();
+        edited.pitch_on = true;
+        edited.pitch_cents = 1200.0;
+        a.set_spec(&edited, rate);
+        assert!(!a.is_frozen());
+        let mut after_a = Vec::new();
+        let mut after_b = Vec::new();
+        for _ in 0..12000 {
+            after_a.push(a.next_frame(&sample).0);
+            after_b.push(b.next_frame(&sample).0);
+        }
+        let diff: f32 = after_a
+            .iter()
+            .zip(after_b.iter())
+            .map(|(x, y)| (x - y).abs())
+            .sum::<f32>()
+            / after_a.len() as f32;
+        assert!(diff > 0.002, "pitch edit did not change the running voice: {diff}");
+        assert!(rms(&after_a.iter().map(|&l| (l, l)).collect::<Vec<_>>()) > 0.01);
+    }
+
+    #[test]
+    fn freeze_switches_on_and_off_while_the_voice_runs() {
+        let rate = 48000.0;
+        let sample = sine_sample(48000, rate, 440.0, false);
+        let mut spec = PaulStretchSpec::default();
+        spec.window_size = 512;
+        spec.stretch = 8.0;
+        let mut ps = PsVoice::new(&spec, rate, input(sample.frames()));
+        for _ in 0..8000 {
+            let (_, _, done) = ps.next_frame(&sample);
+            assert!(!done);
+        }
+        let mut frozen = spec.clone();
+        frozen.freeze = true;
+        ps.set_spec(&frozen, rate);
+        assert!(ps.is_frozen());
+        let held = ps.position();
+        for _ in 0..8000 {
+            let (l, r, done) = ps.next_frame(&sample);
+            assert!(!done && l.is_finite() && r.is_finite());
+        }
+        assert!((ps.position() - held).abs() < 1e-3, "a frozen voice kept reading input");
+        // Turning Freeze off lets the head move again.
+        ps.set_spec(&spec, rate);
+        assert!(!ps.is_frozen());
+        for _ in 0..8000 {
+            let (_, _, done) = ps.next_frame(&sample);
+            assert!(!done);
+        }
+        assert!(ps.position() > held + 1.0, "the voice stayed frozen after Freeze was turned off");
+    }
+
+    #[test]
+    fn a_window_size_edit_rebuilds_and_keeps_sounding() {
+        let rate = 48000.0;
+        let sample = sine_sample(48000, rate, 440.0, true);
+        let mut spec = PaulStretchSpec::default();
+        spec.window_size = 512;
+        let mut ps = PsVoice::new(&spec, rate, input(sample.frames()));
+        for _ in 0..3000 {
+            ps.next_frame(&sample);
+        }
+        spec.window_size = 1024;
+        ps.set_spec(&spec, rate);
+        assert_eq!(ps.half(), 1024);
+        let mut out = Vec::new();
+        for _ in 0..12000 {
+            let (l, r, done) = ps.next_frame(&sample);
+            assert!(!done && l.is_finite() && r.is_finite());
+            out.push((l, r));
+        }
+        assert!(rms(&out) > 0.01, "the voice went silent after a window size edit");
     }
 }

@@ -1370,6 +1370,10 @@ pub struct SampleSpec {
     pub gain: f32,
     /// PaulStretch settings. None is the ordinary sample read head.
     pub ps: Option<PaulStretchSpec>,
+    /// Who owns the PaulStretch voice: a zone (`zone:<index>`) or a clip
+    /// (`clip:<index>`). A live edit uses the tag to find the voices it should
+    /// move and leaves the others alone.
+    pub ps_tag: String,
 }
 
 /// The voice's own two-pole lowpass: the Sound card's Cutoff and Reso. A
@@ -1650,6 +1654,9 @@ struct Voice {
     /// The right-hand filter and DC blocker for a stereo vector voice. The
     /// Plaits and sample paths are mono, so these stay idle for them.
     filt_r: VoiceFilter,
+    /// A cutoff automation lane opens this voice's own Sound filter for the
+    /// note; None uses the instrument's cutoff, as every ordinary note does.
+    amp_cut: Option<f32>,
     dc_x_r: f32,
     dc_y_r: f32,
     /// DC blocker state. Several Plaits engines sit off centre (the wavefolder
@@ -1680,6 +1687,8 @@ struct Voice {
     smp: Option<Arc<SampleBuf>>,
     /// The PaulStretch source, when this sample voice was started with one.
     ps: Option<Box<PsVoice>>,
+    /// The zone or clip tag that owns this sample voice, for live edits.
+    ps_tag: String,
     pos: f32,
     step: f32,
     /// The zone's level trim, applied where the voice's sample is read.
@@ -1720,6 +1729,7 @@ impl Voice {
             stage: 3,
             filt: VoiceFilter::new(),
             filt_r: VoiceFilter::new(),
+            amp_cut: None,
             dc_x_r: 0.0,
             dc_y_r: 0.0,
             dc_x: 0.0,
@@ -1734,6 +1744,7 @@ impl Voice {
             vector: None,
             smp: None,
             ps: None,
+            ps_tag: String::new(),
             pos: 0.0,
             step: 0.0,
             smp_gain: 1.0,
@@ -1755,6 +1766,7 @@ impl Voice {
     /// and the 2 ms seam crossfade.
     fn start_sample(&mut self, spec: &SampleSpec, sample: Option<Arc<SampleBuf>>, sr: f32) {
         self.src = true;
+        self.ps_tag = spec.ps_tag.clone();
         self.pos = 0.0;
         self.step = 0.0;
         self.loop_on_f = false;
@@ -1779,20 +1791,20 @@ impl Voice {
         self.step = (spec.ratio * s.rate / sr).max(0.0001);
         self.fit_window(sr);
         self.pos = self.start_f;
-        self.ps = spec.ps.as_ref().map(|p| {
-            Box::new(PsVoice::new(
-                p,
-                sr,
-                PsInput {
-                    step: self.step,
-                    start: self.start_f,
-                    end: self.end_f,
-                    loop_on: self.loop_on_f,
-                    loop_start: self.loop_start,
-                    loop_end: self.loop_end,
-                },
-            ))
-        });
+        let input = self.ps_input();
+        self.ps = spec.ps.as_ref().map(|p| Box::new(PsVoice::new(p, sr, input)));
+    }
+
+    /// The PaulStretch input description for this voice's current window.
+    fn ps_input(&self) -> PsInput {
+        PsInput {
+            step: self.step,
+            start: self.start_f,
+            end: self.end_f,
+            loop_on: self.loop_on_f,
+            loop_start: self.loop_start,
+            loop_end: self.loop_end,
+        }
     }
 
     /// Turn the fractional window into frames of the buffer this voice holds. The
@@ -2106,6 +2118,44 @@ impl Synth {
         self.smp_lfo = lfo;
     }
 
+    /// A live PaulStretch edit for one zone or clip. The voices started by that
+    /// source update in place, so a stretch, effect or Freeze move is heard on
+    /// the note or clip that is already sounding. `None` turns the stretcher
+    /// off and lets the voice continue with the plain read head from where the
+    /// stretcher had reached.
+    pub fn set_paulstretch(&mut self, tag: &str, spec: Option<PaulStretchSpec>) {
+        if tag.is_empty() {
+            return;
+        }
+        let sr = self.sr;
+        for v in self.voices.iter_mut() {
+            if !v.active || !v.src || v.ps_tag != tag {
+                continue;
+            }
+            match spec.as_ref() {
+                Some(p) => {
+                    if let Some(ps) = v.ps.as_mut() {
+                        ps.set_spec(p, sr);
+                    } else if let Some(sample) = v.smp.clone() {
+                        if sample.frames() > 0 {
+                            let mut input = v.ps_input();
+                            if !input.loop_on {
+                                input.start = v.pos.max(input.start).min((input.end - 1.0).max(input.start));
+                            }
+                            v.ps = Some(Box::new(PsVoice::new(p, sr, input)));
+                        }
+                    }
+                }
+                None => {
+                    if let Some(ps) = v.ps.as_ref() {
+                        v.pos = ps.position().clamp(v.start_f, v.end_f);
+                    }
+                    v.ps = None;
+                }
+            }
+        }
+    }
+
     /// A window move from a lane or a command byte: every sample voice this
     /// instrument is holding follows it now.
     pub fn set_window(&mut self, win: SampleWindow) {
@@ -2155,6 +2205,7 @@ impl Synth {
         filt: Option<FilterChain>,
         trk: usize,
         gate: u64,
+        amp_cut: Option<f32>,
     ) {
         self.counter += 1;
         let sr = self.sr;
@@ -2167,8 +2218,10 @@ impl Synth {
         v.phase = 0.0;
         v.env = 0.0;
         v.stage = 0;
-        v.filt.set(sr, self.amp.cutoff, self.amp.res);
-        v.filt_r.set(sr, self.amp.cutoff, self.amp.res);
+        v.amp_cut = amp_cut;
+        let cutoff = amp_cut.unwrap_or(self.amp.cutoff);
+        v.filt.set(sr, cutoff, self.amp.res);
+        v.filt_r.set(sr, cutoff, self.amp.res);
         v.dc_x_r = 0.0;
         v.dc_y_r = 0.0;
         v.age = self.counter;
@@ -2179,6 +2232,7 @@ impl Synth {
         v.src = false;
         v.smp = None;
         v.ps = None;
+        v.ps_tag.clear();
         v.vector = None;
         v.note_gate = gate;
         // A note starts its modulators from the top: phases at zero, the
@@ -2212,9 +2266,23 @@ impl Synth {
         trk: usize,
         gate: u64,
     ) {
+        self.note_on_gated_cut(hz, vel, filt, trk, gate, None);
+    }
+
+    /// A gated note with an optional Sound-filter cutoff for this voice only:
+    /// a cutoff lane opens it so the lane's lowpass stage is the only filter.
+    pub fn note_on_gated_cut(
+        &mut self,
+        hz: f32,
+        vel: f32,
+        filt: Option<FilterChain>,
+        trk: usize,
+        gate: u64,
+        amp_cut: Option<f32>,
+    ) {
         let idx = self.claim_voice();
         self.limit_track(trk, idx);
-        self.start_voice(idx, hz, vel, filt, trk, gate);
+        self.start_voice(idx, hz, vel, filt, trk, gate, amp_cut);
         let (model, vector, sr) = (self.model, self.vector, self.sr);
         if let Some(vector) = vector {
             let note = self.voices[idx]
@@ -2381,9 +2449,23 @@ impl Synth {
         trk: usize,
         gate: u64,
     ) {
+        self.note_on_sample_gated_cut(hz, vel, filt, spec, sample, trk, gate, None);
+    }
+
+    pub fn note_on_sample_gated_cut(
+        &mut self,
+        hz: f32,
+        vel: f32,
+        filt: Option<FilterChain>,
+        spec: &SampleSpec,
+        sample: Option<Arc<SampleBuf>>,
+        trk: usize,
+        gate: u64,
+        amp_cut: Option<f32>,
+    ) {
         let idx = self.claim_voice();
         self.limit_track(trk, idx);
-        self.start_voice(idx, hz, vel, filt, trk, gate);
+        self.start_voice(idx, hz, vel, filt, trk, gate, amp_cut);
         let sr = self.sr;
         self.voices[idx].start_sample(spec, sample, sr);
     }
@@ -2422,8 +2504,9 @@ impl Synth {
         self.sus = amp.s.clamp(0.0, 1.0);
         self.rel = 1.0 / (amp.r.clamp(0.001, 8.0) * sr);
         for v in self.voices.iter_mut() {
-            v.filt.set(sr, amp.cutoff, amp.res);
-            v.filt_r.set(sr, amp.cutoff, amp.res);
+            let cutoff = v.amp_cut.unwrap_or(amp.cutoff);
+            v.filt.set(sr, cutoff, amp.res);
+            v.filt_r.set(sr, cutoff, amp.res);
         }
     }
 
@@ -2682,7 +2765,8 @@ impl Synth {
             v.mods.lfo2_oct = out.lfo2_oct.clamp(-3.0, 3.0);
             // The voice's filter follows the matrix. Cutoff is in octaves, five
             // octaves at full depth, which spans the Sound card's own range.
-            let cut = base_cutoff * 2.0f32.powf(out.cutoff_oct.clamp(-6.0, 6.0));
+            let cut_base = v.amp_cut.unwrap_or(base_cutoff);
+            let cut = cut_base * 2.0f32.powf(out.cutoff_oct.clamp(-6.0, 6.0));
             let res = (base_res + out.res).clamp(0.0, 0.95);
             v.filt.set(self.sr, cut, res);
             // The oscillator's macros, when the matrix moves them. `apply` only
@@ -3191,6 +3275,47 @@ mod tests {
         assert!(
             (modded - dark).abs() < (bright - dark) * 0.1,
             "cutoff modulation should reach the card's corner: open {bright},              card at 500 Hz {dark}, matrix at full depth {modded}"
+        );
+    }
+
+    /// A cutoff lane opens the Sound filter for its own note only, so the lane's
+    /// lowpass stage is the one filter on that note while ordinary notes keep
+    /// the instrument cutoff.
+    #[test]
+    fn a_cutoff_lane_override_opens_only_that_voices_filter() {
+        let brightness = |override_cut: Option<f32>| {
+            let mut s = Synth::new(48000.0);
+            let mut amp = steady_amp();
+            amp.cutoff = 400.0;
+            s.set_amp(amp);
+            s.note_on_gated_cut(1760.0, 1.0, None, 0, 0, override_cut);
+            let mut l = vec![0.0f32; 512];
+            let mut r = vec![0.0f32; 512];
+            s.render_sends(512, &mut l, &mut r, &mut [], 0);
+            s.render_sends(512, &mut l, &mut r, &mut [], 0);
+            l.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>() / l.len() as f32
+        };
+        let closed = brightness(None);
+        let open = brightness(Some(20_000.0));
+        assert!(
+            open > closed * 2.0,
+            "the voice override should open the filter: closed {closed}, open {open}"
+        );
+        // A live Sound-card move leaves an opened lane voice open.
+        let mut s = Synth::new(48000.0);
+        let mut amp = steady_amp();
+        amp.cutoff = 400.0;
+        s.set_amp(amp);
+        s.note_on_gated_cut(1760.0, 1.0, None, 0, 0, Some(20_000.0));
+        let mut l = vec![0.0f32; 512];
+        let mut r = vec![0.0f32; 512];
+        s.render_sends(512, &mut l, &mut r, &mut [], 0);
+        s.set_amp(amp);
+        s.render_sends(512, &mut l, &mut r, &mut [], 0);
+        let after = l.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>() / l.len() as f32;
+        assert!(
+            after > closed * 2.0,
+            "a live cutoff move should not close a lane voice: closed {closed}, after {after}"
         );
     }
 
@@ -4365,6 +4490,7 @@ mod tests {
             win,
             gain: 1.0,
             ps: None,
+            ps_tag: String::new(),
         }
     }
 
@@ -4599,6 +4725,7 @@ mod tests {
                 win,
                 gain: 1.0,
                 ps: None,
+                ps_tag: String::new(),
             },
             2,
             None,
@@ -4656,6 +4783,7 @@ mod tests {
                 win: frames_window(0.0, 24_000.0, frames as f32),
                 gain: 1.0,
                 ps: None,
+                ps_tag: String::new(),
             },
             200,
             None,
@@ -5227,6 +5355,7 @@ mod ps_note_tests {
                 window_size: 256,
                 ..PaulStretchSpec::default()
             }),
+            ps_tag: "zone:0".into(),
         };
         let mut synth = Synth::new(sr);
         synth.note_on_sample(440.0, 1.0, None, &spec, Some(sample), 0);
@@ -5243,5 +5372,84 @@ mod ps_note_tests {
         let tail = &all[all.len() - 1024..];
         let peak = tail.iter().fold(0.0f32, |a, &b| a.max(b.abs()));
         assert!(peak < 1e-4, "one-shot note did not end, tail peak {peak}");
+    }
+
+    /// A live PaulStretch edit finds only the voices of its zone or clip and
+    /// updates them in place; another tagged voice on the same instrument keeps
+    /// its own settings. Clearing the stretcher leaves the plain read head alive.
+    #[test]
+    fn a_live_paulstretch_edit_reaches_only_its_tagged_voices() {
+        let sr = 48_000.0f32;
+        let pcm: Vec<f32> = (0..96_000)
+            .map(|i| (std::f32::consts::TAU * 440.0 * i as f32 / sr).sin() * 0.5)
+            .collect();
+        let sample = Arc::new(SampleBuf {
+            rate: sr,
+            ch: 2,
+            pcm: pcm.iter().flat_map(|&v| [v, v * 0.8]).collect(),
+        });
+        let make = |tag: &str| SampleSpec {
+            id: "s".into(),
+            ratio: 1.0,
+            win: SampleWindow::full(),
+            gain: 1.0,
+            ps: Some(PaulStretchSpec {
+                stretch: 8.0,
+                window_size: 256,
+                ..PaulStretchSpec::default()
+            }),
+            ps_tag: tag.into(),
+        };
+        let mut synth = Synth::new(sr);
+        synth.set_amp(AmpSpec {
+            a: 0.001,
+            d: 0.01,
+            s: 1.0,
+            r: 3.0,
+            cutoff: 16_000.0,
+            res: 0.0,
+        });
+        synth.note_on_sample(440.0, 1.0, None, &make("clip:0"), Some(sample.clone()), 0);
+        synth.note_on_sample(440.0, 1.0, None, &make("clip:1"), Some(sample.clone()), 1);
+        let mut l = vec![0.0f32; 256];
+        let mut r = vec![0.0f32; 256];
+        for _ in 0..40 {
+            synth.render(256, &mut l, &mut r);
+        }
+        let v0 = synth
+            .voices
+            .iter()
+            .position(|v| v.active && v.ps_tag == "clip:0")
+            .expect("clip:0 voice");
+        let v1 = synth
+            .voices
+            .iter()
+            .position(|v| v.active && v.ps_tag == "clip:1")
+            .expect("clip:1 voice");
+        let mut edited = PaulStretchSpec {
+            stretch: 2.0,
+            window_size: 256,
+            freeze: true,
+            ..PaulStretchSpec::default()
+        };
+        edited.pitch_on = true;
+        edited.pitch_cents = 1200.0;
+        synth.set_paulstretch("clip:0", Some(edited.clone()));
+        assert!(synth.voices[v0].ps.as_ref().unwrap().is_frozen());
+        assert!(!synth.voices[v1].ps.as_ref().unwrap().is_frozen());
+        let held = synth.voices[v0].ps.as_ref().unwrap().position();
+        let moving = synth.voices[v1].ps.as_ref().unwrap().position();
+        for _ in 0..40 {
+            synth.render(256, &mut l, &mut r);
+        }
+        let held_after = synth.voices[v0].ps.as_ref().unwrap().position();
+        let moving_after = synth.voices[v1].ps.as_ref().unwrap().position();
+        assert!((held_after - held).abs() < 1e-3, "the frozen clip kept reading");
+        assert!(moving_after > moving + 1.0, "the other clip stopped with it");
+        // Clearing PaulStretch on clip:0 keeps the voice sounding on the plain head.
+        synth.set_paulstretch("clip:0", None);
+        assert!(synth.voices[v0].ps.is_none());
+        assert!(synth.voices[v0].active);
+        assert!(synth.voices[v0].pos > 0.0);
     }
 }

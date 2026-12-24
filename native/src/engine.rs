@@ -73,6 +73,12 @@ pub enum EvKind {
         /// degree, which is silence rather than a synth note.
         src: bool,
         sample: Option<SampleSpec>,
+        /// A cutoff automation lane opens this voice's own Sound filter for the
+        /// note; `None` keeps the instrument cutoff.
+        cut: Option<f32>,
+        /// Degree and sample-zone pitch for a scheduled note. A tuning change
+        /// re-pitches queued notes through this; live notes have no degree.
+        tune: Option<NoteTune>,
     },
     NoteOff {
         inst: usize,
@@ -109,6 +115,19 @@ pub enum EvKind {
         trk: usize,
         chain: Option<FilterChain>,
     },
+    /// A scheduled insert-chain move from a filter lane on an instrument: the
+    /// notes that instrument is holding, and its plugin bus, follow it on the
+    /// row. The voice model and amp are left untouched.
+    InstrumentChain {
+        inst: usize,
+        filt: Option<FilterChain>,
+    },
+    /// A scheduled sample-window move from a window lane: held sample voices of
+    /// this instrument retarget on the row.
+    Window {
+        inst: usize,
+        win: SampleWindow,
+    },
     // Mixer lanes are not a voice's: a fader or a send belongs to the mix the
     // synths sum, so these carry a track and the engine applies them before it
     // ever looks for an instrument slot. They are timed events, so a drawn curve
@@ -129,6 +148,86 @@ pub enum EvKind {
     },
 }
 
+/// The pitch source of one scheduled note: its tracker degree, and for a
+/// sample note the zone root degree and tune whose ratio the tuning resolves.
+#[derive(Clone, Debug)]
+pub struct NoteTune {
+    pub degree: f64,
+    pub sample_root: Option<f64>,
+    pub sample_tune: f64,
+}
+
+/// The song's tuning, reduced to what a queued note needs to find its pitch
+/// again after a preset, root, period or division change.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tuning {
+    pub root_hz: f64,
+    pub period_cents: f64,
+    pub divisions: f64,
+    pub steps: Option<Vec<f64>>,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            root_hz: 16.351597831287414,
+            period_cents: 1200.0,
+            divisions: 12.0,
+            steps: None,
+        }
+    }
+}
+
+impl Tuning {
+    /// Cents above degree 0, using the same formula as the tracker's tuning
+    /// engine: equal divisions of the period, or interpolated Scala steps.
+    pub fn cents_of(&self, degree: f64) -> Option<f64> {
+        if !degree.is_finite() || !(self.period_cents > 0.0) || !(self.divisions > 0.0) {
+            return None;
+        }
+        let cents = match self.steps.as_ref().filter(|s| !s.is_empty()) {
+            Some(steps) => {
+                let n = steps.len() as f64;
+                let oct = (degree / n).floor();
+                let rel = degree - oct * n;
+                let i = rel.floor();
+                let frac = rel - i;
+                let idx = (i.max(0.0) as usize).min(steps.len() - 1);
+                let a = steps.get(idx).copied().unwrap_or(0.0);
+                let b = if idx + 1 < steps.len() {
+                    steps[idx + 1]
+                } else {
+                    self.period_cents
+                };
+                oct * self.period_cents + a + (b - a) * frac
+            }
+            None => degree * self.period_cents / self.divisions,
+        };
+        cents.is_finite().then_some(cents)
+    }
+
+    /// Pitch of one degree under this tuning, or `None` when the tuning or
+    /// degree cannot make a usable frequency.
+    pub fn hz_of(&self, degree: f64) -> Option<f32> {
+        if !(self.root_hz > 0.0) || !self.root_hz.is_finite() {
+            return None;
+        }
+        let cents = self.cents_of(degree)?;
+        let hz = self.root_hz * 2f64.powf(cents / 1200.0);
+        let as_f32 = hz as f32;
+        (hz.is_finite() && hz > 0.0 && as_f32.is_finite() && as_f32 > 0.0).then_some(as_f32)
+    }
+
+    /// Sample read ratio for one degree against a zone root: how much faster
+    /// than the recorded buffer the sample plays.
+    pub fn sample_ratio(&self, degree: f64, root_degree: f64, tune_cents: f64) -> Option<f32> {
+        let hz = self.hz_of(degree)? as f64;
+        let root_hz = self.hz_of(root_degree)? as f64;
+        let ratio = (hz / root_hz) * 2f64.powf(tune_cents.clamp(-2400.0, 2400.0) / 1200.0);
+        (ratio.is_finite() && ratio > 0.0).then_some(ratio as f32)
+    }
+}
+
 impl EvKind {
     fn inst(&self) -> Option<usize> {
         match self {
@@ -140,7 +239,9 @@ impl EvKind {
             EvKind::TrackGain { .. }
             | EvKind::Send { .. }
             | EvKind::Tempo { .. }
-            | EvKind::TrackChain { .. } => None,
+            | EvKind::TrackChain { .. }
+            | EvKind::InstrumentChain { .. }
+            | EvKind::Window { .. } => None,
         }
     }
 }
@@ -160,6 +261,7 @@ pub enum Retired {
     Command(Box<Cmd>),
     Plugin(Plugin),
     Event(Ev),
+    Tuning(Tuning),
 }
 
 /// One audio edge in the modular graph. Nodes are numbered in signal order:
@@ -187,6 +289,9 @@ pub enum Cmd {
     Tempo {
         bpm: f32,
     },
+    /// The song's tuning. Queued note-ons with a degree are re-pitched in
+    /// place, so a tuning edit reaches the next note without a new Play.
+    Tuning(Tuning),
     /// A tracker track is audible (not muted, or soloed while a solo is active).
     TrackAudible {
         tr: usize,
@@ -290,6 +395,14 @@ pub enum Cmd {
     Window {
         inst: usize,
         win: SampleWindow,
+    },
+    /// A live PaulStretch edit for one zone or clip on an instrument. The
+    /// sounding voices with this tag update in place; `None` turns the stretcher
+    /// off.
+    PaulStretch {
+        inst: usize,
+        tag: String,
+        ps: Option<crate::paulstretch::PaulStretchSpec>,
     },
     /// A host effect plugin put into one of an instrument's insert slots, or
     /// cleared with `plugin: None`. Slots are fixed, so an index stays valid
@@ -534,6 +647,27 @@ impl InstSlot {
         }
     }
 
+    /// Apply a filter-lane chain move without touching the slot's voice model,
+    /// vector source, amp or sample scan: only the insert chain and its duck
+    /// change, so held notes sweep while the rest of the patch stays in place.
+    pub fn set_filter_chain(&mut self, filt: Option<FilterChain>) {
+        let gain = self.duck.as_ref().map(|d| d.lev()).unwrap_or(1.0);
+        self.duck = filt
+            .as_ref()
+            .and_then(|c| c.duck)
+            .filter(|d| d.key >= 0)
+            .map(|spec| {
+                let mut duck = Duck::new(spec, self.sr);
+                duck.set_gain(gain);
+                duck
+            });
+        self.chain_spec = filt.clone();
+        self.plugin_chain.set(filt.clone(), self.sr);
+        if self.plugin.is_none() {
+            self.synth.set_chain(filt);
+        }
+    }
+
     pub fn note_on(
         &mut self,
         hz: f32,
@@ -544,6 +678,7 @@ impl InstSlot {
         src: bool,
         spec: Option<SampleSpec>,
         sample: Option<Arc<SampleBuf>>,
+        cut: Option<f32>,
     ) {
         // The note sounding is what keytrack follows, on the plugin's audio as
         // much as on the built-in voice.
@@ -555,8 +690,8 @@ impl InstSlot {
             match spec {
                 Some(spec) => self
                     .synth
-                    .note_on_sample_gated(hz, vel, filt, &spec, sample, trk, gate),
-                None => self.synth.note_on_sample_gated(
+                    .note_on_sample_gated_cut(hz, vel, filt, &spec, sample, trk, gate, cut),
+                None => self.synth.note_on_sample_gated_cut(
                     hz,
                     vel,
                     filt,
@@ -566,10 +701,12 @@ impl InstSlot {
                         win: SampleWindow::full(),
                         gain: 1.0,
                         ps: None,
+                        ps_tag: String::new(),
                     },
                     None,
                     trk,
                     gate,
+                    cut,
                 ),
             }
             return;
@@ -577,7 +714,7 @@ impl InstSlot {
         // The internal synth is the fallback only: a slot with a plugin must not
         // also sound the built-in voice.
         if self.plugin.is_none() {
-            self.synth.note_on_gated(hz, vel, filt, trk, gate);
+            self.synth.note_on_gated_cut(hz, vel, filt, trk, gate, cut);
             return;
         }
         // A project loaded without a chain push still gets its devices on the
@@ -815,6 +952,9 @@ pub struct Engine {
     /// reaction floor is one block — and a channel can key from a channel either
     /// side of it in the tree.
     keys: [f32; KEY_COUNT],
+    /// The tuning that queued scheduled notes are re-pitched against when the
+    /// song's tuning changes during playback.
+    tuning: Tuning,
 }
 
 impl Engine {
@@ -855,6 +995,7 @@ impl Engine {
             tempo_bpm: 120.0,
             transport_drive: 0.0,
             keys: [0.0; KEY_COUNT],
+            tuning: Tuning::default(),
         }
     }
 
@@ -942,9 +1083,17 @@ impl Engine {
                     self.insts[i].synth.set_tempo(bpm);
                 }
             }
+            Cmd::Tuning(tuning) => {
+                self.set_tuning(tuning);
+            }
             Cmd::Window { inst, win } => {
                 if let Some(slot) = self.insts.get_mut(inst) {
                     slot.synth.set_window(win);
+                }
+            }
+            Cmd::PaulStretch { inst, tag, ps } => {
+                if let Some(slot) = self.insts.get_mut(inst) {
+                    slot.synth.set_paulstretch(&tag, ps);
                 }
             }
             Cmd::InsertPlugin {
@@ -1144,6 +1293,46 @@ impl Engine {
         }
     }
 
+    /// Re-pitch every queued note-on that carries a degree. Events already
+    /// played are untouched; notes within the current block are still pending,
+    /// because commands drain before the render pulls them.
+    fn repitch_pending(&mut self, tuning: &Tuning) {
+        for ev in self.pending.iter_mut() {
+            let EvKind::NoteOn {
+                hz, tune, sample, ..
+            } = &mut ev.kind
+            else {
+                continue;
+            };
+            let Some(tune) = tune.as_ref() else {
+                continue;
+            };
+            let Some(new_hz) = tuning.hz_of(tune.degree) else {
+                continue;
+            };
+            if let Some(spec) = sample.as_mut() {
+                // A sample needs its zone root to rebuild the ratio under a new
+                // period or division count. Without that metadata the note is
+                // left exactly as scheduled rather than played at a wrong rate.
+                let Some(root) = tune.sample_root else {
+                    continue;
+                };
+                let Some(ratio) = tuning.sample_ratio(tune.degree, root, tune.sample_tune) else {
+                    continue;
+                };
+                spec.ratio = ratio;
+            }
+            *hz = new_hz;
+        }
+    }
+
+    /// Store the song's tuning and re-pitch queued notes against it. Returns
+    /// the old tuning so a realtime drain can hand it back for freeing.
+    fn set_tuning(&mut self, tuning: Tuning) -> Tuning {
+        self.repitch_pending(&tuning);
+        std::mem::replace(&mut self.tuning, tuning)
+    }
+
     /// Apply a command whose heap pieces are handed over, keeping the ownership
     /// moves out of `apply_cmd` so the audio thread retires them instead of
     /// dropping them.
@@ -1184,6 +1373,10 @@ impl Engine {
             // An event moves into the pending queue here and is retired when it
             // leaves it, so its sample name is freed on the control thread.
             Cmd::Event(ev) => self.push_ev(ev),
+            Cmd::Tuning(tuning) => {
+                let old = self.set_tuning(tuning);
+                self.retire(Retired::Tuning(old));
+            }
             other => self.apply_cmd(other),
         }
     }
@@ -1236,6 +1429,18 @@ impl Engine {
                 }
                 return;
             }
+            EvKind::InstrumentChain { inst, filt } => {
+                if let Some(slot) = self.insts.get_mut(*inst) {
+                    slot.set_filter_chain(filt.clone());
+                }
+                return;
+            }
+            EvKind::Window { inst, win } => {
+                if let Some(slot) = self.insts.get_mut(*inst) {
+                    slot.synth.set_window(*win);
+                }
+                return;
+            }
             _ => {}
         }
         let Some(inst) = ev.kind.inst() else { return };
@@ -1284,8 +1489,19 @@ impl Engine {
                 trk,
                 gate,
                 filt,
+                cut,
                 ..
-            } => slot.note_on(*hz, *vel, *trk, *gate, filt.clone(), src, spec, sample),
+            } => slot.note_on(
+                *hz,
+                *vel,
+                *trk,
+                *gate,
+                filt.clone(),
+                src,
+                spec,
+                sample,
+                *cut,
+            ),
             EvKind::NoteOff { trk, gate, .. } => slot.note_off_gate(Some(*trk), *gate),
             EvKind::Bend { trk, cents, .. } => slot.bend(*trk, *cents),
             EvKind::Vib {
@@ -1296,7 +1512,9 @@ impl Engine {
             EvKind::TrackGain { .. }
             | EvKind::Send { .. }
             | EvKind::Tempo { .. }
-            | EvKind::TrackChain { .. } => {}
+            | EvKind::TrackChain { .. }
+            | EvKind::InstrumentChain { .. }
+            | EvKind::Window { .. } => {}
         }
     }
 
@@ -1919,6 +2137,8 @@ mod tests {
                     filt: None,
                     src: false,
                     sample: None,
+                    cut: None,
+                    tune: None,
                 },
             });
             let mut l = vec![0.0f32; 256];
@@ -1999,6 +2219,8 @@ mod tests {
                 filt: Some(chain),
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         });
         // Level of what the song outputs over a stretch of blocks.
@@ -2036,6 +2258,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         });
         let keyed = level(&mut eng, 30);
@@ -2174,10 +2398,10 @@ mod tests {
             rms_slice(&l[n / 2..])
         };
         let dry = rms_slice(&sig[n / 2..]);
-        slot.note_on(110.0, 1.0, 0, 0, None, false, None, None);
+        slot.note_on(110.0, 1.0, 0, 0, None, false, None, None, None);
         let low = run(&mut slot);
         slot.plugin_chain.reset();
-        slot.note_on(3_520.0, 1.0, 0, 0, None, false, None, None);
+        slot.note_on(3_520.0, 1.0, 0, 0, None, false, None, None, None);
         let high = run(&mut slot);
         eprintln!("plugin loop keytrack: 110 Hz {low:.4}, 3520 Hz {high:.4}, dry {dry:.4}");
         assert!(low < dry * 0.2, "low note left {low:.4} of {dry:.4}");
@@ -2296,6 +2520,8 @@ mod tests {
                     filt: None,
                     src: false,
                     sample: None,
+                    cut: None,
+                    tune: None,
                 },
             });
             let mut l = [0.0f32; 256];
@@ -2339,6 +2565,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         };
         eng.push_ev(note(0));
@@ -2383,6 +2611,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         };
         eng.push_ev(note(1));
@@ -2442,6 +2672,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         }
     }
@@ -2582,6 +2814,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         });
         eng.render(&mut l, &mut r);
@@ -2663,6 +2897,8 @@ mod tests {
                 filt: None,
                 src: false,
                 sample: None,
+                cut: None,
+                tune: None,
             },
         });
         let mut l = [0.0f32; 256];
@@ -2678,5 +2914,147 @@ mod tests {
             "the audition tracks do not fit the mixer"
         );
         assert!(peak > 0.01, "a song track's fader reached the audition");
+    }
+
+    #[test]
+    fn a_tuning_change_repitches_queued_notes_and_sample_ratios() {
+        let old = Tuning::default();
+        assert!((old.hz_of(57.0).unwrap() - 440.0).abs() < 0.01);
+        let mut eng = Engine::new(48_000.0, 64);
+        eng.apply_cmd(Cmd::Start);
+        let old_hz = old.hz_of(24.0).unwrap();
+        let sample = SampleSpec {
+            id: "smp".into(),
+            ratio: 2.0,
+            win: SampleWindow::full(),
+            gain: 1.0,
+            ps: None,
+            ps_tag: String::new(),
+        };
+        // A synth note, a sample note and a live note with no degree.
+        eng.push_ev(Ev {
+            at: 500,
+            kind: EvKind::NoteOn {
+                inst: 0,
+                trk: 0,
+                hz: old_hz,
+                vel: 1.0,
+                gate: 0,
+                filt: None,
+                src: false,
+                sample: None,
+                cut: None,
+                tune: Some(NoteTune {
+                    degree: 24.0,
+                    sample_root: None,
+                    sample_tune: 0.0,
+                }),
+            },
+        });
+        eng.push_ev(Ev {
+            at: 600,
+            kind: EvKind::NoteOn {
+                inst: 0,
+                trk: 1,
+                hz: old_hz,
+                vel: 1.0,
+                gate: 0,
+                filt: None,
+                src: true,
+                sample: Some(sample),
+                cut: None,
+                tune: Some(NoteTune {
+                    degree: 24.0,
+                    sample_root: Some(12.0),
+                    sample_tune: 0.0,
+                }),
+            },
+        });
+        eng.push_ev(Ev {
+            at: 700,
+            kind: EvKind::NoteOn {
+                inst: 0,
+                trk: 2,
+                hz: 123.0,
+                vel: 1.0,
+                gate: 0,
+                filt: None,
+                src: false,
+                sample: None,
+                cut: None,
+                tune: None,
+            },
+        });
+
+        let doubled = Tuning {
+            divisions: 24.0,
+            ..old.clone()
+        };
+        eng.apply_cmd(Cmd::Tuning(doubled.clone()));
+        let want = doubled.hz_of(24.0).unwrap();
+        assert!((want - 32.703).abs() < 0.01, "24-EDO degree 24 = {want}");
+        let hz: Vec<f32> = eng
+            .pending
+            .iter()
+            .filter_map(|ev| match &ev.kind {
+                EvKind::NoteOn { hz, .. } => Some(*hz),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hz.len(), 3);
+        assert!((hz[0] - want).abs() < 1e-4, "synth note stayed at {}", hz[0]);
+        assert!((hz[1] - want).abs() < 1e-4, "sample note stayed at {}", hz[1]);
+        assert_eq!(hz[2], 123.0, "a live note without a degree moved");
+        match &eng.pending[1].kind {
+            EvKind::NoteOn { sample, .. } => {
+                let ratio = sample.as_ref().unwrap().ratio;
+                let expect = doubled.sample_ratio(24.0, 12.0, 0.0).unwrap();
+                assert!(
+                    (ratio - expect).abs() < 1e-4,
+                    "sample ratio {ratio} was not rebuilt to {expect}"
+                );
+                assert!((ratio - std::f32::consts::SQRT_2).abs() < 1e-4);
+            }
+            _ => panic!("the sample note left the queue"),
+        }
+
+        // Root and period changes follow the same formula; the sample ratio does
+        // not move for a pure root change, because the zone root rises with it.
+        let moved = Tuning {
+            root_hz: old.root_hz * 2.0,
+            period_cents: 1902.0,
+            divisions: 13.0,
+            steps: None,
+        };
+        eng.apply_cmd(Cmd::Tuning(moved.clone()));
+        match &eng.pending[0].kind {
+            EvKind::NoteOn { hz, .. } => {
+                assert!((*hz - moved.hz_of(24.0).unwrap()).abs() < 1e-4)
+            }
+            _ => panic!("the synth note left the queue"),
+        }
+        match &eng.pending[1].kind {
+            EvKind::NoteOn { sample, .. } => {
+                let ratio = sample.as_ref().unwrap().ratio;
+                let expect = moved.sample_ratio(24.0, 12.0, 0.0).unwrap();
+                assert!((ratio - expect).abs() < 1e-4);
+            }
+            _ => panic!("the sample note left the queue"),
+        }
+
+        // Scala steps interpolate between neighbouring entries.
+        let steps = Tuning {
+            root_hz: 200.0,
+            period_cents: 1200.0,
+            divisions: 3.0,
+            steps: Some(vec![0.0, 700.0, 1100.0]),
+        };
+        assert!((steps.hz_of(1.0).unwrap() - 200.0 * 2f32.powf(700.0 / 1200.0)).abs() < 0.01);
+        assert!(steps.hz_of(f64::NAN).is_none());
+        let bad = Tuning {
+            divisions: 0.0,
+            ..steps
+        };
+        assert!(bad.hz_of(1.0).is_none());
     }
 }

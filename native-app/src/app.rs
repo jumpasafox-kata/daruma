@@ -1,0 +1,3577 @@
+//! Core state, transport, history and keyboard handling for Daruma Native.
+
+mod boards;
+mod chordfigure;
+mod chordlibrary;
+mod chordwheel;
+mod inspector;
+mod menu;
+mod midi;
+mod panels;
+mod roll;
+mod scopes;
+mod tuningeditor;
+mod views;
+
+use crate::i18n;
+use crate::model::{chain_message, schedule_orders, Project, RowMark};
+use crate::plugins::{self, PluginInfo, PluginSync};
+use crate::theme::*;
+use eframe::egui::{self, Align, Color32, Layout, RichText};
+use serde_json::{json, Value};
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+pub(crate) const PREROLL_FRAMES: f64 = 2400.0;
+/// The built-in song on the start screen. Compiled in from the docs folder so
+/// the binary works from any directory and never writes to the doc file.
+pub(crate) const TECHNO_01_JSON: &str = include_str!("../../docs/Techno 01.drmi");
+/// The audio host reports one peak per instrument slot (`engine::MAX_INST`).
+pub(crate) const HOST_PEAKS: usize = 16;
+
+/// Facts about the start-screen demo, read from its embedded JSON once.
+#[derive(Clone)]
+pub(crate) struct DemoFacts {
+    pub(crate) title: String,
+    pub(crate) bpm: f64,
+    pub(crate) tracks: usize,
+    pub(crate) instruments: usize,
+    pub(crate) patterns: usize,
+}
+
+pub(crate) fn builtin_demo_facts() -> DemoFacts {
+    static FACTS: OnceLock<DemoFacts> = OnceLock::new();
+    FACTS
+        .get_or_init(|| {
+            let v: Value = serde_json::from_str(TECHNO_01_JSON).unwrap_or(Value::Null);
+            let count = |key: &str| {
+                v.get(key)
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            };
+            DemoFacts {
+                title: v
+                    .get("title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("Techno 01")
+                    .to_string(),
+                bpm: v.get("bpm").and_then(|x| x.as_f64()).unwrap_or(132.0),
+                tracks: count("tracks"),
+                instruments: count("instruments"),
+                patterns: count("patterns"),
+            }
+        })
+        .clone()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tab {
+    Pattern,
+    Roll,
+    Arranger,
+    Mixer,
+    Studio,
+}
+
+impl Tab {
+    pub(crate) const ALL: [Tab; 5] = [
+        Tab::Pattern,
+        Tab::Roll,
+        Tab::Arranger,
+        Tab::Mixer,
+        Tab::Studio,
+    ];
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Tab::Pattern => "Pattern",
+            Tab::Roll => "Piano Roll",
+            Tab::Arranger => "Arranger",
+            Tab::Mixer => "Mixer",
+            Tab::Studio => "Studio",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstTab {
+    Sound,
+    Inserts,
+    Mod,
+    Zones,
+}
+
+impl InstTab {
+    pub(crate) const ALL: [InstTab; 4] = [
+        InstTab::Sound,
+        InstTab::Inserts,
+        InstTab::Mod,
+        InstTab::Zones,
+    ];
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            InstTab::Sound => "Sound",
+            InstTab::Inserts => "FX",
+            InstTab::Mod => "Mod",
+            InstTab::Zones => "Zones",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    Note,
+    Inst,
+    Vol,
+}
+
+/// What the start screen should do once unsaved work is confirmed for discard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WelcomeAction {
+    NewProject,
+    Open,
+    Demo,
+}
+
+pub(crate) struct HostJob {
+    messages: Vec<Value>,
+}
+
+/// Live output levels from the audio host: one linear peak per instrument,
+/// the post-master peak and the host connection state.
+#[derive(Clone, Default)]
+pub(crate) struct HostMeters {
+    pub(crate) peaks: [f32; HOST_PEAKS],
+    pub(crate) master: f32,
+    pub(crate) connected: bool,
+    /// Last transport frame reported by the host; negative during the preroll.
+    pub(crate) frame: i64,
+    /// When the last `pos` frame report arrived, for interpolating between them.
+    pub(crate) frame_at: Option<Instant>,
+    pub(crate) host_playing: bool,
+}
+
+impl HostMeters {
+    /// The host's transport frame now, interpolated from the last `pos`
+    /// report while the host is playing. `None` without a fresh playing host.
+    pub(crate) fn frame_now(&self, now: Instant) -> Option<f64> {
+        if !self.connected || !self.host_playing {
+            return None;
+        }
+        let at = self.frame_at?;
+        Some(
+            self.frame as f64
+                + now.saturating_duration_since(at).as_secs_f64() * 48_000.0,
+        )
+    }
+}
+
+/// One analysed window from the host's scope stream: the triggered mono trace,
+/// the spectrum and the left/right pairs. Mirrors `native/src/scope.rs`.
+#[derive(Clone, Default)]
+pub(crate) struct ScopeFrame {
+    pub(crate) sr: f32,
+    pub(crate) wave: Vec<f32>,
+    pub(crate) spec: Vec<f32>,
+    pub(crate) xy: Vec<f32>,
+    /// The left/right pairs of the last few windows, newest first, so the
+    /// Lissajous figure can leave a fading trail behind it.
+    pub(crate) past: Vec<Vec<f32>>,
+}
+
+/// What the socket worker shares with the UI for the live scope views.
+#[derive(Default)]
+pub(crate) struct HostStream {
+    pub(crate) frame: Option<ScopeFrame>,
+}
+
+/// The worker talks WebSocket to the running audio host. Scheduled note events
+/// carry their own frame, so no timer is needed. While the socket is open the
+/// worker reads the host's ~35 ms `pos` messages (live peaks for the pattern
+/// track meters, the mixer and the top-bar master meter) and its scope stream
+/// (the waveform, XY figure and trace history for the scope cards).
+pub(crate) struct HostLink {
+    pub(crate) tx: Sender<HostJob>,
+    rx: Receiver<String>,
+    meters: Arc<Mutex<HostMeters>>,
+    stream: Arc<Mutex<HostStream>>,
+    /// Host replies other than meters and scope frames (plugin scan lists,
+    /// parameter lists, editor answers, plugin state), drained by the UI.
+    inbox: Arc<Mutex<Vec<Value>>>,
+    /// What the host currently holds for plugin assignments and insert slots.
+    sync: Arc<Mutex<PluginSync>>,
+}
+
+type HostSocket = tungstenite::WebSocket<TcpStream>;
+
+fn set_host_connected(meters: &Arc<Mutex<HostMeters>>, on: bool) {
+    if let Ok(mut m) = meters.lock() {
+        m.connected = on;
+        if !on {
+            m.peaks = [0.0; HOST_PEAKS];
+            m.master = 0.0;
+            m.frame = 0;
+            m.frame_at = None;
+            m.host_playing = false;
+        }
+    }
+}
+
+/// Decode the standard base64 the host uses for scope frames. Padding and
+/// line breaks are ignored. Returns `None` on a character outside the alphabet.
+fn b64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut acc = 0u32;
+    let mut bits = 0u32;
+    for c in text.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Decode one `{"t":"scope"}` frame into the shared stream state. The layout is
+/// little-endian: `[wave i16][spec f32][xy i16]` with `n`, `bins` and `xy`
+/// (pairs) telling the lengths, exactly as the host packs it.
+fn absorb_scope(msg: &Value, stream: &Arc<Mutex<HostStream>>) -> bool {
+    let n = msg.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let bins = msg.get("bins").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let pairs = msg.get("xy").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    if n == 0 || bins == 0 || pairs == 0 || n > 8192 || bins > 4096 || pairs > 4096 {
+        return false;
+    }
+    let Some(data) = msg.get("d").and_then(|v| v.as_str()) else {
+        return false;
+    };
+    let Some(bytes) = b64_decode(data) else {
+        return false;
+    };
+    if bytes.len() < n * 2 + bins * 4 + pairs * 4 {
+        return false;
+    }
+    let mut at = 0usize;
+    let mut wave = Vec::with_capacity(n);
+    for _ in 0..n {
+        wave.push(i16::from_le_bytes([bytes[at], bytes[at + 1]]) as f32 / 32768.0);
+        at += 2;
+    }
+    let mut spec = Vec::with_capacity(bins);
+    for _ in 0..bins {
+        spec.push(f32::from_le_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+        ]));
+        at += 4;
+    }
+    let mut xy = Vec::with_capacity(pairs * 2);
+    for _ in 0..pairs * 2 {
+        xy.push(i16::from_le_bytes([bytes[at], bytes[at + 1]]) as f32 / 32768.0);
+        at += 2;
+    }
+    let sr = msg.get("sr").and_then(|v| v.as_f64()).unwrap_or(48000.0) as f32;
+    let Ok(mut st) = stream.lock() else {
+        return false;
+    };
+    let mut past = Vec::with_capacity(4);
+    if let Some(old) = st.frame.take() {
+        past.push(old.xy);
+        past.extend(old.past.into_iter().take(3));
+    }
+    st.frame = Some(ScopeFrame {
+        sr,
+        wave,
+        spec,
+        xy,
+        past,
+    });
+    true
+}
+
+/// Read one host message. Returns true when it carried meter or scope data.
+/// Every other message (plugin scan lists, parameter replies, editor answers,
+/// state blobs, log lines) is queued on `inbox` for the UI thread.
+fn absorb_host_text(
+    text: &str,
+    meters: &Arc<Mutex<HostMeters>>,
+    stream: &Arc<Mutex<HostStream>>,
+    inbox: &Arc<Mutex<Vec<Value>>>,
+) -> bool {
+    let Ok(msg) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    match msg.get("t").and_then(|t| t.as_str()) {
+        Some("scope") => absorb_scope(&msg, stream),
+        Some("pos") => {
+            let Ok(mut m) = meters.lock() else {
+                return false;
+            };
+            let mut any = false;
+            if let Some(peaks) = msg.get("peaks").and_then(|p| p.as_array()) {
+                for (i, slot) in m.peaks.iter_mut().enumerate() {
+                    let v = peaks.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    *slot = if v.is_finite() { v.max(0.0) } else { 0.0 };
+                }
+                any = true;
+            }
+            if let Some(master) = msg.get("masterPeak").and_then(|v| v.as_f64()) {
+                let v = master as f32;
+                m.master = if v.is_finite() { v.max(0.0) } else { 0.0 };
+                any = true;
+            }
+            if let Some(frame) = msg.get("frame").and_then(|v| v.as_i64()) {
+                m.frame = frame;
+                m.frame_at = Some(Instant::now());
+            }
+            m.host_playing = msg.get("playing").and_then(|v| v.as_bool()).unwrap_or(false);
+            any
+        }
+        Some(_) => {
+            if let Ok(mut q) = inbox.lock() {
+                if q.len() >= 512 {
+                    q.remove(0);
+                }
+                q.push(msg);
+            }
+            false
+        }
+        None => false,
+    }
+}
+
+/// Send one job, connecting first when needed. Returns false when the link
+/// failed (not reachable or disconnected); status messages are sent inside.
+fn clear_plugin_sync(sync: &Arc<Mutex<PluginSync>>) {
+    if let Ok(mut s) = sync.lock() {
+        s.clear();
+    }
+}
+
+fn deliver_job(
+    socket: &mut Option<HostSocket>,
+    job: &HostJob,
+    meters: &Arc<Mutex<HostMeters>>,
+    sync: &Arc<Mutex<PluginSync>>,
+    status_tx: &Sender<String>,
+) -> bool {
+    if socket.is_none() {
+        match connect_host() {
+            Ok(ws) => {
+                let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(4)));
+                let _ = ws.get_ref().set_nodelay(true);
+                *socket = Some(ws);
+                set_host_connected(meters, true);
+                let _ = status_tx.send("audio host connected".into());
+            }
+            Err(e) => {
+                set_host_connected(meters, false);
+                clear_plugin_sync(sync);
+                let _ = status_tx.send(format!(
+                    "audio host not reachable ({e}) - start it with `bun run host`"
+                ));
+                return false;
+            }
+        }
+    }
+    let mut failed = false;
+    if let Some(ws) = socket.as_mut() {
+        for message in &job.messages {
+            let text = message.to_string();
+            if ws.send(tungstenite::Message::Text(text)).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        let _ = ws.flush();
+    }
+    if failed {
+        *socket = None;
+        set_host_connected(meters, false);
+        clear_plugin_sync(sync);
+        let _ = status_tx.send("audio host disconnected".into());
+        return false;
+    }
+    true
+}
+
+impl HostLink {
+    fn new(ctx: &egui::Context) -> HostLink {
+        let (tx, jobs) = mpsc::channel::<HostJob>();
+        let (status_tx, rx) = mpsc::channel::<String>();
+        let meters = Arc::new(Mutex::new(HostMeters::default()));
+        let worker_meters = Arc::clone(&meters);
+        let stream = Arc::new(Mutex::new(HostStream::default()));
+        let worker_stream = Arc::clone(&stream);
+        let inbox = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let worker_inbox = Arc::clone(&inbox);
+        let sync = Arc::new(Mutex::new(PluginSync::default()));
+        let worker_sync = Arc::clone(&sync);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut socket: Option<HostSocket> = None;
+            let mut scope_on = false;
+            let mut last_hello: Option<Instant> = None;
+            loop {
+                // Collect the jobs that are ready, waiting briefly when idle so
+                // a send still goes out at once.
+                let mut pending: Vec<HostJob> = Vec::new();
+                match jobs.recv_timeout(Duration::from_millis(4)) {
+                    Ok(job) => pending.push(job),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+                while let Ok(job) = jobs.try_recv() {
+                    pending.push(job);
+                }
+                for job in &pending {
+                    deliver_job(&mut socket, job, &worker_meters, &worker_sync, &status_tx);
+                    ctx.request_repaint();
+                }
+                if socket.is_none() {
+                    scope_on = false;
+                    last_hello = None;
+                }
+                // The scope stream runs whenever the socket is open, as in the
+                // HTML app: the host analyses ~30 windows a second and the
+                // scope cards only draw the newest one.
+                if socket.is_some() && !scope_on {
+                    if let Some(ws) = socket.as_mut() {
+                        let msg = json!({"t": "scope", "on": true}).to_string();
+                        if ws.send(tungstenite::Message::Text(msg)).is_ok() {
+                            let _ = ws.flush();
+                            scope_on = true;
+                        } else {
+                            socket = None;
+                            set_host_connected(&worker_meters, false);
+                            clear_plugin_sync(&worker_sync);
+                        }
+                    }
+                }
+                // Ask the host which MIDI input ports it has open, so the
+                // Preferences picker follows controllers plugged in later.
+                if socket.is_some()
+                    && last_hello.is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+                {
+                    if let Some(ws) = socket.as_mut() {
+                        let msg = json!({"t": "hello"}).to_string();
+                        if ws.send(tungstenite::Message::Text(msg)).is_ok() {
+                            let _ = ws.flush();
+                            last_hello = Some(Instant::now());
+                        } else {
+                            socket = None;
+                            set_host_connected(&worker_meters, false);
+                            clear_plugin_sync(&worker_sync);
+                        }
+                    }
+                }
+
+                // Drain everything the host has sent since the last pass. The
+                // short read timeout ends this loop without closing the link.
+                if let Some(ws) = socket.as_mut() {
+                    let mut any = false;
+                    let mut closed = false;
+                    for _ in 0..64 {
+                        match ws.read() {
+                            Ok(tungstenite::Message::Text(text)) => {
+                                any |= absorb_host_text(
+                                    &text,
+                                    &worker_meters,
+                                    &worker_stream,
+                                    &worker_inbox,
+                                );
+                            }
+                            Ok(tungstenite::Message::Ping(p)) => {
+                                let _ = ws.send(tungstenite::Message::Pong(p));
+                                let _ = ws.flush();
+                            }
+                            Ok(tungstenite::Message::Close(_)) => {
+                                closed = true;
+                                break;
+                            }
+                            Ok(_) => {}
+                            Err(tungstenite::Error::Io(e))
+                                if matches!(
+                                    e.kind(),
+                                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                                ) =>
+                            {
+                                break;
+                            }
+                            Err(_) => {
+                                closed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if closed {
+                        socket = None;
+                        scope_on = false;
+                        set_host_connected(&worker_meters, false);
+                        clear_plugin_sync(&worker_sync);
+                        let _ = status_tx.send("audio host disconnected".into());
+                        ctx.request_repaint();
+                    } else if any {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        });
+        HostLink {
+            tx,
+            rx,
+            meters,
+            stream,
+            inbox,
+            sync,
+        }
+    }
+
+    pub(crate) fn send(&self, messages: Vec<Value>) {
+        let _ = self.tx.send(HostJob { messages });
+    }
+
+    /// Open the audio host link without playing anything (startup, the plugin
+    /// browser and the live scope cards need a socket).
+    pub(crate) fn connect(&self) {
+        let _ = self.tx.send(HostJob { messages: Vec::new() });
+    }
+
+    /// Take the replies the worker has received since the last call.
+    pub(crate) fn take_replies(&self) -> Vec<Value> {
+        self.inbox
+            .lock()
+            .map(|mut q| std::mem::take(&mut *q))
+            .unwrap_or_default()
+    }
+
+    /// Append the plugin messages that bring the host in step with the song,
+    /// for one instrument or (with `None`) for all of them.
+    pub(crate) fn sync_plugins(
+        &self,
+        project: &Project,
+        inst: Option<usize>,
+        crashed: &std::collections::HashSet<String>,
+        out: &mut Vec<Value>,
+    ) {
+        let Ok(mut sync) = self.sync.lock() else {
+            return;
+        };
+        match inst {
+            Some(i) => plugins::sync_plugin_messages(project, i, crashed, &mut sync, out),
+            None => {
+                for i in 0..project.instrument_count() {
+                    plugins::sync_plugin_messages(project, i, crashed, &mut sync, out);
+                }
+            }
+        }
+    }
+
+    /// Run one operation on the shared host plugin bookkeeping.
+    pub(crate) fn with_sync<R>(&self, f: impl FnOnce(&mut PluginSync) -> R) -> Option<R> {
+        self.sync.lock().ok().map(|mut s| f(&mut s))
+    }
+
+    fn status(&self) -> Option<String> {
+        let mut last = None;
+        while let Ok(msg) = self.rx.try_recv() {
+            last = Some(msg);
+        }
+        last
+    }
+
+    pub(crate) fn meters(&self) -> HostMeters {
+        self.meters.lock().map(|m| m.clone()).unwrap_or_default()
+    }
+
+    /// The newest analysed window from the host, if the scope stream is live.
+    pub(crate) fn scope_frame(&self) -> Option<ScopeFrame> {
+        self.stream.lock().ok().and_then(|s| s.frame.clone())
+    }
+}
+
+fn connect_host() -> Result<tungstenite::WebSocket<TcpStream>, String> {
+    let mut last = String::new();
+    for port in [8767u16, 8766u16] {
+        let url = format!("ws://127.0.0.1:{port}");
+        let addr: SocketAddr = format!("127.0.0.1:{port}")
+            .parse()
+            .map_err(|e: std::net::AddrParseError| e.to_string())?;
+        let stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(600)) {
+            Ok(s) => s,
+            Err(e) => {
+                last = e.to_string();
+                continue;
+            }
+        };
+        match tungstenite::client(&url, stream) {
+            Ok((ws, _)) => return Ok(ws),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
+}
+
+/// A chain move or removal, applied after the active plugin inserts have
+/// handed over their patches (or at once when there is nothing to capture).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FxAction {
+    Up,
+    Down,
+    Remove,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HistoryStep {
+    Undo,
+    Redo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StateAskKind {
+    Save,
+    FxAction,
+    /// A patch read before an undo or redo restores the song.
+    Restore,
+}
+
+/// One `getstate` request whose reply belongs in the song.
+pub(crate) struct StateAsk {
+    pub(crate) kind: StateAskKind,
+    pub(crate) cache_key: String,
+    pub(crate) plugin_id: String,
+    pub(crate) inst: usize,
+    pub(crate) fx: Option<usize>,
+    pub(crate) uid: Option<String>,
+}
+
+/// A plugin insert action waiting for the instrument's live patches.
+pub(crate) struct PendingFxAction {
+    pub(crate) inst: usize,
+    pub(crate) di: usize,
+    pub(crate) action: FxAction,
+    pub(crate) deadline: Instant,
+    pub(crate) reqs: std::collections::HashSet<u64>,
+}
+
+/// A save waiting for live plugin patches from the host.
+pub(crate) struct PendingSave {
+    pub(crate) path: PathBuf,
+    pub(crate) deadline: Instant,
+}
+
+/// An undo or redo waiting for the live plugin patches before restoring.
+pub(crate) struct PendingRestore {
+    pub(crate) step: HistoryStep,
+    pub(crate) deadline: Instant,
+    pub(crate) reqs: std::collections::HashSet<u64>,
+}
+
+/// One plugin target whose live patch a capture should read.
+struct PluginStateTarget {
+    cache_key: String,
+    plugin_id: String,
+    inst: usize,
+    fx: Option<usize>,
+    uid: Option<String>,
+}
+
+pub(crate) struct NativeApp {
+    pub(crate) project: Project,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) pattern: usize,
+    pub(crate) selected_order: usize,
+    pub(crate) cursor_row: usize,
+    pub(crate) cursor_track: usize,
+    /// The automation lane open in the pattern view, if any.
+    pub(crate) auto_target: Option<crate::automation::AutoTarget>,
+    /// The row whose automation point is being dragged.
+    pub(crate) auto_drag_row: Option<usize>,
+    /// Scroll the pattern grid back to its left edge when a lane opens, so the
+    /// lane is in view even after the tracks were scrolled right.
+    pub(crate) auto_reset_scroll: bool,
+    pub(crate) edit_field: Field,
+    pub(crate) hex_first: bool,
+    pub(crate) octave: i32,
+    pub(crate) step: i32,
+    pub(crate) instrument: usize,
+    pub(crate) status: String,
+    pub(crate) host: HostLink,
+    pub(crate) playing: bool,
+    pub(crate) play_started: Option<Instant>,
+    pub(crate) play_total: f64,
+    pub(crate) marks: Vec<RowMark>,
+    pub(crate) dirty: bool,
+    pub(crate) tab: Tab,
+    pub(crate) inst_tab: InstTab,
+    pub(crate) follow: bool,
+    pub(crate) edit_mode: bool,
+    pub(crate) loop_song: bool,
+    pub(crate) loop_pattern: bool,
+    pub(crate) show_prefs: bool,
+    pub(crate) show_guide: bool,
+    pub(crate) undo: Vec<Value>,
+    pub(crate) redo: Vec<Value>,
+    pub(crate) roll_track: i64,
+    pub(crate) roll_zoom: f32,
+    pub(crate) roll: roll::RollState,
+    pub(crate) zone_pick: usize,
+    pub(crate) scroll_cursor: bool,
+    pub(crate) browser: crate::plugins::PluginBrowser,
+    /// The parameter sheet window, when one plugin's knobs are open.
+    pub(crate) param_sheet: Option<crate::plugins::ParamSheet>,
+    /// Plugin-parameter destination lists and the host-side modulation tick.
+    mod_params: crate::modparams::ModParams,
+    /// Route edits waiting for a fresh list before taking their base value.
+    mod_param_waits: Vec<crate::modparams::ModParamWait>,
+    /// Plugin ids the host's load probe caught crashing; kept out of the chain
+    /// for the rest of the session.
+    pub(crate) crashed_plugins: std::collections::HashSet<String>,
+    /// Outstanding plugin state requests (save capture / pre-move capture).
+    state_asks: std::collections::HashMap<u64, StateAsk>,
+    pending_save: Option<PendingSave>,
+    pending_fx: Option<PendingFxAction>,
+    /// An undo or redo waiting for the live plugin patches.
+    pending_restore: Option<PendingRestore>,
+    /// The newest plugin patches read from the host, keyed
+    /// `i:<inst>:<plugin id>` for an instrument's plugin and `fx:<uid>` for an
+    /// insert. Undo snapshots leave patches out; this restores the live sound
+    /// after an undo without one plugin overwriting another plugin's patch.
+    patch_cache: std::collections::HashMap<String, (String, String)>,
+    pub(crate) chord_wheel: chordwheel::ChordWheel,
+    pub(crate) chord_library: chordlibrary::ChordLibraryPanel,
+    /// Shelf copy last written to settings, so shelf edits flush at once.
+    saved_library: crate::chordlibrary::ChordLibrary,
+    /// The user's tuning shelf, kept outside any one song.
+    pub(crate) tuning_bank: Vec<crate::tuning::SavedTuning>,
+    /// Bank copy last written to settings, so a saved tuning flushes at once.
+    saved_tunings: Vec<crate::tuning::SavedTuning>,
+    /// The tuning editor modal, when open; it edits its own draft.
+    pub(crate) tuning_editor: Option<tuningeditor::TuningEditor>,
+    /// Zones whose PaulStretch panel is open, keyed by (instrument, zone).
+    pub(crate) zone_ps_open: std::collections::HashSet<(usize, usize)>,
+    /// Last coalesced-undo target and time for a continuous edit (a PaulStretch
+    /// drag, a scope pad or colour-grid drag, a vector slider). Rapid edits on
+    /// the same key merge into one undo entry.
+    ps_undo_coalesce: Option<(String, Instant)>,
+    /// True once the sample bank has been sent to the current host connection.
+    /// Reset on a failed link or a project change so an audition can resend it.
+    host_samples_sent: bool,
+    last_window_title: String,
+    /// Start screen, shown at launch when no project was passed on the command
+    /// line and reopened by clicking the mascot.
+    pub(crate) show_welcome: bool,
+    /// Smoothed peak levels drawn by the track and master meters.
+    pub(crate) peaks_shown: [f32; HOST_PEAKS],
+    pub(crate) master_peak_shown: f32,
+    /// True while the WebSocket to edo-host is open.
+    pub(crate) host_online: bool,
+    /// Whether the current song's chains and plugins have been sent on this
+    /// host connection. Reset when the socket drops or the host goes away.
+    host_synced: bool,
+    /// MIDI input ports the host reports open, newest reply first.
+    pub(crate) midi_devices: Vec<String>,
+    /// Chosen MIDI input port; empty listens to every connected controller.
+    pub(crate) midi_input: String,
+    /// True while MIDI recording is armed for the next played take.
+    pub(crate) midi_rec: bool,
+    /// Notes captured while the song played with recording armed.
+    midi_take: Vec<crate::midi::MidiTakeNote>,
+    /// The post-record take window, when a take waits for review.
+    pub(crate) midi_take_view: Option<crate::midi::MidiTakeView>,
+    /// MIDI keys currently sounding on audition voice tracks.
+    midi_voices: Vec<crate::midi::MidiVoice>,
+    /// Control target waiting for the next controller CC on the Studio page.
+    pub(crate) midi_learn_armed: Option<String>,
+    /// Start-screen action waiting for a discard confirmation.
+    pub(crate) welcome_pending: Option<WelcomeAction>,
+    /// The live macOS menu bar (a no-op elsewhere).
+    menu: menu::NativeMenu,
+    /// Instrument > Test Note audition: start, instrument and voice count.
+    test_note: Option<(Instant, usize, usize)>,
+}
+
+impl NativeApp {
+    pub(crate) fn new(
+        ctx: &egui::Context,
+        project: Project,
+        path: Option<PathBuf>,
+        storage: Option<&dyn eframe::Storage>,
+    ) -> NativeApp {
+        let saved = crate::settings::Settings::load(storage).clamped(&project);
+        let saved_library = saved.chord_library.clone();
+        let saved_tunings = saved.tuning_bank.clone();
+        let midi_input = saved.midi_input.clone();
+        let locale = i18n::Locale::from_code(&saved.locale).unwrap_or(i18n::Locale::En);
+        i18n::set_locale(locale);
+        // Apply the saved palette before installing the egui style again, so
+        // every theme starts with matching widget colours.
+        crate::theme::set_theme(&saved.theme);
+        i18n::install_fonts(ctx);
+        crate::theme::install(ctx);
+        let show_welcome = path.is_none();
+        // Connect at startup so the online status and scope stream work before
+        // the first Play. A missing host reports the usual offline message.
+        let host = HostLink::new(ctx);
+        host.connect();
+        let loop_song = project.json["loopSong"].as_bool().unwrap_or(false);
+        let loop_pattern = project.json["loopPattern"].as_bool().unwrap_or(false);
+        let menu = menu::NativeMenu::new(ctx);
+        let status = format!(
+            "Ready · {} · {} patterns · {} tracks",
+            project.title(),
+            project.pattern_count(),
+            project.track_count_song()
+        );
+        NativeApp {
+            project,
+            path,
+            pattern: saved.pattern,
+            selected_order: 0,
+            cursor_row: saved.cursor_row,
+            cursor_track: saved.cursor_track,
+            auto_target: None,
+            auto_drag_row: None,
+            auto_reset_scroll: false,
+            edit_field: Field::Note,
+            hex_first: false,
+            octave: saved.octave,
+            step: 0,
+            instrument: saved.instrument,
+            status,
+            host,
+            playing: false,
+            play_started: None,
+            play_total: 0.0,
+            marks: Vec::new(),
+            dirty: false,
+            tab: Tab::Pattern,
+            inst_tab: InstTab::Sound,
+            follow: true,
+            edit_mode: true,
+            loop_song,
+            loop_pattern,
+            show_prefs: false,
+            show_guide: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            roll_track: -1,
+            roll_zoom: 20.0,
+            roll: roll::RollState::default(),
+            zone_pick: 0,
+            scroll_cursor: false,
+            browser: crate::plugins::PluginBrowser::default(),
+            param_sheet: None,
+            mod_params: crate::modparams::ModParams::default(),
+            mod_param_waits: Vec::new(),
+            crashed_plugins: std::collections::HashSet::new(),
+            state_asks: std::collections::HashMap::new(),
+            pending_save: None,
+            pending_fx: None,
+            pending_restore: None,
+            patch_cache: std::collections::HashMap::new(),
+            chord_wheel: chordwheel::ChordWheel::default(),
+            chord_library: chordlibrary::ChordLibraryPanel {
+                data: saved.chord_library,
+                ..Default::default()
+            },
+            saved_library,
+            tuning_bank: saved.tuning_bank,
+            saved_tunings,
+            tuning_editor: None,
+            zone_ps_open: std::collections::HashSet::new(),
+            ps_undo_coalesce: None,
+            host_samples_sent: false,
+            last_window_title: String::new(),
+            show_welcome,
+            peaks_shown: [0.0; HOST_PEAKS],
+            master_peak_shown: 0.0,
+            host_online: false,
+            host_synced: false,
+            midi_devices: Vec::new(),
+            midi_input,
+            midi_rec: false,
+            midi_take: Vec::new(),
+            midi_take_view: None,
+            midi_voices: Vec::new(),
+            midi_learn_armed: None,
+            welcome_pending: None,
+            menu,
+            test_note: None,
+        }
+    }
+
+    // ------------------------------------------------------------- history
+
+    fn snapshot(&self) -> Value {
+        let mut j = self.project.json.clone();
+        if let Some(obj) = j.as_object_mut() {
+            obj.remove("samples");
+        }
+        strip_plugin_states(&mut j);
+        j
+    }
+
+    fn restore(&mut self, snap: Value) {
+        self.stop_chord_audition();
+        self.stop_roll_audition();
+        self.stop_test_note();
+        self.roll.clear_transient();
+        // Put any modulated plugin parameter back before the chains change.
+        if self.playing {
+            self.mod_params
+                .restore_all_bases(&self.host, &self.project, self.host_online);
+        }
+        self.mod_params.invalidate(None);
+        self.mod_param_waits.clear();
+        self.mod_params.clear_open_restore();
+        let samples = self.project.json.get("samples").cloned();
+        let mut next = snap;
+        if let Some(s) = samples {
+            next["samples"] = s;
+        }
+        self.project.json = next;
+        self.clamp_state();
+        // Panel-open and coalescing state belong to the old project snapshot;
+        // a restored or newly opened project starts with every PS panel closed.
+        self.zone_ps_open.clear();
+        self.ps_undo_coalesce = None;
+        self.host_samples_sent = false;
+        self.pending_fx = None;
+        self.midi_learn_armed = None;
+        self.state_asks.retain(|_, a| {
+            !matches!(a.kind, StateAskKind::FxAction | StateAskKind::Restore)
+        });
+        // Snapshots leave plugin patches out; the live patches read before the
+        // restore are in the cache, so fill them by target and resend the
+        // song's chains and plugins so a plugin the undo removed or restored
+        // follows at once.
+        self.hydrate_patches(true);
+        if self.host_online {
+            let msgs = self.session_sync_messages(0);
+            self.host.send(msgs);
+            if !self.playing {
+                self.mod_params
+                    .schedule_open_restore(&self.host, &self.project, self.host_online);
+            }
+        }
+    }
+
+    pub(crate) fn push_undo(&mut self) {
+        self.undo.push(self.snapshot());
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.ps_undo_coalesce = None;
+    }
+
+    /// Start (or continue) one undo step for a continuous edit on `key`. Call
+    /// before changing the project: rapid moves on the same key within 700 ms
+    /// keep the first snapshot, so one drag is one undo step.
+    pub(crate) fn begin_edit_undo(&mut self, key: &str) {
+        if let Some((last, at)) = &self.ps_undo_coalesce {
+            if last == key && at.elapsed() < Duration::from_millis(700) {
+                self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+                return;
+            }
+        }
+        let snap = self.snapshot();
+        self.undo.push(snap);
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+    }
+
+    /// Push an undo snapshot for a zone PaulStretch edit. `prev_ps` is the
+    /// zone's `ps` value before this frame; the project already holds the new
+    /// value. Rapid edits on the same target coalesce into one undo step.
+    pub(crate) fn push_ps_undo_zone(
+        &mut self,
+        inst: usize,
+        zi: usize,
+        prev_ps: Option<Value>,
+        coalesce_key: Option<&str>,
+    ) {
+        if let Some(key) = coalesce_key {
+            if let Some((last, at)) = &self.ps_undo_coalesce {
+                if last == key && at.elapsed() < Duration::from_millis(700) {
+                    self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+                    return;
+                }
+            }
+        }
+        let mut snap = self.snapshot();
+        if let Some(zone) = snap
+            .get_mut("instruments")
+            .and_then(|v| v.get_mut(inst))
+            .and_then(|v| v.get_mut("zones"))
+            .and_then(|v| v.get_mut(zi))
+        {
+            match prev_ps {
+                Some(v) => zone["ps"] = v,
+                None => {
+                    if let Some(obj) = zone.as_object_mut() {
+                        obj.remove("ps");
+                    }
+                }
+            }
+        }
+        self.undo.push(snap);
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.ps_undo_coalesce = coalesce_key.map(|k| (k.to_string(), Instant::now()));
+    }
+
+    /// Push an undo snapshot for a clip PaulStretch edit (including a mode
+    /// switch to or from PaulStretch).
+    pub(crate) fn push_ps_undo_clip(
+        &mut self,
+        ci: usize,
+        prev_ps: Option<Value>,
+        prev_mode: Option<String>,
+        coalesce_key: Option<&str>,
+    ) {
+        if let Some(key) = coalesce_key {
+            if let Some((last, at)) = &self.ps_undo_coalesce {
+                if last == key && at.elapsed() < Duration::from_millis(700) {
+                    self.ps_undo_coalesce = Some((key.to_string(), Instant::now()));
+                    return;
+                }
+            }
+        }
+        let mut snap = self.snapshot();
+        if let Some(clip) = snap.get_mut("clips").and_then(|v| v.get_mut(ci)) {
+            match prev_ps {
+                Some(v) => clip["ps"] = v,
+                None => {
+                    if let Some(obj) = clip.as_object_mut() {
+                        obj.remove("ps");
+                    }
+                }
+            }
+            match prev_mode {
+                Some(m) => clip["mode"] = json!(m),
+                None => {
+                    if let Some(obj) = clip.as_object_mut() {
+                        obj.remove("mode");
+                    }
+                }
+            }
+        }
+        self.undo.push(snap);
+        if self.undo.len() > 64 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.ps_undo_coalesce = coalesce_key.map(|k| (k.to_string(), Instant::now()));
+    }
+
+    pub(crate) fn undo(&mut self) {
+        self.request_history(HistoryStep::Undo);
+    }
+
+    pub(crate) fn redo(&mut self) {
+        self.request_history(HistoryStep::Redo);
+    }
+
+    /// Undo or redo reads every live plugin patch first, so an edit made in a
+    /// plugin window after the snapshot was made is not lost when the song is
+    /// restored. One history read runs at a time, and not during a chain move.
+    fn request_history(&mut self, step: HistoryStep) {
+        let available = match step {
+            HistoryStep::Undo => !self.undo.is_empty(),
+            HistoryStep::Redo => !self.redo.is_empty(),
+        };
+        if !available || self.pending_restore.is_some() || self.pending_fx.is_some() {
+            return;
+        }
+        self.start_history(step);
+    }
+
+    fn start_history(&mut self, step: HistoryStep) {
+        if !self.host_online {
+            self.apply_history(step);
+            return;
+        }
+        let (reqs, msgs) = self.queue_plugin_state_requests(StateAskKind::Restore);
+        if msgs.is_empty() {
+            self.apply_history(step);
+            return;
+        }
+        self.host.send(msgs);
+        self.pending_restore = Some(PendingRestore {
+            step,
+            deadline: Instant::now() + Duration::from_millis(4000),
+            reqs,
+        });
+        self.status = match step {
+            HistoryStep::Undo => "Reading plugin patches before undo…".into(),
+            HistoryStep::Redo => "Reading plugin patches before redo…".into(),
+        };
+    }
+
+    fn apply_history(&mut self, step: HistoryStep) {
+        match step {
+            HistoryStep::Undo => {
+                if let Some(prev) = self.undo.pop() {
+                    let cur = self.snapshot();
+                    self.redo.push(cur);
+                    self.restore(prev);
+                    self.status = "Undo".into();
+                }
+            }
+            HistoryStep::Redo => {
+                if let Some(next) = self.redo.pop() {
+                    let cur = self.snapshot();
+                    self.undo.push(cur);
+                    self.restore(next);
+                    self.status = "Redo".into();
+                }
+            }
+        }
+    }
+
+    fn finish_pending_restore(&mut self) {
+        let Some(p) = self.pending_restore.take() else {
+            return;
+        };
+        self.state_asks
+            .retain(|_, a| a.kind != StateAskKind::Restore);
+        self.apply_history(p.step);
+    }
+
+    /// A patch read that timed out or lost the host must not restore an older
+    /// patch over the live one; leave the song and history untouched.
+    fn cancel_pending_restore(&mut self) {
+        let Some(p) = self.pending_restore.take() else {
+            return;
+        };
+        self.state_asks
+            .retain(|_, a| a.kind != StateAskKind::Restore);
+        let action = match p.step {
+            HistoryStep::Undo => "Undo",
+            HistoryStep::Redo => "Redo",
+        };
+        self.status = format!("{action} cancelled · the host did not return the live plugin patches");
+    }
+
+    pub(crate) fn clamp_state(&mut self) {
+        let pc = self.project.pattern_count();
+        if pc == 0 {
+            self.pattern = 0;
+        } else if self.pattern >= pc {
+            self.pattern = pc - 1;
+        }
+        let ic = self.project.instrument_count();
+        if ic == 0 {
+            self.instrument = 0;
+        } else if self.instrument >= ic {
+            self.instrument = ic - 1;
+        }
+        let order_len = self.project.order().len();
+        if order_len == 0 {
+            self.selected_order = 0;
+            if pc > 0 && self.pattern >= pc {
+                self.pattern = 0;
+            }
+        } else if self.selected_order >= order_len {
+            self.selected_order = order_len - 1;
+        }
+        if pc > 0 {
+            let rows = self.project.pattern_rows(self.pattern);
+            let tracks = self.project.track_count(self.pattern);
+            if rows > 0 {
+                self.cursor_row = self.cursor_row.min(rows - 1);
+            } else {
+                self.cursor_row = 0;
+            }
+            if tracks > 0 {
+                self.cursor_track = self.cursor_track.min(tracks - 1);
+            } else {
+                self.cursor_track = 0;
+            }
+        }
+        if self.roll_track >= self.project.track_count_song() as i64 {
+            self.roll_track = -1;
+        }
+    }
+
+    // --------------------------------------------------------------- files
+
+    pub(crate) fn open_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Daruma project", &["drmi", "drma", "json"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.open_path(path);
+    }
+
+    /// Replace the open project with a fresh one and reset every editor view
+    /// to the start of the song. Used by Open, New project and the built-in
+    /// demo on the start screen.
+    fn adopt_project(&mut self, project: Project, path: Option<PathBuf>, status: String) {
+        // A take belongs to the song that was playing; drop it before the
+        // stop handler could offer the take window for the new song.
+        self.midi_rec = false;
+        self.midi_take.clear();
+        self.midi_take_view = None;
+        // Put the old song's modulated knobs back before its chains leave.
+        if self.playing {
+            self.mod_params
+                .restore_all_bases(&self.host, &self.project, self.host_online);
+        }
+        self.stop();
+        self.stop_test_note();
+        let old_count = self.project.instrument_count();
+        self.chord_wheel.open = false;
+        self.chord_wheel.hover = -1;
+        self.chord_wheel.audition = None;
+        self.host_samples_sent = false;
+        self.project = project;
+        self.path = path;
+        self.pattern = self.project.order().first().copied().unwrap_or(0);
+        self.selected_order = 0;
+        self.cursor_row = 0;
+        self.cursor_track = 0;
+        self.edit_field = Field::Note;
+        self.instrument = 0;
+        self.dirty = false;
+        self.undo.clear();
+        self.redo.clear();
+        self.zone_ps_open.clear();
+        self.ps_undo_coalesce = None;
+        self.tuning_editor = None;
+        self.param_sheet = None;
+        self.pending_fx = None;
+        self.pending_save = None;
+        self.state_asks.clear();
+        self.pending_restore = None;
+        self.patch_cache.clear();
+        self.seed_patch_cache_from_project();
+        self.mod_params.invalidate(None);
+        self.mod_params.host_lost();
+        self.mod_params.clear_open_restore();
+        self.mod_param_waits.clear();
+        self.tab = Tab::Pattern;
+        self.inst_tab = InstTab::Sound;
+        self.loop_song = self.project.json["loopSong"].as_bool().unwrap_or(false);
+        self.loop_pattern = self.project.json["loopPattern"].as_bool().unwrap_or(false);
+        self.peaks_shown = [0.0; HOST_PEAKS];
+        self.master_peak_shown = 0.0;
+        self.show_welcome = false;
+        self.clamp_state();
+        // The host keeps whatever the previous song loaded; clear its
+        // instruments and insert slots, then send the new song's chains and
+        // plugins so it follows at once even before Play.
+        self.host.with_sync(|sync| sync.clear());
+        if self.host_online {
+            let msgs = self.session_sync_messages(old_count);
+            self.host.send(msgs);
+            if !self.playing {
+                self.mod_params
+                    .schedule_open_restore(&self.host, &self.project, self.host_online);
+            }
+        }
+        self.status = status;
+    }
+
+    pub(crate) fn open_path(&mut self, path: PathBuf) {
+        match Project::load(&path) {
+            Ok(project) => {
+                self.adopt_project(
+                    project,
+                    Some(path),
+                    String::new(),
+                );
+                self.status = format!(
+                    "Opened {} · {} patterns · {} tracks · {} instruments",
+                    self.project.title(),
+                    self.project.pattern_count(),
+                    self.project.track_count_song(),
+                    self.project.instrument_count()
+                );
+            }
+            Err(e) => self.status = format!("Open failed: {e}"),
+        }
+    }
+
+    /// Start an empty 12-EDO song from the start screen.
+    pub(crate) fn new_project(&mut self) {
+        self.adopt_project(empty_project(), None, "New project · 12-EDO".into());
+    }
+
+    /// Load the built-in Techno 01 demo without touching the docs folder.
+    pub(crate) fn load_builtin_demo(&mut self) {
+        match Project::from_json_str(TECHNO_01_JSON) {
+            Ok(project) => {
+                let status = format!("Loaded built-in demo · {}", builtin_demo_facts().title);
+                self.adopt_project(project, None, status);
+            }
+            Err(e) => self.status = format!("Built-in demo failed to load: {e}"),
+        }
+    }
+
+    /// Fold the host's raw peaks into the meter values drawn this frame.
+    /// A new peak jumps up at once; silence falls back smoothly.
+    fn pump_meters(&mut self, ctx: &egui::Context) {
+        let m = self.host.meters();
+        let was_online = self.host_online;
+        self.host_online = m.connected;
+        if self.host_online {
+            if !was_online && !self.host_synced {
+                self.host_synced = true;
+                self.sync_host_session();
+            }
+        } else {
+            self.host_synced = false;
+        }
+        let decay = 0.88f32;
+        for i in 0..HOST_PEAKS {
+            let target = m.peaks.get(i).copied().unwrap_or(0.0).max(0.0).min(4.0);
+            let cur = self.peaks_shown[i];
+            let next = if target >= cur {
+                target
+            } else {
+                (cur * decay).max(target)
+            };
+            self.peaks_shown[i] = if next < 0.0004 { 0.0 } else { next };
+        }
+        let target = m.master.max(0.0).min(4.0);
+        let next = if target >= self.master_peak_shown {
+            target
+        } else {
+            (self.master_peak_shown * decay).max(target)
+        };
+        self.master_peak_shown = if next < 0.0004 { 0.0 } else { next };
+        if self.playing || m.connected {
+            ctx.request_repaint_after(Duration::from_millis(30));
+        }
+    }
+
+    /// The decaying peak of the instrument(s) a track plays in the pattern
+    /// under the playhead, or in the edited pattern when stopped. The host
+    /// reports peaks per instrument, not per track, so each track's meter reads
+    /// the instruments its notes actually use (default instrument 0 until a
+    /// cell names one).
+    fn track_peak(&self, track: usize) -> f32 {
+        let pat = if self.playing {
+            self.playhead()
+                .and_then(|(oi, _)| self.project.order().get(oi).copied())
+                .unwrap_or(self.pattern)
+        } else {
+            self.pattern
+        };
+        if pat >= self.project.pattern_count() {
+            return 0.0;
+        }
+        let rows = self.project.pattern_rows(pat);
+        let mut current_inst = 0usize;
+        let mut peak = 0.0f32;
+        for row in 0..rows {
+            if let Some(inst) = self.project.cell_inst(pat, row, track) {
+                current_inst = inst as usize;
+            }
+            if self.project.cell_notes(pat, row, track).is_empty() {
+                continue;
+            }
+            if current_inst < HOST_PEAKS {
+                peak = peak.max(self.peaks_shown[current_inst]);
+            }
+        }
+        peak
+    }
+
+    /// Meter level 0..1 for a track strip, scaled the way the HTML meters are
+    /// (`peak * 190%`) so quiet material still moves the bar.
+    pub(crate) fn track_meter_level(&self, track: usize) -> f32 {
+        (self.track_peak(track) * 1.9).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn master_meter_level(&self) -> f32 {
+        (self.master_peak_shown * 1.9).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn save(&mut self, save_as: bool) {
+        let path = if !save_as && self.path.is_some() {
+            self.path.clone().unwrap()
+        } else {
+            let default_name = format!("{}.drmi", self.project.title());
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Daruma project", &["drmi", "drma"])
+                .set_file_name(&default_name)
+                .save_file()
+            else {
+                return;
+            };
+            path
+        };
+        self.start_save(path);
+    }
+
+    /// Ask the host for every live plugin patch, then write the file once the
+    /// replies are in (or after a short wait, so a stuck plugin cannot block
+    /// saving). With nothing to capture, the file is written at once.
+    fn start_save(&mut self, path: PathBuf) {
+        self.state_asks.retain(|_, a| a.kind != StateAskKind::Save);
+        self.pending_save = None;
+        if !self.host_online {
+            self.finish_save_to(path);
+            return;
+        }
+        let (_reqs, msgs) = self.queue_plugin_state_requests(StateAskKind::Save);
+        if msgs.is_empty() {
+            self.finish_save_to(path);
+            return;
+        }
+        self.host.send(msgs);
+        self.pending_save = Some(PendingSave {
+            path,
+            deadline: Instant::now() + Duration::from_millis(4000),
+        });
+        self.status = "Saving · reading plugin patches…".into();
+    }
+
+    /// Ask the host for every live plugin patch the current song uses: each
+    /// instrument's source plugin and each active hosted insert.
+    fn queue_plugin_state_requests(
+        &mut self,
+        kind: StateAskKind,
+    ) -> (std::collections::HashSet<u64>, Vec<Value>) {
+        let targets = plugin_state_targets(&self.project);
+        let mut reqs = std::collections::HashSet::with_capacity(targets.len());
+        let mut msgs = Vec::with_capacity(targets.len());
+        for t in targets {
+            let req = plugins::next_req();
+            reqs.insert(req);
+            self.state_asks.insert(
+                req,
+                StateAsk {
+                    kind,
+                    cache_key: t.cache_key,
+                    plugin_id: t.plugin_id,
+                    inst: t.inst,
+                    fx: t.fx,
+                    uid: t.uid,
+                },
+            );
+            let mut msg = json!({"t": "getstate", "inst": t.inst, "req": req});
+            if let Some(slot) = t.fx {
+                msg["fx"] = json!(slot);
+            }
+            msgs.push(msg);
+        }
+        (reqs, msgs)
+    }
+
+    fn finish_save_to(&mut self, path: PathBuf) {
+        match self.project.save(&path) {
+            Ok(()) => {
+                self.path = Some(path);
+                self.dirty = false;
+                self.status = format!("Saved {}", self.project.title());
+            }
+            Err(e) => self.status = format!("Save failed: {e}"),
+        }
+    }
+
+    // ----------------------------------------------------------- transport
+
+    pub(crate) fn stop(&mut self) {
+        let was_playing = self.playing;
+        self.mod_params
+            .stop(&self.host, &self.project, self.host_online);
+        self.playing = false;
+        self.play_started = None;
+        self.play_total = 0.0;
+        self.marks.clear();
+        self.midi_voices.clear();
+        // Only talk to the host when there is a session to end. Loading a
+        // project while the host is not running must not start a connection
+        // attempt or report the host as unreachable.
+        if was_playing || self.host_online {
+            let _ = self.host.tx.send(HostJob {
+                messages: vec![json!({"t": "panic"}), json!({"t": "stop"})],
+            });
+        }
+        if was_playing {
+            self.status = "Stopped".into();
+        }
+        // A recorded take waits for review when the transport stops.
+        self.finish_midi_take();
+    }
+
+    pub(crate) fn play(&mut self) {
+        if self.project.pattern_count() == 0 {
+            self.status = "No pattern to play".into();
+            return;
+        }
+        let mut order = self.project.order();
+        if order.is_empty() {
+            self.status = "Order is empty - add a pattern slot first".into();
+            return;
+        }
+        order.retain(|p| *p < self.project.pattern_count());
+        if order.is_empty() {
+            self.status = "Order has no valid patterns".into();
+            return;
+        }
+        let slots: Vec<usize> = if self.loop_pattern {
+            vec![self.selected_order.min(order.len() - 1)]
+        } else {
+            (0..order.len()).collect()
+        };
+        let (events, marks, total) = schedule_orders(&self.project, 48_000.0, &slots);
+        // Start resets the host clock to -PREROLL, so it must arrive before
+        // the scheduled notes. A note with `at: 0` then falls just after the
+        // preroll; if it arrived before Start while the host clock was past
+        // zero, the whole song would fire at once and finish before playback.
+        let mut all = vec![
+            json!({"t": "panic"}),
+            json!({"t": "stop"}),
+            json!({"t": "start"}),
+            self.project.tuning_message(),
+        ];
+        all.extend(events);
+        self.host.sync_plugins(&self.project, None, &self.crashed_plugins, &mut all);
+        self.host.send(all);
+        self.host_samples_sent = true;
+        self.marks = marks;
+        self.playing = true;
+        self.mod_params.begin_play();
+        self.play_started = Some(Instant::now());
+        self.play_total = total as f64 / 48_000.0;
+        let mode = if self.loop_pattern {
+            format!("pattern loop · slot {:02X}", slots[0])
+        } else if self.loop_song {
+            "song loop".into()
+        } else {
+            "song".into()
+        };
+        self.status = format!(
+            "Playing {mode} · {} order entries · {:.1} s",
+            slots.len(),
+            self.play_total
+        );
+    }
+
+    pub(crate) fn toggle_play(&mut self) {
+        if self.playing {
+            self.stop();
+        } else {
+            self.play();
+        }
+    }
+
+    /// Seconds into the transport, matching the playhead's host frame clock.
+    fn transport_seconds(&self) -> f64 {
+        let Some(started) = self.play_started else {
+            return 0.0;
+        };
+        let meters = self.host.meters();
+        let now = Instant::now();
+        let frame = if meters.frame_at.is_some_and(|at| at >= started) {
+            meters.frame_now(now)
+        } else {
+            None
+        }
+        .unwrap_or_else(|| started.elapsed().as_secs_f64() * 48_000.0 - PREROLL_FRAMES);
+        (frame / 48_000.0).max(0.0)
+    }
+
+    /// The order slot and row under the playhead. Uses the host's transport
+    /// frame when it is fresh, with the wall clock as a fallback.
+    pub(crate) fn playhead(&self) -> Option<(usize, usize)> {
+        if !self.playing {
+            return None;
+        }
+        let started = self.play_started?;
+        let meters = self.host.meters();
+        let now = Instant::now();
+        // Ignore a pos report that predates this run's Start, so a loop restart
+        // cannot briefly read the previous run's frame.
+        let frame = if meters.frame_at.is_some_and(|at| at >= started) {
+            meters.frame_now(now)
+        } else {
+            None
+        }
+        .unwrap_or_else(|| started.elapsed().as_secs_f64() * 48_000.0 - PREROLL_FRAMES);
+        let mark = self
+            .marks
+            .iter()
+            .rev()
+            .find(|m| m.frame as f64 <= frame)
+            .or_else(|| self.marks.first())?;
+        Some((mark.order, mark.row))
+    }
+
+    /// Row of the playhead if it is on the pattern the editor shows.
+    pub(crate) fn pattern_playhead(&self) -> Option<usize> {
+        let (oi, row) = self.playhead()?;
+        let pat = *self.project.order().get(oi)?;
+        (pat == self.pattern).then_some(row)
+    }
+
+    pub(crate) fn set_loop_song(&mut self, on: bool) {
+        if self.loop_song == on {
+            return;
+        }
+        self.loop_song = on;
+        self.project.json["loopSong"] = json!(on);
+        self.dirty = true;
+    }
+
+    pub(crate) fn set_loop_pattern(&mut self, on: bool) {
+        if self.loop_pattern == on {
+            return;
+        }
+        self.loop_pattern = on;
+        self.project.json["loopPattern"] = json!(on);
+        self.dirty = true;
+    }
+
+    // ------------------------------------------------------------- editing
+
+    pub(crate) fn advance_row(&mut self) {
+        let rows = self.project.pattern_rows(self.pattern);
+        if rows == 0 {
+            return;
+        }
+        let step = self.step.max(1) as usize;
+        self.cursor_row = (self.cursor_row + step) % rows;
+        self.hex_first = false;
+        self.scroll_cursor = true;
+    }
+
+    pub(crate) fn type_note(&mut self, semitone: i32) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let dpo = self.project.degrees_per_octave().max(1.0);
+        // Each tracker key writes one degree of the octave, as in the HTML app:
+        // twelve keys cover the lower octave and twelve the upper one for any EDO.
+        let degree = (self.octave as f64 * dpo + semitone as f64).round();
+        self.write_degree(degree);
+    }
+
+    pub(crate) fn write_note_special(&mut self, degree: f64) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        self.push_undo();
+        if self.project.set_note(p, r, t, degree, self.instrument as u64) {
+            self.dirty = true;
+            self.status = if degree <= -1.5 { "Note cut".into() } else { "Note off".into() };
+            self.advance_row();
+        }
+    }
+
+    pub(crate) fn write_degree(&mut self, degree: f64) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        self.push_undo();
+        if self.project.set_note(p, r, t, degree, self.instrument as u64) {
+            self.dirty = true;
+            self.advance_row();
+        }
+    }
+
+    pub(crate) fn type_hex(&mut self, digit: u8) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        match self.edit_field {
+            Field::Inst => {
+                let cur = self.project.cell_inst(p, r, t).unwrap_or(0);
+                let next = if self.hex_first {
+                    (cur & 0xF0) | digit as u64
+                } else {
+                    (digit as u64) << 4
+                };
+                self.push_undo();
+                self.project.set_cell_inst(p, r, t, Some(next.min(0xFF)));
+                self.dirty = true;
+                if self.hex_first {
+                    self.hex_first = false;
+                    self.edit_field = Field::Vol;
+                } else {
+                    self.hex_first = true;
+                }
+            }
+            Field::Vol => {
+                let cur = self.project.cell_vol(p, r, t).unwrap_or(0);
+                let next = if self.hex_first {
+                    (cur & 0xF0) | digit as u64
+                } else {
+                    (digit as u64) << 4
+                };
+                self.push_undo();
+                self.project.set_cell_vol(p, r, t, Some(next.min(0x7F)));
+                self.dirty = true;
+                self.hex_first = !self.hex_first;
+            }
+            Field::Note => {}
+        }
+    }
+
+    pub(crate) fn move_cursor_row(&mut self, delta: isize) {
+        let rows = self.project.pattern_rows(self.pattern) as isize;
+        if rows <= 0 {
+            return;
+        }
+        self.cursor_row = (self.cursor_row as isize + delta).clamp(0, rows - 1) as usize;
+        self.hex_first = false;
+        self.scroll_cursor = true;
+    }
+
+    pub(crate) fn move_cursor_track(&mut self, delta: isize) {
+        let tracks = self.project.track_count(self.pattern) as isize;
+        if tracks <= 0 {
+            return;
+        }
+        self.cursor_track = (self.cursor_track as isize + delta).clamp(0, tracks - 1) as usize;
+        self.edit_field = Field::Note;
+        self.hex_first = false;
+    }
+
+    pub(crate) fn clear_current_field(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        self.push_undo();
+        let changed = match self.edit_field {
+            Field::Note => {
+                let a = self.project.clear_note(p, r, t);
+                let b = self.project.set_cell_vol(p, r, t, None);
+                a || b
+            }
+            Field::Inst => self.project.set_cell_inst(p, r, t, None),
+            Field::Vol => self.project.set_cell_vol(p, r, t, None),
+        };
+        if changed {
+            self.dirty = true;
+            self.hex_first = false;
+        }
+    }
+
+    pub(crate) fn set_edit_field(&mut self, field: Field) {
+        self.edit_field = field;
+        self.hex_first = false;
+    }
+
+    // ------------------------------------------------------------- keyboard
+
+    pub(crate) fn handle_keys(&mut self, ctx: &egui::Context) {
+        if self.show_welcome {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.show_welcome = false;
+            }
+            return;
+        }
+        // The recorded-take window is modal: Escape discards it, and no edit
+        // or transport key reaches the editor behind it.
+        if self.midi_take_view.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.discard_midi_take();
+            }
+            return;
+        }
+        // The tuning editor is modal: Escape cancels it and no edit or
+        // transport key reaches the editor behind it.
+        if self.tuning_editor.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.tuning_editor = None;
+            }
+            return;
+        }
+        // The plugin browser and parameter sheet are modal: note and transport
+        // keys must not edit the pattern or start playback behind them.
+        if self.browser.open || self.param_sheet.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if self.param_sheet.is_some() {
+                    self.param_sheet = None;
+                } else {
+                    self.browser.open = false;
+                }
+            }
+            return;
+        }
+        let mut presses: Vec<(egui::Key, egui::Modifiers)> = Vec::new();
+        ctx.input(|input| {
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    presses.push((*key, *modifiers));
+                }
+            }
+        });
+        if presses.is_empty() {
+            return;
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        for (key, mods) in presses {
+            if mods.command {
+                match key {
+                    egui::Key::S => self.save(mods.shift),
+                    egui::Key::O => self.open_dialog(),
+                    egui::Key::Z => {
+                        if mods.shift {
+                            self.redo();
+                        } else {
+                            self.undo();
+                        }
+                    }
+                    egui::Key::Y => self.redo(),
+                    egui::Key::Num1 => self.tab = Tab::Pattern,
+                    egui::Key::Num2 => self.tab = Tab::Roll,
+                    egui::Key::Num3 => self.tab = Tab::Arranger,
+                    egui::Key::Num4 => self.tab = Tab::Mixer,
+                    egui::Key::Num5 => self.tab = Tab::Studio,
+                    egui::Key::K => {
+                        if self.chord_library.open {
+                            self.chord_library.open = false;
+                            self.chord_wheel.open = true;
+                        } else {
+                            self.chord_wheel.open = !self.chord_wheel.open;
+                        }
+                        self.chord_wheel.hover = -1;
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            if self.chord_library.open {
+                if key == egui::Key::Escape {
+                    self.chord_library.open = false;
+                }
+                continue;
+            }
+            if self.chord_wheel.open {
+                match key {
+                    egui::Key::Escape => {
+                        self.chord_wheel.open = false;
+                    }
+                    egui::Key::ArrowRight | egui::Key::ArrowDown => self.chord_wheel.step_hover(1),
+                    egui::Key::ArrowLeft | egui::Key::ArrowUp => self.chord_wheel.step_hover(-1),
+                    egui::Key::Enter => {
+                        if let Some(pick) = self.chord_wheel.hover_id() {
+                            self.apply_chord_pick(pick);
+                            self.chord_wheel.open = false;
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            if self.show_prefs || self.show_guide {
+                if key == egui::Key::Escape || key == egui::Key::G {
+                    self.show_prefs = false;
+                    self.show_guide = false;
+                }
+                continue;
+            }
+            if key == egui::Key::Escape {
+                if self.playing {
+                    self.stop();
+                }
+                continue;
+            }
+            if key == egui::Key::Space {
+                self.toggle_play();
+                continue;
+            }
+            if key == egui::Key::Minus {
+                self.octave = (self.octave - 1).clamp(0, 9);
+                continue;
+            }
+            if key == egui::Key::Equals {
+                self.octave = (self.octave + 1).clamp(0, 9);
+                continue;
+            }
+            match self.tab {
+                Tab::Pattern => self.pattern_key(key, mods.shift),
+                Tab::Roll => self.roll_key(key, mods),
+                _ => {}
+            }
+        }
+    }
+
+    fn pattern_key(&mut self, key: egui::Key, shift: bool) {
+        use egui::Key::*;
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        match key {
+            ArrowUp => self.move_cursor_row(-1),
+            ArrowDown => self.move_cursor_row(1),
+            PageUp => self.move_cursor_row(-16),
+            PageDown => self.move_cursor_row(16),
+            Home => {
+                self.cursor_row = 0;
+                self.hex_first = false;
+                self.scroll_cursor = true;
+            }
+            End => {
+                self.cursor_row = rows - 1;
+                self.hex_first = false;
+                self.scroll_cursor = true;
+            }
+            ArrowLeft => match self.edit_field {
+                Field::Note => {
+                    if self.cursor_track > 0 {
+                        self.cursor_track -= 1;
+                        self.edit_field = Field::Vol;
+                    }
+                }
+                Field::Inst => self.set_edit_field(Field::Note),
+                Field::Vol => self.set_edit_field(Field::Inst),
+            },
+            ArrowRight => match self.edit_field {
+                Field::Note => self.set_edit_field(Field::Inst),
+                Field::Inst => self.set_edit_field(Field::Vol),
+                Field::Vol => {
+                    if self.cursor_track + 1 < tracks {
+                        self.cursor_track += 1;
+                        self.set_edit_field(Field::Note);
+                    }
+                }
+            },
+            Tab => {
+                let delta = if shift { -1 } else { 1 };
+                self.cursor_track = (self.cursor_track as isize + delta)
+                    .rem_euclid(tracks as isize) as usize;
+                self.set_edit_field(Field::Note);
+            }
+            Enter => self.advance_row(),
+            Backspace | Delete => self.clear_current_field(),
+            _ => {
+                if self.edit_field != Field::Note {
+                    if let Some(d) = hex_digit(key) {
+                        self.type_hex(d);
+                        return;
+                    }
+                    if key != Backspace && key != Delete {
+                        if let Some(semi) = key_semitone(key) {
+                            let _ = semi;
+                        }
+                    }
+                } else if self.edit_mode {
+                    if key == Num0 {
+                        self.write_note_special(-2.0);
+                    } else if key == Num1 {
+                        self.write_note_special(-1.0);
+                    } else if let Some(off) = key_semitone(key) {
+                        self.type_note(off);
+                    }
+                }
+            }
+        }
+    }
+
+    fn roll_key(&mut self, key: egui::Key, mods: egui::Modifiers) {
+        use egui::Key::*;
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        if self.roll.has_selection() {
+            match key {
+                Backspace | Delete => {
+                    self.roll_erase_selected();
+                    return;
+                }
+                ArrowUp | ArrowDown if mods.alt => {
+                    let up = key == ArrowUp;
+                    self.roll_transpose_selected(up, mods.shift);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let shift = mods.shift;
+        match key {
+            ArrowUp => self.move_cursor_row(-1),
+            ArrowDown => self.move_cursor_row(1),
+            PageUp => self.move_cursor_row(-16),
+            PageDown => self.move_cursor_row(16),
+            ArrowLeft => self.move_cursor_track(-1),
+            ArrowRight => self.move_cursor_track(1),
+            Tab => {
+                let delta = if shift { -1 } else { 1 };
+                let n = tracks as isize;
+                self.cursor_track = (self.cursor_track as isize + delta).rem_euclid(n) as usize;
+                self.hex_first = false;
+            }
+            Enter => self.advance_row(),
+            Backspace | Delete => {
+                if self.edit_mode {
+                    let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+                    self.push_undo();
+                    if self.project.remove_note_at(p, r, t, None) {
+                        self.dirty = true;
+                    }
+                }
+            }
+            _ => {
+                if self.edit_mode {
+                    if key == Num0 {
+                        self.write_note_special(-2.0);
+                    } else if key == Num1 {
+                        self.write_note_special(-1.0);
+                    } else if let Some(off) = key_semitone(key) {
+                        self.type_note(off);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- view helpers
+
+    pub(crate) fn pattern_notes(&self, pattern: usize, only_track: Option<usize>) -> Vec<(usize, usize, f64, usize)> {
+        let mut out = Vec::new();
+        if pattern >= self.project.pattern_count() {
+            return out;
+        }
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        for row in 0..rows {
+            for tr in 0..tracks {
+                if let Some(t) = only_track {
+                    if tr != t {
+                        continue;
+                    }
+                }
+                if let Some(note) = self.project.cell_note(pattern, row, tr) {
+                    if note < 0.0 {
+                        continue;
+                    }
+                    let inst = self.project.cell_inst(pattern, row, tr).unwrap_or(0) as usize;
+                    out.push((row, tr, note, inst));
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn new_pattern(&mut self) {
+        self.push_undo();
+        let idx = self.project.add_pattern();
+        let order_len = self.project.order().len();
+        self.project.add_order_slot(idx);
+        self.pattern = idx;
+        self.selected_order = order_len;
+        self.cursor_row = 0;
+        self.cursor_track = 0;
+        self.edit_field = Field::Note;
+        self.dirty = true;
+        self.status = format!("New pattern {} · added to order", self.project.pattern_name(idx));
+    }
+
+    pub(crate) fn duplicate_current_pattern(&mut self) {
+        self.push_undo();
+        if let Some(idx) = self.project.duplicate_pattern(self.pattern) {
+            let order_len = self.project.order().len();
+            self.project.add_order_slot(idx);
+            self.pattern = idx;
+            self.selected_order = order_len;
+            self.dirty = true;
+            self.status = format!("Duplicated pattern -> {}", self.project.pattern_name(idx));
+        }
+    }
+
+    pub(crate) fn transpose_pattern(&mut self, delta: f64) {
+        let p = self.pattern;
+        let rows = self.project.pattern_rows(p);
+        let tracks = self.project.track_count(p);
+        self.push_undo();
+        let mut count = 0;
+        for r in 0..rows {
+            for t in 0..tracks {
+                if let Some(n) = self.project.cell_note(p, r, t) {
+                    let next = (n + delta).max(0.0);
+                    self.project.json["patterns"][p]["rows"][r][t]["note"] = json!(next);
+                    count += 1;
+                }
+            }
+        }
+        if count > 0 {
+            self.dirty = true;
+            self.status = format!("Transposed {count} notes by {delta:+.0}");
+        } else {
+            self.undo.pop();
+            self.status = "No notes to transpose".into();
+        }
+    }
+
+    pub(crate) fn select_pattern(&mut self, pat: usize) {
+        if pat < self.project.pattern_count() {
+            self.pattern = pat;
+            self.cursor_row = 0;
+            self.cursor_track = 0;
+            self.edit_field = Field::Note;
+            self.hex_first = false;
+            if let Some(slot) = self.project.order().iter().position(|p| *p == pat) {
+                self.selected_order = slot;
+            }
+        }
+    }
+
+    pub(crate) fn select_order_slot(&mut self, slot: usize) {
+        if let Some(pat) = self.project.order().get(slot).copied() {
+            self.selected_order = slot;
+            self.pattern = pat;
+            self.cursor_row = 0;
+            self.cursor_track = 0;
+            self.edit_field = Field::Note;
+            self.hex_first = false;
+        }
+    }
+
+    pub(crate) fn send_chain(&self, inst: usize) {
+        let mut msgs = vec![chain_message(&self.project, inst)];
+        self.host.sync_plugins(&self.project, Some(inst), &self.crashed_plugins, &mut msgs);
+        self.host.send(msgs);
+    }
+
+    /// Tuning, chains and hosted plugins for the whole song. `clear_insts`
+    /// first empties that many old host instrument slots (project changes).
+    fn session_sync_messages(&self, clear_insts: usize) -> Vec<Value> {
+        let mut msgs = vec![self.project.tuning_message()];
+        for inst in 0..clear_insts {
+            msgs.push(json!({"t": "assign", "inst": inst, "plugin": ""}));
+            for slot in 0..plugins::MAX_INSERT_PLUGINS {
+                msgs.push(json!({
+                    "t": "fxins", "inst": inst, "slot": slot, "plugin": "",
+                    "req": plugins::next_req()
+                }));
+            }
+        }
+        for inst in 0..self.project.instrument_count() {
+            msgs.push(chain_message(&self.project, inst));
+        }
+        self.host
+            .sync_plugins(&self.project, None, &self.crashed_plugins, &mut msgs);
+        msgs
+    }
+
+    /// Send every chain and hosted plugin of the open song when the host
+    /// connection comes up, including a project opened straight from Finder.
+    fn sync_host_session(&mut self) {
+        let msgs = self.session_sync_messages(0);
+        self.host.send(msgs);
+        if !self.playing {
+            self.mod_params
+                .schedule_open_restore(&self.host, &self.project, true);
+        }
+    }
+
+    pub(crate) fn send_mix(&self, inst: usize) {
+        self.host.send(vec![json!({
+            "t": "mix",
+            "inst": inst,
+            "gain": self.project.instrument_gain(inst),
+            "pan": self.project.instrument_pan(inst),
+        })]);
+    }
+
+    pub(crate) fn send_mod(&self, inst: usize) {
+        self.host.send(vec![self.project.mod_message(inst)]);
+    }
+
+    /// Send the PaulStretch settings for one zone so sounding notes of that
+    /// zone follow the edit live. A missing `ps` turns the stretcher off.
+    pub(crate) fn send_zone_ps(&self, inst: usize, zi: usize) {
+        if inst >= self.project.instrument_count() {
+            return;
+        }
+        let ps = self.project.json["instruments"][inst]["zones"]
+            .get(zi)
+            .and_then(|z| z.get("ps"));
+        let key = format!("zone:{zi}");
+        self.host
+            .send(vec![crate::ps::live_message(inst, &key, ps)]);
+    }
+
+    /// Send the PaulStretch settings for one Studio clip to the instrument
+    /// voice that owns its sample. Resample and granular clips turn the
+    /// stretcher off; palette clips without an owning zone send nothing.
+    pub(crate) fn send_clip_ps(&self, ci: usize) {
+        let Some(clip) = self.project.json.get("clips").and_then(|c| c.get(ci)) else {
+            return;
+        };
+        let Some(sid) = clip.get("sampleId").and_then(|v| v.as_str()) else {
+            return;
+        };
+        let mut voice: Option<(usize, Option<&Value>)> = None;
+        for inst in 0..self.project.instrument_count() {
+            let Some(zones) = self.project.json["instruments"][inst]
+                .get("zones")
+                .and_then(|z| z.as_array())
+            else {
+                continue;
+            };
+            if let Some(zone) = zones.iter().find(|z| {
+                z.get("sampleId").and_then(|v| v.as_str()) == Some(sid)
+                    && !z.get("mute").and_then(|v| v.as_bool()).unwrap_or(false)
+            }) {
+                voice = Some((inst, zone.get("ps")));
+                break;
+            }
+        }
+        let Some((inst, zone_ps)) = voice else {
+            return;
+        };
+        let mode = clip.get("mode").and_then(|v| v.as_str()).unwrap_or("resample");
+        let ps = if mode == "paulstretch" {
+            Some(
+                clip.get("ps")
+                    .filter(|p| p.is_object())
+                    .or(zone_ps)
+                    .cloned()
+                    .unwrap_or_else(|| crate::ps::PaulStretch::default().to_value()),
+            )
+        } else {
+            None
+        };
+        let key = format!("clip:{ci}");
+        self.host
+            .send(vec![crate::ps::live_message(inst, &key, ps.as_ref())]);
+    }
+}
+
+pub(crate) fn hex_digit(key: egui::Key) -> Option<u8> {
+    use egui::Key::*;
+    let num = [Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9];
+    if let Some(i) = num.iter().position(|k| *k == key) {
+        return Some(i as u8);
+    }
+    let alpha = [A, B, C, D, E, F];
+    alpha.iter().position(|k| *k == key).map(|i| i as u8 + 10)
+}
+
+pub(crate) fn key_semitone(key: egui::Key) -> Option<i32> {
+    use egui::Key::*;
+    let lower = [Z, S, X, D, C, V, G, B, H, N, J, M];
+    if let Some(i) = lower.iter().position(|k| *k == key) {
+        return Some(i as i32);
+    }
+    let upper = [Q, Num2, W, Num3, E, R, Num5, T, Num6, Y, Num7, U];
+    if let Some(i) = upper.iter().position(|k| *k == key) {
+        return Some(12 + i as i32);
+    }
+    None
+}
+
+pub(crate) fn wave_title(wave: &str) -> String {
+    let mut chars = wave.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+pub(crate) fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max.saturating_sub(3)).collect();
+        out.push_str("...");
+        out
+    }
+}
+
+pub(crate) fn fmt_time(seconds: f64) -> String {
+    let total = seconds.max(0.0);
+    let m = (total / 60.0).floor() as u64;
+    let s = total - m as f64 * 60.0;
+    format!("{m}:{s:04.1}")
+}
+
+pub(crate) fn db_text(gain: f64) -> String {
+    if gain <= 0.0001 {
+        "-inf dB".into()
+    } else {
+        format!("{:+.1} dB", 20.0 * gain.max(1e-6).log10())
+    }
+}
+
+/// Tracker note name for a degree, matching the HTML `noteName`: `C-4` and
+/// `C#4` in plain 12-EDO, and a zero-padded `step.octave` pair (for example
+/// `17.1` in 31-EDO) in every other tuning.
+pub(crate) fn degree_name(project: &Project, degree: i64) -> String {
+    if project.tuning_is_12edo() {
+        const NAMES: [&str; 12] = [
+            "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-",
+        ];
+        let idx = degree.rem_euclid(12) as usize;
+        let oct = degree.div_euclid(12);
+        format!("{}{}", NAMES[idx], oct)
+    } else {
+        let dpo = project.degrees_per_octave().round().max(1.0) as i64;
+        let step = degree.rem_euclid(dpo);
+        let oct = degree.div_euclid(dpo);
+        let width = (dpo - 1).max(1).to_string().len();
+        format!("{:0width$}.{}", step, oct, width = width)
+    }
+}
+
+pub(crate) fn jnum(v: &Value, key: &str, default: f64) -> f64 {
+    v.get(key)
+        .and_then(|x| x.as_f64())
+        .filter(|x| x.is_finite())
+        .unwrap_or(default)
+}
+
+pub(crate) fn jbool(v: &Value, key: &str, default: bool) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(default)
+}
+
+impl eframe::App for NativeApp {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.menu.sync_locale();
+        for action in self.menu.take_actions() {
+            self.perform_menu_action(action, ctx);
+        }
+        self.menu.sync_locale();
+        self.poll_test_note(ctx);
+        if let Some(msg) = self.host.status() {
+            let failed = msg.contains("not reachable") || msg.contains("disconnected");
+            if failed {
+                self.playing = false;
+                self.play_started = None;
+                self.marks.clear();
+                self.host_samples_sent = false;
+                self.midi_devices.clear();
+                self.midi_voices.clear();
+                self.host_failed_chord_audition(ctx);
+                self.finish_midi_take();
+                self.mod_params.host_lost();
+                self.mod_param_waits.clear();
+                self.status = msg;
+            } else if !(self.playing && msg == "audio host connected") {
+                self.status = msg;
+            }
+        }
+        self.pump_meters(ctx);
+        self.pump_plugins(ctx);
+        if self.playing {
+            let finished = self
+                .play_started
+                .is_some_and(|s| s.elapsed().as_secs_f64() > self.play_total + 0.15);
+            if finished {
+                if self.loop_song || self.loop_pattern {
+                    self.play();
+                } else {
+                    self.stop();
+                }
+            }
+            if self.follow {
+                if let Some((oi, row)) = self.playhead() {
+                    let playing_pat = self.project.order().get(oi).copied();
+                    if matches!(self.tab, Tab::Pattern | Tab::Roll) {
+                        if let Some(pat) = playing_pat {
+                            if pat != self.pattern && pat < self.project.pattern_count() {
+                                self.pattern = pat;
+                                self.selected_order = oi;
+                            }
+                        }
+                    }
+                    if matches!(self.tab, Tab::Pattern | Tab::Roll)
+                        && self.project.order().get(oi).copied() == Some(self.pattern)
+                    {
+                        let rows = self.project.pattern_rows(self.pattern);
+                        if row < rows {
+                            self.cursor_row = row;
+                        }
+                    }
+                }
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+        self.handle_keys(ctx);
+        // A pending Learn belongs to the Studio page; leaving it or opening an
+        // overlay cancels the arm.
+        if self.midi_learn_blocked() {
+            self.midi_learn_armed = None;
+        }
+        self.clamp_state();
+
+        let want_title = format!(
+            "{}{} - Daruma Native",
+            self.project.title(),
+            if self.dirty { " *" } else { "" }
+        );
+        if want_title != self.last_window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(want_title.clone()));
+            self.last_window_title = want_title;
+        }
+
+        self.top_bar(ctx);
+        self.status_bar(ctx);
+        self.left_panel(ctx);
+        self.right_panel(ctx);
+        self.central_panel(ctx);
+        self.windows(ctx);
+        self.plugin_windows(ctx);
+        self.chord_wheel_window(ctx);
+        self.chord_library_window(ctx);
+        self.tuning_editor_window(ctx);
+        if self.show_welcome {
+            self.welcome_overlay(ctx);
+        }
+        self.save_shelf_if_changed(frame);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.write_settings(storage);
+    }
+}
+
+impl NativeApp {
+    /// Write the settings value into eframe storage.
+    fn write_settings(&self, storage: &mut dyn eframe::Storage) {
+        crate::settings::Settings {
+            pattern: self.pattern,
+            cursor_row: self.cursor_row,
+            cursor_track: self.cursor_track,
+            octave: self.octave,
+            instrument: self.instrument,
+            locale: i18n::active_locale().code().to_string(),
+            theme: crate::theme::current_id(),
+            chord_library: self.chord_library.data.clone(),
+            midi_input: self.midi_input.clone(),
+            tuning_bank: self.tuning_bank.clone(),
+        }
+        .save(storage);
+    }
+
+    /// The chord shelf and tuning bank are saved immediately when they change,
+    /// like the HTML app, so a saved or deleted entry is not lost if the app is
+    /// closed abruptly.
+    fn save_shelf_if_changed(&mut self, frame: &mut eframe::Frame) {
+        if self.saved_library == self.chord_library.data && self.saved_tunings == self.tuning_bank {
+            return;
+        }
+        if let Some(storage) = frame.storage_mut() {
+            self.write_settings(storage);
+            storage.flush();
+            self.saved_library = self.chord_library.data.clone();
+            self.saved_tunings = self.tuning_bank.clone();
+        }
+    }
+}
+
+pub(crate) fn empty_project() -> Project {
+    let empty_cell = json!({ "note": null, "inst": null, "vol": null, "fx": null });
+    let rows: Vec<Value> = (0..32).map(|_| json!([empty_cell.clone()])).collect();
+    Project {
+        json: json!({
+            "title": "Empty",
+            "bpm": 125, "speed": 6,
+            "tuning": { "name": "12-EDO", "divisions": 12, "periodCents": 1200, "rootHz": 16.351597831287414, "steps": null },
+            "tracks": [ { "name": "Track 1", "gain": 1, "voices": 4 } ],
+            "instruments": [ { "name": "Instrument 1", "wave": "saw", "attack": 0.005, "decay": 0.2, "sustain": 0.5, "release": 0.2, "cutoff": 4000, "res": 0.2, "gain": 0.8, "pan": 0.5, "mod": Project::default_mod() } ],
+            "patterns": [ { "name": "Pattern 1", "lines": 32, "rows": rows } ],
+            "order": [0],
+            "returns": [
+                { "name": "Return A", "gain": 0.7, "pan": 0.5, "type": "lowpass", "cutoff": 8000, "res": 0.1 },
+                { "name": "Return B", "gain": 0.7, "pan": 0.5, "type": "lowpass", "cutoff": 8000, "res": 0.1 },
+                { "name": "Return C", "gain": 0.7, "pan": 0.5, "type": "lowpass", "cutoff": 8000, "res": 0.1 },
+                { "name": "Return D", "gain": 0.7, "pan": 0.5, "type": "lowpass", "cutoff": 8000, "res": 0.1 }
+            ],
+            "vcas": [ { "name": "VCA 1", "gain": 1.0 } ],
+            "clips": []
+        }),
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn accent_text(text: &str) -> RichText {
+    RichText::new(text).color(pal().accent)
+}
+
+#[allow(dead_code)]
+pub(crate) fn right_layout(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        add(ui);
+    });
+}
+
+#[allow(dead_code)]
+pub(crate) fn dim_color() -> Color32 {
+    pal().dim
+}
+
+/// Every live plugin target in a song: each instrument's source plugin and
+/// each active hosted insert. Used to read the latest patches for a save or
+/// before an undo or redo restores the song.
+fn plugin_state_targets(project: &Project) -> Vec<PluginStateTarget> {
+    let mut out = Vec::new();
+    for inst in 0..project.instrument_count() {
+        if let Some(pid) = project.instrument_plugin(inst) {
+            out.push(PluginStateTarget {
+                cache_key: format!("i:{inst}:{pid}"),
+                plugin_id: pid,
+                inst,
+                fx: None,
+                uid: None,
+            });
+        }
+        for d in plugins::plugin_devices(project, inst) {
+            if !d.active || d.id.is_empty() {
+                continue;
+            }
+            out.push(PluginStateTarget {
+                cache_key: format!("fx:{}", d.uid),
+                plugin_id: d.id,
+                inst,
+                fx: Some(d.slot),
+                uid: Some(d.uid),
+            });
+        }
+    }
+    out
+}
+
+/// Put the newest cached patch on every instrument plugin and insert that is
+/// missing one (or on all of them when `fill_only_missing` is false).
+fn hydrate_project_patches(
+    project: &mut Project,
+    patch_cache: &std::collections::HashMap<String, (String, String)>,
+    fill_only_missing: bool,
+) {
+    if patch_cache.is_empty() {
+        return;
+    }
+    let count = project.instrument_count();
+    for inst in 0..count {
+        if let Some(pid) = project.instrument_plugin(inst) {
+            if let Some((cpid, data)) = patch_cache.get(&format!("i:{inst}:{pid}")) {
+                if cpid == &pid
+                    && (!fill_only_missing || project.instrument_plugin_state(inst).is_empty())
+                {
+                    project.set_instrument_plugin_state(inst, data);
+                }
+            }
+        }
+    }
+    let mut writes: Vec<(usize, usize, String)> = Vec::new();
+    for inst in 0..count {
+        let Some(chain) = project.json["instruments"][inst]
+            .get("fx")
+            .and_then(|v| v.as_array())
+        else {
+            continue;
+        };
+        for (di, dev) in chain.iter().enumerate() {
+            if dev.get("kind").and_then(|v| v.as_str()) != Some("plugin") {
+                continue;
+            }
+            let Some(pid) = dev.get("pluginId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let uid = dev
+                .get("uid")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(pid);
+            let current = dev.get("pluginState").and_then(|v| v.as_str()).unwrap_or("");
+            if fill_only_missing && !current.is_empty() {
+                continue;
+            }
+            if let Some((cpid, data)) = patch_cache.get(&format!("fx:{uid}")) {
+                if cpid == pid && !data.is_empty() {
+                    writes.push((inst, di, data.clone()));
+                }
+            }
+        }
+    }
+    for (inst, di, data) in writes {
+        project.json["instruments"][inst]["fx"][di]["pluginState"] = json!(data);
+    }
+}
+
+/// Remove plugin patches from an undo snapshot: the blobs belong to the host,
+/// and `patch_cache` keeps the newest copy per target.
+fn strip_plugin_states(j: &mut Value) {
+    let Some(list) = j.get_mut("instruments").and_then(|v| v.as_array_mut()) else {
+        return;
+    };
+    for inst in list {
+        if let Some(obj) = inst.as_object_mut() {
+            obj.remove("pluginState");
+        }
+        if let Some(fx) = inst.get_mut("fx").and_then(|v| v.as_array_mut()) {
+            for dev in fx {
+                if let Some(o) = dev.as_object_mut() {
+                    o.remove("pluginState");
+                }
+            }
+        }
+    }
+}
+
+impl NativeApp {
+    // ------------------------------------------------------------- plugins
+
+    /// The display name of a scanned plugin, falling back to its id.
+    pub(crate) fn plugin_name(&self, id: &str) -> String {
+        plugins::find_plugin(&self.browser.plugins, id)
+            .map(|p| p.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    /// Open the plugin browser for an instrument's source or its effect chain.
+    pub(crate) fn open_plugin_browser(&mut self, mode: plugins::PickMode) {
+        let inst = self.instrument;
+        self.browser.open(&self.host, mode, inst);
+    }
+
+    /// Send the host the source plugin change for one instrument.
+    pub(crate) fn send_plugin_assign(&self, inst: usize) {
+        let mut msgs = Vec::new();
+        self.host.sync_plugins(&self.project, Some(inst), &self.crashed_plugins, &mut msgs);
+        if !msgs.is_empty() {
+            self.host.send(msgs);
+        }
+    }
+
+    /// Open the parameter sheet for an instrument's plugin or one insert slot.
+    pub(crate) fn open_plugin_params(&mut self, inst: usize, fx: Option<usize>, name: &str) {
+        if !self.host_online {
+            self.host.connect();
+        }
+        self.param_sheet = Some(plugins::ParamSheet::open(&self.host, inst, fx, name));
+        self.status = format!("Reading {name} parameters…");
+    }
+
+    fn plugin_windows(&mut self, ctx: &egui::Context) {
+        let current = if self.inst_tab == InstTab::Sound {
+            self.project.instrument_plugin(self.instrument)
+        } else {
+            None
+        };
+        if let Some(pick) = self
+            .browser
+            .show(ctx, &self.host, self.host_online, current.as_deref())
+        {
+            self.apply_browser_pick(pick);
+        }
+        if let Some(sheet) = &mut self.param_sheet {
+            sheet.show(ctx);
+            if !sheet.open {
+                self.param_sheet = None;
+            }
+        }
+    }
+
+    fn apply_browser_pick(&mut self, pick: plugins::BrowserPick) {
+        let inst = self.browser.target_inst;
+        if inst >= self.project.instrument_count() {
+            return;
+        }
+        let name = if pick.plugin.name.is_empty() {
+            pick.plugin.id.clone()
+        } else {
+            pick.plugin.name.clone()
+        };
+        match pick.mode {
+            plugins::PickMode::Instrument => {
+                self.push_undo();
+                self.project.set_instrument_plugin(inst, Some(&pick.plugin.id));
+                self.crashed_plugins.remove(&pick.plugin.id);
+                self.mod_params.invalidate(Some(inst));
+                self.mod_param_waits.retain(|w| w.inst != inst);
+                self.dirty = true;
+                self.inst_tab = InstTab::Sound;
+                self.send_plugin_assign(inst);
+                self.status = format!("Loading {} into instrument {:02X}…", name, inst);
+            }
+            plugins::PickMode::Effect => {
+                if self.crashed_plugins.contains(&pick.plugin.id) {
+                    self.status = format!(
+                        "{name} crashed the audio host earlier in this session — restart Daruma to try it again"
+                    );
+                    return;
+                }
+                if plugins::plugin_devices(&self.project, inst).len() >= plugins::MAX_INSERT_PLUGINS
+                {
+                    self.status = format!(
+                        "The chain already holds {} plugins — remove one first",
+                        plugins::MAX_INSERT_PLUGINS
+                    );
+                    return;
+                }
+                self.push_undo();
+                let inst_json = &mut self.project.json["instruments"][inst];
+                if !inst_json.get("fx").is_some_and(|v| v.is_array()) {
+                    inst_json["fx"] = json!([]);
+                }
+                let uid = plugins::new_plugin_uid();
+                if let Some(arr) = inst_json["fx"].as_array_mut() {
+                    arr.push(json!({
+                        "kind": "plugin", "on": true, "active": true,
+                        "pluginId": pick.plugin.id, "pluginName": name,
+                        "uid": uid
+                    }));
+                }
+                self.mod_params.invalidate(Some(inst));
+                self.mod_param_waits.retain(|w| w.inst != inst);
+                self.dirty = true;
+                self.send_chain(inst);
+                self.status = format!("Loading {} into the chain…", name);
+            }
+        }
+    }
+
+    /// Seed the patch cache from the patches the open song already carries, so
+    /// undo snapshots (which drop patches) never lose a loaded song's sound.
+    fn seed_patch_cache_from_project(&mut self) {
+        let count = self.project.instrument_count();
+        for inst in 0..count {
+            if let Some(pid) = self.project.instrument_plugin(inst) {
+                let state = self.project.instrument_plugin_state(inst);
+                if !state.is_empty() {
+                    self.remember_patch(&format!("i:{inst}:{pid}"), &pid, &state);
+                }
+            }
+            for d in plugins::plugin_devices(&self.project, inst) {
+                if !d.state.is_empty() {
+                    self.remember_patch(&format!("fx:{}", d.uid), &d.id, &d.state);
+                }
+            }
+        }
+    }
+
+    /// Remember a plugin patch so undo, redo and a chain move can bring it back.
+    fn remember_patch(&mut self, key: &str, plugin_id: &str, data: &str) {
+        if data.is_empty() {
+            return;
+        }
+        self.patch_cache
+            .insert(key.to_string(), (plugin_id.to_string(), data.to_string()));
+    }
+
+    /// Put the newest cached patch on every instrument plugin and insert that
+    /// is missing one (or on all of them when `fill_only_missing` is false).
+    fn hydrate_patches(&mut self, fill_only_missing: bool) {
+        hydrate_project_patches(&mut self.project, &self.patch_cache, fill_only_missing);
+    }
+
+    /// Write a captured patch back onto the plugin target it was read from.
+    fn store_patch(&mut self, ask: &StateAsk, data: &str) {
+        if data.is_empty() {
+            return;
+        }
+        self.remember_patch(&ask.cache_key, &ask.plugin_id, data);
+        match ask.fx {
+            None => {
+                let pid = ask.plugin_id.clone();
+                if self.project.instrument_plugin(ask.inst).as_deref() == Some(pid.as_str()) {
+                    self.project.set_instrument_plugin_state(ask.inst, data);
+                    self.host.with_sync(|sync| {
+                        if let Some(a) = sync.assigned.get_mut(&ask.inst) {
+                            if a.id == pid {
+                                a.state_key = data.to_string();
+                            }
+                        }
+                    });
+                }
+            }
+            Some(slot) => {
+                let uid = ask.uid.clone().unwrap_or_default();
+                self.store_insert_patch(ask.inst, slot, &uid, &ask.plugin_id, data);
+                let pid = ask.plugin_id.clone();
+                self.host.with_sync(|sync| {
+                    if let Some(e) = sync.inserts.get_mut(&(ask.inst, slot)) {
+                        if e.uid == uid && e.id == pid && e.confirmed {
+                            e.patch_uid = uid.clone();
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    /// Write a captured patch onto the insert at `slot` when it still holds the
+    /// same plugin instance.
+    fn store_insert_patch(
+        &mut self,
+        inst: usize,
+        slot: usize,
+        uid: &str,
+        plugin_id: &str,
+        data: &str,
+    ) {
+        let devices = plugins::plugin_devices(&self.project, inst);
+        let Some(d) = devices.iter().find(|d| d.slot == slot) else {
+            return;
+        };
+        if d.id != plugin_id || (!uid.is_empty() && d.uid != uid) {
+            return;
+        }
+        let di = d.di;
+        self.project.json["instruments"][inst]["fx"][di]["pluginState"] = json!(data);
+        self.remember_patch(&format!("fx:{}", d.uid), plugin_id, data);
+    }
+
+    /// Apply route choices that waited for a fresh parameter list.
+    fn apply_mod_param_waits(&mut self) {
+        if self.mod_param_waits.is_empty() {
+            return;
+        }
+        let waits = std::mem::take(&mut self.mod_param_waits);
+        let mut keep = Vec::new();
+        for wait in waits {
+            let current = self.mod_params.generation(wait.inst);
+            if self.mod_params.loaded_generation(wait.inst) != Some(wait.generation) {
+                if current == wait.generation {
+                    keep.push(wait);
+                }
+                continue;
+            }
+            if wait.inst >= self.project.instrument_count() {
+                continue;
+            }
+            let Some(choices) = self.mod_params.choices(wait.inst).map(|c| c.to_vec()) else {
+                continue;
+            };
+            let mut mv = self.project.mod_json(wait.inst);
+            let mut changed = false;
+            let mut restore: Vec<Value> = Vec::new();
+            match wait.kind {
+                crate::modparams::ModParamWaitKind::AutoFirst => {
+                    if let Some(routes) = mv.get_mut("routes").and_then(|v| v.as_array_mut()) {
+                        for route in routes.iter_mut() {
+                            if route.get("dest").and_then(|v| v.as_u64())
+                                != Some(crate::modparams::MOD_PLUGIN_PARAM as u64)
+                                || route.get("param").is_some()
+                            {
+                                continue;
+                            }
+                            let Some(first) = choices.first() else {
+                                break;
+                            };
+                            crate::modparams::apply_choice_to_route(route, first);
+                            changed = true;
+                        }
+                    }
+                }
+                crate::modparams::ModParamWaitKind::Pick { route_index, choice } => {
+                    let picked_key = crate::modparams::choice_key(&choice);
+                    let next = choices
+                        .iter()
+                        .find(|c| crate::modparams::choice_key(c) == picked_key)
+                        .or_else(|| {
+                            choices
+                                .iter()
+                                .find(|c| c.uid == choice.uid && c.param.id == choice.param.id)
+                        })
+                        .or_else(|| {
+                            choices.iter().find(|c| {
+                                c.plugin_id == choice.plugin_id && c.param.id == choice.param.id
+                            })
+                        })
+                        .cloned();
+                    let Some(next) = next else {
+                        self.status = format!(
+                            "{} is no longer published by the plugin",
+                            choice.label
+                        );
+                        continue;
+                    };
+                    if let Some(route) = mv
+                        .get_mut("routes")
+                        .and_then(|v| v.as_array_mut())
+                        .and_then(|a| a.get_mut(route_index))
+                    {
+                        if route.get("dest").and_then(|v| v.as_u64())
+                            == Some(crate::modparams::MOD_PLUGIN_PARAM as u64)
+                        {
+                            let previous = route.clone();
+                            crate::modparams::apply_choice_to_route(route, &next);
+                            if !crate::modparams::same_plugin_target(&previous, route) {
+                                restore.push(previous);
+                            }
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if changed {
+                self.project.set_mod_json(wait.inst, &mv);
+                self.send_mod(wait.inst);
+                self.dirty = true;
+                for old in restore {
+                    self.mod_params.restore_route(
+                        &self.host,
+                        &self.project,
+                        wait.inst,
+                        &old,
+                        self.host_online,
+                    );
+                }
+            }
+        }
+        self.mod_param_waits.extend(keep);
+    }
+
+    /// Run the host-side plugin-parameter routes, or return knobs to base.
+    fn plugin_mod_tick(&mut self, now: Instant) {
+        let elapsed = self.transport_seconds();
+        let playing = self.playing && self.host_online;
+        let online = self.host_online;
+        self.mod_params
+            .tick(&self.host, &self.project, playing, online, elapsed, now);
+    }
+
+    /// Drain host replies and run the plugin timers; called once per frame.
+    fn pump_plugins(&mut self, ctx: &egui::Context) {
+        for msg in self.host.take_replies() {
+            self.handle_host_reply(&msg, ctx);
+        }
+        self.apply_mod_param_waits();
+        self.browser.tick(self.host_online);
+        if let Some(sheet) = &mut self.param_sheet {
+            sheet.flush(&self.host);
+        }
+        // Close the parameter sheet when its plugin or insert slot is gone.
+        if let Some(sheet) = &self.param_sheet {
+            let alive = match sheet.fx {
+                None => self.project.instrument_plugin(sheet.inst).is_some(),
+                Some(slot) => plugins::plugin_devices(&self.project, sheet.inst)
+                    .iter()
+                    .any(|d| d.slot == slot),
+            };
+            if !alive {
+                self.param_sheet = None;
+            }
+        }
+        let now = Instant::now();
+        if self.pending_save.as_ref().is_some_and(|p| now >= p.deadline) {
+            self.state_asks.retain(|_, a| a.kind != StateAskKind::Save);
+            if let Some(p) = self.pending_save.take() {
+                self.finish_save_to(p.path);
+            }
+        }
+        if self.pending_fx.as_ref().is_some_and(|p| now >= p.deadline) {
+            self.state_asks
+                .retain(|_, a| a.kind != StateAskKind::FxAction);
+            if let Some(p) = self.pending_fx.take() {
+                self.apply_fx_action(p.inst, p.di, p.action);
+            }
+        }
+        if self.pending_restore.is_some()
+            && (!self.host_online
+                || self
+                    .pending_restore
+                    .as_ref()
+                    .is_some_and(|p| now >= p.deadline))
+        {
+            self.cancel_pending_restore();
+        }
+        self.plugin_mod_tick(now);
+        if self.browser.open
+            || self.param_sheet.is_some()
+            || self.pending_save.is_some()
+            || self.pending_fx.is_some()
+            || self.pending_restore.is_some()
+            || self.mod_params.busy()
+        {
+            ctx.request_repaint_after(Duration::from_millis(60));
+            ctx.request_repaint();
+        }
+    }
+
+    fn handle_host_reply(&mut self, msg: &Value, ctx: &egui::Context) {
+        match msg.get("t").and_then(|v| v.as_str()) {
+            Some("hello") => {
+                // The host lists the MIDI input ports it has open in its hello
+                // reply; the Preferences picker offers them.
+                if let Some(names) = msg.get("midi").and_then(|v| v.as_array()) {
+                    let devices: Vec<String> = names
+                        .iter()
+                        .filter_map(|n| n.as_str())
+                        .filter(|n| !n.is_empty())
+                        .map(|n| n.to_string())
+                        .collect();
+                    if devices != self.midi_devices {
+                        self.midi_devices = devices;
+                    }
+                }
+            }
+            Some("midi") => self.handle_host_midi(msg),
+            Some("plugins") => {
+                let list: Vec<PluginInfo> = msg
+                    .get("plugins")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().map(PluginInfo::from_value).collect())
+                    .unwrap_or_default();
+                self.browser.got_plugins(list);
+            }
+            Some("params") => {
+                let mut done = None;
+                if let Some(sheet) = &mut self.param_sheet {
+                    if sheet.got_params(msg) && !sheet.loading {
+                        done = Some(format!("{}: {}", sheet.title, sheet.message));
+                    }
+                }
+                if let Some(s) = done {
+                    self.status = s;
+                }
+                if self.mod_params.got_params(msg, &mut self.project) {
+                    self.apply_mod_param_waits();
+                    ctx.request_repaint();
+                }
+            }
+            Some("param") => {
+                if let Some(sheet) = &mut self.param_sheet {
+                    sheet.got_param(msg);
+                }
+                self.mod_params.got_param(msg);
+            }
+            Some("fxins") => {
+                let effects = self
+                    .host
+                    .with_sync(|sync| plugins::fxins_reply_effects(&self.project, sync, msg));
+                if let Some((msgs, status, crash, done)) = effects {
+                    if !msgs.is_empty() {
+                        self.host.send(msgs);
+                    }
+                    let ok = status.is_none() && crash.is_none();
+                    let inst = msg.get("inst").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let slot = msg.get("slot").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    self.mod_params.got_fxins(
+                        &self.host,
+                        &self.project,
+                        inst,
+                        slot,
+                        ok,
+                        self.host_online,
+                    );
+                    if let Some(id) = crash {
+                        plugins::remember_crash(&mut self.crashed_plugins, id);
+                    }
+                    if let Some(s) = status {
+                        self.status = s;
+                    } else if let Some(s) = done {
+                        self.status = s;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            Some("editor") => {
+                let ok = msg.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                if ok {
+                    let w = msg.get("w").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let h = msg.get("h").and_then(|v| v.as_u64()).unwrap_or(0);
+                    self.status = if w > 0 && h > 0 {
+                        format!("Plugin window open ({w}×{h})")
+                    } else {
+                        "Plugin window open".into()
+                    };
+                } else {
+                    let err = msg
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("the plugin opened no window");
+                    self.status = format!("Plugin window: {err}");
+                }
+            }
+            Some("state") => self.handle_state_reply(msg),
+            Some("log") => {
+                if let Some(line) = msg.get("msg").and_then(|v| v.as_str()) {
+                    if line.starts_with("load failed") || line.starts_with("insert ") {
+                        self.status = line.to_string();
+                    } else if let Some(rest) = line.strip_prefix("loaded '") {
+                        if let Some((name, tail)) = rest.split_once("' into instrument ") {
+                            let inst = tail
+                                .split_whitespace()
+                                .next()
+                                .and_then(|s| s.parse::<usize>().ok())
+                                .unwrap_or(0);
+                            self.status = format!("{name} loaded into instrument {inst:02X}");
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_state_reply(&mut self, msg: &Value) {
+        let Some(data_val) = msg.get("data") else {
+            // A `setstate` reply: only a rejection is news.
+            if !msg.get("ok").and_then(|v| v.as_bool()).unwrap_or(true) {
+                let inst = msg.get("inst").and_then(|v| v.as_u64()).unwrap_or(0);
+                self.status = format!("The plugin rejected the saved state on instrument {inst}");
+            }
+            return;
+        };
+        let req = msg.get("req").and_then(|v| v.as_u64()).unwrap_or(0);
+        let data = data_val.as_str().unwrap_or("").to_string();
+
+        // 1) A patch read before a deactivated insert's slot is cleared.
+        let park = self.host.with_sync(|sync| sync.parks.remove(&req));
+        if let Some(park) = park.flatten() {
+            if !data.is_empty() {
+                self.store_insert_patch(park.inst, park.slot, &park.uid, &park.plugin_id, &data);
+            }
+            self.host.with_sync(|sync| {
+                if let Some(e) = sync.inserts.get_mut(&(park.inst, park.slot)) {
+                    e.park_pending = false;
+                    e.patch_uid = "parked".into();
+                }
+            });
+            let mut out = Vec::new();
+            self.host.sync_plugins(&self.project, Some(park.inst), &self.crashed_plugins, &mut out);
+            if !out.is_empty() {
+                self.host.send(out);
+            }
+            return;
+        }
+
+        // 2) A save capture, chain move or undo/redo patch read.
+        let Some(ask) = self.state_asks.remove(&req) else {
+            return;
+        };
+        if !data.is_empty() {
+            self.store_patch(&ask, &data);
+        }
+        if ask.kind == StateAskKind::Restore {
+            if let Some(p) = &mut self.pending_restore {
+                p.reqs.remove(&req);
+            }
+            if self
+                .pending_restore
+                .as_ref()
+                .is_some_and(|p| p.reqs.is_empty())
+            {
+                self.finish_pending_restore();
+            }
+            return;
+        }
+        if let Some(p) = &mut self.pending_fx {
+            p.reqs.remove(&req);
+        }
+        let fx_done = self
+            .pending_fx
+            .as_ref()
+            .is_some_and(|p| p.reqs.is_empty());
+        if fx_done {
+            if let Some(p) = self.pending_fx.take() {
+                self.apply_fx_action(p.inst, p.di, p.action);
+            }
+        }
+        if ask.kind == StateAskKind::Save
+            && !self
+                .state_asks
+                .values()
+                .any(|a| a.kind == StateAskKind::Save)
+        {
+            if let Some(p) = self.pending_save.take() {
+                self.finish_save_to(p.path);
+            }
+        }
+    }
+
+    /// Start a chain move or removal. When the instrument has active hosted
+    /// effects, read their live patches first so moving them does not bring
+    /// them back on their defaults.
+    pub(crate) fn begin_fx_action(&mut self, inst: usize, di: usize, action: FxAction) {
+        if self.pending_fx.is_some() || self.pending_restore.is_some() {
+            return;
+        }
+        let active: Vec<_> = plugins::plugin_devices(&self.project, inst)
+            .into_iter()
+            .filter(|d| d.active && !d.id.is_empty())
+            .collect();
+        if !self.host_online || active.is_empty() {
+            self.apply_fx_action(inst, di, action);
+            return;
+        }
+        let mut reqs = std::collections::HashSet::new();
+        let mut msgs = Vec::new();
+        for d in active {
+            let req = plugins::next_req();
+            reqs.insert(req);
+            self.state_asks.insert(
+                req,
+                StateAsk {
+                    kind: StateAskKind::FxAction,
+                    cache_key: format!("fx:{}", d.uid),
+                    plugin_id: d.id.clone(),
+                    inst,
+                    fx: Some(d.slot),
+                    uid: Some(d.uid.clone()),
+                },
+            );
+            msgs.push(json!({"t": "getstate", "inst": inst, "fx": d.slot, "req": req}));
+        }
+        self.host.send(msgs);
+        self.pending_fx = Some(PendingFxAction {
+            inst,
+            di,
+            action,
+            deadline: Instant::now() + Duration::from_millis(3000),
+            reqs,
+        });
+        self.status = "Reading plugin patches before the chain changes…".into();
+    }
+
+    /// Move or remove one chain device, then tell the host.
+    fn apply_fx_action(&mut self, inst: usize, di: usize, action: FxAction) {
+        if inst >= self.project.instrument_count() {
+            return;
+        }
+        let count = self.project.json["instruments"][inst]
+            .get("fx")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        let mut changed = false;
+        match action {
+            FxAction::Up if di > 0 && di < count => {
+                self.push_undo();
+                if let Some(arr) = self.project.json["instruments"][inst]["fx"].as_array_mut() {
+                    arr.swap(di, di - 1);
+                }
+                changed = true;
+            }
+            FxAction::Down if di + 1 < count => {
+                self.push_undo();
+                if let Some(arr) = self.project.json["instruments"][inst]["fx"].as_array_mut() {
+                    arr.swap(di, di + 1);
+                }
+                changed = true;
+            }
+            FxAction::Remove if di < count => {
+                self.push_undo();
+                if let Some(arr) = self.project.json["instruments"][inst]["fx"].as_array_mut() {
+                    arr.remove(di);
+                }
+                changed = true;
+            }
+            _ => {}
+        }
+        if changed {
+            self.mod_params.invalidate(Some(inst));
+            self.mod_param_waits.retain(|w| w.inst != inst);
+            self.dirty = true;
+            self.send_chain(inst);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tuning_project(divisions: u32) -> Project {
+        Project {
+            json: json!({
+                "tuning": { "name": format!("{divisions}-EDO"), "type": "edo", "divisions": divisions, "periodCents": 1200, "rootHz": 16.351597831287414, "steps": null },
+                "patterns": []
+            }),
+        }
+    }
+
+    #[test]
+    fn degree_names_use_tracker_spelling_in_12_edo_and_step_pairs_elsewhere() {
+        let p12 = tuning_project(12);
+        assert_eq!(degree_name(&p12, 36), "C-3");
+        assert_eq!(degree_name(&p12, 48), "C-4");
+        assert_eq!(degree_name(&p12, 49), "C#4");
+        assert_eq!(degree_name(&p12, 35), "B-2");
+        let p31 = tuning_project(31);
+        assert_eq!(degree_name(&p31, 0), "00.0");
+        assert_eq!(degree_name(&p31, 35), "04.1");
+        assert_eq!(degree_name(&p31, 48), "17.1");
+        let mut p53 = tuning_project(53);
+        assert_eq!(degree_name(&p53, 52), "52.0");
+        assert_eq!(degree_name(&p53, 53), "00.1");
+        p53.json["tuning"]["steps"] = json!([0.0, 700.0, 1200.0]);
+        assert_eq!(degree_name(&p53, 4), "1.1");
+    }
+
+    #[test]
+    fn plugin_state_targets_cover_instruments_and_active_inserts() {
+        let project = Project {
+            json: json!({
+                "instruments": [
+                    {
+                        "name": "one", "plugin": "au:a",
+                        "fx": [
+                            {"kind": "plugin", "pluginId": "clap:a", "uid": "u1", "active": true, "on": true},
+                            {"kind": "plugin", "pluginId": "clap:b", "uid": "u2", "active": false, "on": true}
+                        ]
+                    },
+                    {
+                        "name": "two",
+                        "fx": [
+                            {"kind": "plugin", "pluginId": "vst3:c", "uid": "u3", "active": true, "on": false}
+                        ]
+                    }
+                ]
+            }),
+        };
+        let targets = plugin_state_targets(&project);
+        assert_eq!(targets.len(), 3);
+        assert_eq!(targets[0].cache_key, "i:0:au:a");
+        assert_eq!(targets[0].fx, None);
+        assert_eq!(targets[1].cache_key, "fx:u1");
+        assert_eq!(targets[1].fx, Some(0));
+        assert_eq!(targets[1].uid.as_deref(), Some("u1"));
+        assert_eq!(targets[2].cache_key, "fx:u3");
+        assert_eq!(targets[2].inst, 1);
+        assert!(targets.iter().all(|t| t.plugin_id != "clap:b"));
+    }
+
+    #[test]
+    fn undo_snapshot_hydrates_the_live_patches_captured_before_restore() {
+        let mut project = Project {
+            json: json!({
+                "instruments": [{
+                    "name": "one", "plugin": "au:a", "pluginState": "b2xk",
+                    "fx": [{
+                        "kind": "plugin", "pluginId": "clap:a", "uid": "u1",
+                        "active": true, "on": true, "pluginState": "b2xk"
+                    }]
+                }]
+            }),
+        };
+        let mut snap = project.json.clone();
+        strip_plugin_states(&mut snap);
+        assert!(snap["instruments"][0].get("pluginState").is_none());
+        assert!(snap["instruments"][0]["fx"][0].get("pluginState").is_none());
+
+        // The live patches read from the host before restoring win over the
+        // older state the snapshot was taken with.
+        let mut cache = std::collections::HashMap::new();
+        cache.insert(
+            "i:0:au:a".to_string(),
+            ("au:a".to_string(), "bGl2ZQ==".to_string()),
+        );
+        cache.insert(
+            "fx:u1".to_string(),
+            ("clap:a".to_string(), "bGl2Zg==".to_string()),
+        );
+        project.json = snap;
+        hydrate_project_patches(&mut project, &cache, true);
+        assert_eq!(project.instrument_plugin_state(0), "bGl2ZQ==");
+        assert_eq!(
+            project.json["instruments"][0]["fx"][0]["pluginState"],
+            "bGl2Zg=="
+        );
+    }
+
+    #[test]
+    fn undoing_a_plugin_switch_keeps_the_previous_plugins_patch() {
+        let mut project = Project {
+            json: json!({
+                "instruments": [{"name": "one", "plugin": "au:a"}]
+            }),
+        };
+        // Instrument slot 0 used plugin A before, was switched to B and
+        // tweaked; both live patches are cached under their plugin ids.
+        let mut cache = std::collections::HashMap::new();
+        cache.insert(
+            "i:0:au:a".to_string(),
+            ("au:a".to_string(), "b2xkQQ==".to_string()),
+        );
+        cache.insert(
+            "i:0:au:b".to_string(),
+            ("au:b".to_string(), "bGl2ZUI=".to_string()),
+        );
+        hydrate_project_patches(&mut project, &cache, true);
+        assert_eq!(project.instrument_plugin_state(0), "b2xkQQ==");
+    }
+
+    #[test]
+    fn embedded_demo_facts_match_the_docs_song() {
+        let f = builtin_demo_facts();
+        assert_eq!(f.title, "Techno 01");
+        assert_eq!(f.bpm, 132.0);
+        assert_eq!(f.tracks, 8);
+        assert_eq!(f.instruments, 8);
+        assert_eq!(f.patterns, 4);
+    }
+
+    #[test]
+    fn scope_frames_decode_the_host_payload_and_keep_a_history() {
+        let inbox = Arc::new(Mutex::new(Vec::new()));
+        // Two traces: one i16 pair and one f32 bin each, packed like the host.
+        let encode = |wave: [i16; 2], xy: [i16; 2]| {
+            let mut bytes = Vec::new();
+            for v in wave {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            bytes.extend_from_slice(&0.5f32.to_le_bytes());
+            for v in xy {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            let mut text = String::new();
+            const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            for chunk in bytes.chunks(3) {
+                let b0 = chunk[0] as u32;
+                let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+                let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+                let n = (b0 << 16) | (b1 << 8) | b2;
+                text.push(A[(n >> 18) as usize & 63] as char);
+                text.push(A[(n >> 12) as usize & 63] as char);
+                text.push(if chunk.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
+                text.push(if chunk.len() > 2 { A[n as usize & 63] as char } else { '=' });
+            }
+            text
+        };
+        let stream = Arc::new(Mutex::new(HostStream::default()));
+        let first = json!({
+            "t": "scope", "sr": 48000, "n": 2, "bins": 1, "xy": 1,
+            "d": encode([16384, -16384], [8192, -8192])
+        });
+        assert!(absorb_host_text(&first.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));
+        let second = json!({
+            "t": "scope", "sr": 48000, "n": 2, "bins": 1, "xy": 1,
+            "d": encode([0, 0], [0, 0])
+        });
+        assert!(absorb_host_text(&second.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));
+        let frame = stream.lock().unwrap().frame.clone().expect("a decoded frame");
+        assert_eq!(frame.sr, 48000.0);
+        assert_eq!(frame.wave, vec![0.0, 0.0]);
+        assert_eq!(frame.spec, vec![0.5]);
+        assert_eq!(frame.xy, vec![0.0, 0.0]);
+        assert_eq!(frame.past.len(), 1, "the previous window is kept");
+        assert!((frame.past[0][0] - 0.25).abs() < 1e-6);
+        assert!((frame.past[0][1] + 0.25).abs() < 1e-6);
+        // Truncated payloads and bad base64 must not replace the frame.
+        let bad = json!({"t": "scope", "n": 2, "bins": 1, "xy": 1, "d": "AAAA"});
+        assert!(!absorb_host_text(&bad.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));
+        let bad = json!({"t": "scope", "n": 2, "bins": 1, "xy": 1, "d": "!!!!"});
+        assert!(!absorb_host_text(&bad.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));
+        assert_eq!(stream.lock().unwrap().frame.as_ref().unwrap().wave, vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn host_pos_messages_fill_the_live_meters() {
+        let meters = Arc::new(Mutex::new(HostMeters::default()));
+        let stream = Arc::new(Mutex::new(HostStream::default()));
+        let inbox = Arc::new(Mutex::new(Vec::new()));
+        let msg = json!({
+            "t": "pos", "frame": 9600, "playing": true,
+            "peaks": [0.25, 0.5, 0.125], "masterPeak": 0.8
+        });
+        assert!(absorb_host_text(&msg.to_string(), &meters, &stream, &inbox));
+        {
+            let m = meters.lock().unwrap();
+            assert_eq!(m.peaks[0], 0.25);
+            assert_eq!(m.peaks[1], 0.5);
+            assert_eq!(m.peaks[2], 0.125);
+            assert_eq!(m.peaks[3], 0.0);
+            assert_eq!(m.master, 0.8);
+            assert_eq!(m.frame, 9600);
+            assert!(m.host_playing);
+        }
+        // Negative preroll frames are kept, and a fresh playing report lets the
+        // transport frame be interpolated between pos messages.
+        let at = Instant::now();
+        {
+            let mut m = meters.lock().unwrap();
+            m.connected = true;
+            m.frame = -2400;
+            m.frame_at = Some(at);
+        }
+        let m = meters.lock().unwrap();
+        let f = m.frame_now(at + Duration::from_millis(25)).unwrap();
+        assert!((f - (-1200.0)).abs() < 1.0);
+        drop(m);
+        {
+            let mut m = meters.lock().unwrap();
+            m.host_playing = false;
+            assert!(m.frame_now(at + Duration::from_millis(25)).is_none());
+        }
+        // Other host messages and broken JSON leave the meter values alone.
+        assert!(!absorb_host_text("{\"t\":\"midi\"}", &meters, &stream, &inbox));
+        assert!(!absorb_host_text("not json", &meters, &stream, &inbox));
+        assert!(!absorb_host_text(
+            "{\"t\":\"pos\",\"peaks\":\"bad\",\"masterPeak\":null}",
+            &meters,
+            &stream,
+            &inbox
+        ));
+        let m = meters.lock().unwrap();
+        assert_eq!(m.peaks[0], 0.25);
+        assert_eq!(m.master, 0.8);
+        // The non-meter messages were queued for the UI; the pos and scope
+        // messages were consumed and are not in the inbox.
+        let queued = inbox.lock().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0]["t"], "midi");
+    }
+
+    #[test]
+    fn plugin_scan_replies_land_in_the_inbox_and_fill_the_browser() {
+        let meters = Arc::new(Mutex::new(HostMeters::default()));
+        let stream = Arc::new(Mutex::new(HostStream::default()));
+        let inbox = Arc::new(Mutex::new(Vec::new()));
+        let reply = json!({"t": "plugins", "plugins": [
+            {"id": "au:x", "name": "Test AU", "format": "AU", "vendor": "Apple", "effect": false, "editor_unsafe": false}
+        ]});
+        assert!(!absorb_host_text(&reply.to_string(), &meters, &stream, &inbox));
+        let queued: Vec<Value> = inbox.lock().unwrap().clone();
+        assert_eq!(queued.len(), 1);
+        let list: Vec<PluginInfo> = queued[0]["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(PluginInfo::from_value)
+            .collect();
+        let mut browser = plugins::PluginBrowser::default();
+        browser.open = true;
+        browser.mode = plugins::PickMode::Instrument;
+        browser.got_plugins(list);
+        assert_eq!(browser.plugins.len(), 1);
+        assert_eq!(browser.plugins[0].format_group(), "AU");
+        assert!(!browser.scanning);
+    }
+}

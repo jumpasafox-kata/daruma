@@ -138,7 +138,24 @@ for (const spec of VECTOR_SHAPES) {
     check(`${spec.name} ${p.label} default in range`, p.def >= p.min && p.def <= p.max);
     check(`${spec.name} ${p.label} step positive`, p.step > 0);
   }
+  check(`${spec.name} scope hue is 0..1`, spec.scope.hue >= 0 && spec.scope.hue <= 1);
+  check(`${spec.name} scope mode is valid`, Number.isInteger(spec.scope.mode) && spec.scope.mode >= 0 && spec.scope.mode <= 4);
 }
+
+// The ten reinterpretations explain their controls in a hint beside the
+// sliders; every control has to be named there so a dead or unexplained knob
+// cannot hide in the list.
+for (let shape = 5; shape < VECTOR_SHAPES.length; shape++) {
+  const spec = VECTOR_SHAPES[shape]!;
+  check(`${spec.name} has a hint`, Boolean(spec.hint && spec.hint.length > 0));
+  for (const p of spec.params) {
+    check(`${spec.name} hint names ${p.label}`, Boolean(spec.hint?.includes(p.label)));
+  }
+}
+check(
+  'the ten reinterpretations have distinct scope hues',
+  new Set(VECTOR_SHAPES.slice(5).map((s) => s.scope.hue)).size === VECTOR_SHAPES.length - 5,
+);
 
 const nyquist = VECTOR_SHAPES[3]!;
 const frequency = nyquist.params[0]!;

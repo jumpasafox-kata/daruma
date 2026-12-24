@@ -348,7 +348,7 @@ const MENU_LABELS = [
   'About Daruma', 'Hide', 'Hide Others', 'Show All', 'Quit Daruma',
   'Edit', 'Undo', 'Redo', 'Clear Lane…', 'Preferences…',
   'File', 'Open…', 'Save', 'Save As…', 'Export…', 'Export MIDI…', 'Import MIDI…',
-  'View', 'Pattern', 'Piano Roll', 'Arranger', 'Vertical Arranger',
+  'View', 'Language', 'Pattern', 'Piano Roll', 'Arranger', 'Vertical Arranger',
   'Chord Wheel', 'Spiral Keyboard', 'Euclidean Generator…', 'PolyMetatron…',
   'Automation Canvas…', 'Automation Record', 'New Pattern', 'Duplicate Pattern',
   'Add to Order', 'Remove from Order',

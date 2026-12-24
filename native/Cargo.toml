@@ -26,6 +26,11 @@ tungstenite = "0.21"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# CoreMIDI notifications keep the macOS endpoint list fresh after a controller
+# is unplugged or reconnected; midir opens the ports and decodes messages.
+[target.'cfg(target_os = "macos")'.dependencies]
+coremidi = "0.9.2"
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -27,6 +27,7 @@ import {
   ampSpec,
 } from './song';
 import { degreeNearHz, hzOf } from './tuning';
+import { normalisePaulStretch, type PaulStretch } from './paulstretch';
 
 /** One parameter of a hosted plugin, as the host lists it. */
 export interface PluginParam {
@@ -1312,6 +1313,14 @@ export class NativeEngine implements TrackerEngine {
     // and loop state are untouched.
     this.seq?.retarget(song);
     this.lastSong = song;
+    // The host re-pitches notes still in its queue whenever the tuning changes.
+    this.post({
+      t: 'tuning',
+      rootHz: song.tuning.rootHz,
+      periodCents: song.tuning.periodCents,
+      divisions: song.tuning.divisions,
+      steps: song.tuning.steps,
+    });
     this.setTempo(song.bpm);
     this.post({ t: 'master', v: song.masterGain });
     song.instruments.forEach((inst, i) => {
@@ -1390,6 +1399,7 @@ export class NativeEngine implements TrackerEngine {
     if (!zone) return { src: 1, sample: null };
     const rootHz = tuning ? hzOf(tuning, zone.root) : hz;
     const win = zoneWindow(zone, this.lastSong?.samples?.[zone.sampleId]);
+    const zoneIndex = inst.zones?.indexOf(zone) ?? -1;
     return {
       src: 1,
       sample: {
@@ -1402,6 +1412,7 @@ export class NativeEngine implements TrackerEngine {
         loopStart: win.loopStart,
         loopEnd: win.loopEnd,
         ...(zone.ps ? { ps: zone.ps } : {}),
+        ...(zoneIndex >= 0 ? { psKey: `zone:${zoneIndex}` } : {}),
       },
     };
   }
@@ -1500,6 +1511,16 @@ export class NativeEngine implements TrackerEngine {
     // caller that is not the instrument editor would send.
     if (vector !== undefined) msg.vector = vector;
     this.post(msg);
+  }
+
+  /**
+   * A live PaulStretch edit for one zone or clip. The tag matches the notes
+   * that source started, so the note or clip already sounding follows the new
+   * settings and Freeze at once instead of waiting for the next note.
+   */
+  setPaulStretch(instIndex: number, key: string, ps: PaulStretch | null): void {
+    if (!this.connected || !key) return;
+    this.post({ t: 'ps', inst: instIndex, key, ps: ps ? normalisePaulStretch(ps) : null });
   }
 
   private currentFrame(): number {
@@ -1673,6 +1694,10 @@ export function toHostMessage(m: Msg, at: number): Record<string, unknown> | nul
         filt: noteFilter(m),
         src: noteSample(m).src,
         sample: noteSample(m).sample,
+        ...(m.deg === undefined ? {} : { deg: m.deg }),
+        ...(m.sampleRoot === undefined
+          ? {}
+          : { sampleRoot: m.sampleRoot, sampleTune: m.sampleTune }),
         gate: m.gate === undefined ? 0 : Number(m.gate),
         at,
       };

@@ -120,6 +120,16 @@ function sampleOf(m: Msg): Record<string, unknown> | undefined {
   check('stretch amount reaches the host', sentPs?.stretch === 32 && sentPs?.mode === 1);
   check('binaural flag reaches the host', sentPs?.binauralOn === true);
   check('sample ratio stays the zone ratio', Math.abs(Number(sample?.ratio) - 1) < 1e-9);
+  check('zone note carries its live PaulStretch tag', sample?.psKey === 'zone:0');
+}
+
+{
+  // Even a plain zone note carries its tag, so turning PaulStretch on while the
+  // note is held can start the voice.
+  const s = songWithZone();
+  s.patterns[0]!.rows![0]![0]!.note = 0 as never;
+  const on = play(s, 2).find((m) => m.t === 'on');
+  check('plain zone note still carries its tag', sampleOf(on!)?.psKey === 'zone:0');
 }
 
 {
@@ -145,6 +155,7 @@ function sampleOf(m: Msg): Record<string, unknown> | undefined {
   check('clip note reaches the host', !!sample && !!sentPs);
   check('clip ps stretch wins', sentPs?.stretch === 16);
   check('clip input rate is the pitch rate only', Math.abs(Number(sample?.ratio) - 2) < 1e-9);
+  check('clip note carries its live PaulStretch tag', sample?.psKey === 'clip:0');
   const clip = s.clips[0]!;
   check('clipPitchRate excludes tape stretch', Math.abs(clipPitchRate(clip) - 2) < 1e-9);
   check('clipRate still has pitch times stretch', Math.abs(clipRate(clip) - 4) < 1e-9);
@@ -166,6 +177,8 @@ function sampleOf(m: Msg): Record<string, unknown> | undefined {
   check('clip inherits the zone PaulStretch', (psOn?.ps as Record<string, unknown> | undefined)?.stretch === 5);
   check('resample clip on a PS zone keeps the plain head', !!plain && plain.ps === undefined);
   check('resample clip rate is pitch times stretch', Math.abs(Number(plain?.ratio) - 4) < 1e-9);
+  check('PS clip on the shared zone has its own tag', psOn?.psKey === 'clip:0');
+  check('resample clip has its own tag', plain?.psKey === 'clip:1');
 }
 
 if (failed > 0) {

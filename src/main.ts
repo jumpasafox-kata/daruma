@@ -2120,6 +2120,8 @@ function applyTuning(t: Tuning): void {
   renderTuningPanel();
   updateStatusLine();
   renderSongInfo();
+  // The host re-pitches notes already in its lookahead queue for the new tuning.
+  engine.sendSongState(state.song);
   commit('tuning');
   // A written chord is degrees, not intervals: the new tuning re-pitches it
   // without touching a cell. Say which rows moved, and offer to put them back.
@@ -4790,13 +4792,27 @@ function renderSampleZones(parent: HTMLElement, inst: Instrument, instIndex: num
     psSummary.textContent = 'PaulStretch';
     psDetails.appendChild(psSummary);
     psDetails.appendChild(psWrap);
+    // A zone edit reaches the voice this zone already owns, so a held note
+    // follows the new settings and Freeze without waiting for the next note.
+    const pushZonePs = (): void => {
+      if (i < 0 || !inst.zones) return;
+      nativeEngine.setPaulStretch(
+        instIndex,
+        `zone:${i}`,
+        zone.ps ? normalisePaulStretch(zone.ps) : null,
+      );
+    };
     let psBuilt = false;
     psDetails.addEventListener('toggle', () => {
       if (!psDetails.open || psBuilt) return;
       if (!zone.ps) zone.ps = defaultPaulStretch();
       psBuilt = true;
       psWrap.replaceChildren();
-      if (zone.ps) renderPaulStretchControls(psWrap, zone.ps, (label) => commit(label, true));
+      if (zone.ps)
+        renderPaulStretchControls(psWrap, zone.ps, (label) => {
+          commit(label, true);
+          pushZonePs();
+        });
       const clear = button('Clear PaulStretch', 'preset');
       clear.onclick = () => {
         zone.ps = undefined;
@@ -4804,9 +4820,11 @@ function renderSampleZones(parent: HTMLElement, inst: Instrument, instIndex: num
         psWrap.replaceChildren();
         psDetails.open = false;
         commit('zone paulstretch off', true);
+        pushZonePs();
       };
       psWrap.appendChild(clear);
       commit('zone paulstretch', true);
+      pushZonePs();
     });
     row.append(psDetails);
     parent.appendChild(row);
@@ -10914,6 +10932,7 @@ function init(): void {
     },
     addClip: (track) => addAudioClipAtCursor(track),
     removeClip: (index) => removeAudioClip(index),
+    paulStretchChanged: (inst, key, ps) => nativeEngine.setPaulStretch(inst, key, ps),
     exportScore: () => {
       const how = printScore(state.song);
       setStatus(how === 'sheet' ? 'Score opened — Print / Save as PDF' : 'Score SVG downloaded');
@@ -11872,6 +11891,12 @@ function init(): void {
     'keymap',
   ]);
   (window as unknown as { darumaMenu?: (id: string) => void }).darumaMenu = (id) => {
+    // A language choice works even while a sheet is open: it saves the choice
+    // and reloads the page in that language.
+    if (id.startsWith('language-')) {
+      setLocale(id.slice('language-'.length) as Locale);
+      return;
+    }
     // A native key equivalent fires before the webview sees the key. If a
     // field, a select or a sheet owns the keyboard, editing commands must not
     // reach the song behind it. Deliberate File actions still work.

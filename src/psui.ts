@@ -185,27 +185,41 @@ function curveEditor(
   wrap.append(head);
 
   const ns = 'http://www.w3.org/2000/svg';
+  // The plot sits inside a small padding so the end points at x = 0 and x = 1
+  // are whole circles that can be grabbed. The viewBox stretches to the
+  // element, so pointer positions and drawn points share one coordinate system
+  // at every panel width (a centred, letterboxed viewBox offsets them).
+  const PAD = 4;
+  const PLOT_W = 200;
+  const PLOT_H = 50;
+  const VIEW_W = PLOT_W + PAD * 2;
+  const VIEW_H = PLOT_H + PAD * 2;
   const svg = document.createElementNS(ns, 'svg') as SVGSVGElement;
-  svg.setAttribute('viewBox', '0 0 100 50');
+  svg.setAttribute('viewBox', `0 0 ${VIEW_W} ${VIEW_H}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('class', 'ps-curve');
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', title);
+  const px = (x: number): number => PAD + x * PLOT_W;
+  const py = (y: number): number => PAD + (1 - y) * PLOT_H;
   let drag: number | null = null;
   const at = (ev: PointerEvent): { x: number; y: number } => {
     const r = svg.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return { x: 0.5, y: 0.5 };
+    const x = (((ev.clientX - r.left) / r.width) * VIEW_W - PAD) / PLOT_W;
+    const y = 1 - ((((ev.clientY - r.top) / r.height) * VIEW_H - PAD) / PLOT_H);
     return {
-      x: clamp((ev.clientX - r.left) / r.width, 0, 1, 0.5),
-      y: clamp(1 - (ev.clientY - r.top) / r.height, 0, 1, 0.5),
+      x: clamp(x, 0, 1, 0.5),
+      y: clamp(y, 0, 1, 0.5),
     };
   };
   const redraw = (): void => {
     svg.replaceChildren();
     const mid = document.createElementNS(ns, 'line');
-    mid.setAttribute('x1', '0');
-    mid.setAttribute('x2', '100');
-    mid.setAttribute('y1', '25');
-    mid.setAttribute('y2', '25');
+    mid.setAttribute('x1', String(px(0)));
+    mid.setAttribute('x2', String(px(1)));
+    mid.setAttribute('y1', String(py(0.5)));
+    mid.setAttribute('y2', String(py(0.5)));
     mid.setAttribute('class', 'ps-curve-mid');
     svg.append(mid);
     const pts = sortPoints(curve.points);
@@ -213,7 +227,7 @@ function curveEditor(
     for (let i = 0; i <= 40; i++) {
       const x = i / 40;
       const y = curveAt(pts, x, curve.cosine);
-      d += `${i ? 'L' : 'M'}${(x * 100).toFixed(2)} ${((1 - y) * 50).toFixed(2)} `;
+      d += `${i ? 'L' : 'M'}${px(x).toFixed(2)} ${py(y).toFixed(2)} `;
     }
     const path = document.createElementNS(ns, 'path');
     path.setAttribute('d', d);
@@ -221,8 +235,8 @@ function curveEditor(
     svg.append(path);
     curve.points.forEach((p, index) => {
       const c = document.createElementNS(ns, 'circle');
-      c.setAttribute('cx', String(p[0] * 100));
-      c.setAttribute('cy', String((1 - p[1]) * 50));
+      c.setAttribute('cx', String(px(p[0])));
+      c.setAttribute('cy', String(py(p[1])));
       c.setAttribute('r', '2.2');
       c.setAttribute('class', 'ps-curve-pt');
       c.addEventListener('pointerdown', (ev: PointerEvent) => {

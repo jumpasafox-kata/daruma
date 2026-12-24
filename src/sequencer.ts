@@ -81,12 +81,15 @@ function voiceMsg(
   window: SampleWindow | null = null,
   rateScale = 1,
   psOverride?: PaulStretch | null,
+  psKeyOverride?: string | null,
 ): Msg {
   // An instrument made of samples carries the one its zone picks for this
   // note: which buffer, how much faster to walk it than it was recorded, and the
   // window it reads. A window from a lane or a command wins over the zone's own,
   // so a note starting under a drawn curve begins exactly where the curve is.
   let sample: Record<string, unknown> | null = null;
+  let sampleRoot: number | undefined;
+  let sampleTune: number | undefined;
   if (inst.source === 'sample') {
     // The zone the note's degree and velocity fall in: a muted zone and one
     // outside the velocity range are skipped, so a note falls through to the
@@ -94,6 +97,8 @@ function voiceMsg(
     const vel127 = Math.round(Math.max(0, Math.min(1, vol)) * 127);
     const zone = degree === null ? nearestZone(inst, 0, vel127) : zoneFor(inst, degree, vel127);
     if (zone) {
+      sampleRoot = zone.root;
+      sampleTune = zone.tune;
       const win: SampleWindow = window ?? zoneWindow(zone, sampleOf(samples, zone));
       sample = {
         id: zone.sampleId,
@@ -110,6 +115,12 @@ function voiceMsg(
       // the ordinary read head (a resample or granular clip on a PS zone).
       const ps = psOverride === undefined ? (zone.ps ?? null) : psOverride;
       if (ps) sample.ps = ps;
+      // The tag names this zone for live PaulStretch edits. A clip passes its
+      // own tag when it overrides the settings.
+      const zoneIndex = inst.zones?.indexOf(zone) ?? -1;
+      const psKey =
+        psKeyOverride !== undefined ? psKeyOverride : zoneIndex >= 0 ? `zone:${zoneIndex}` : null;
+      if (psKey) sample.psKey = psKey;
     }
   }
   return {
@@ -119,6 +130,10 @@ function voiceMsg(
     hz,
     vol,
     glide: glideFrames,
+    // The degree (and zone root and tune for a sample) lets the host re-pitch
+    // a scheduled note when the song's tuning changes before it plays.
+    ...(degree === null ? {} : { deg: degree }),
+    ...(sampleRoot === undefined ? {} : { sampleRoot, sampleTune }),
     p: {
       wave: WAVE_INDEX[inst.wave],
       src: inst.source === 'sample' ? 1 : 0,
@@ -601,6 +616,7 @@ export class Sequencer {
     windowOverride: SampleWindow | null = null,
     stepStage: FilterStage | null = null,
     ps?: PaulStretch | null,
+    psKey?: string | null,
   ): Msg {
     const inst = this.song.instruments[ch.inst] ?? this.song.instruments[0];
     const hz = hzOf(this.song.tuning, degree);
@@ -631,6 +647,7 @@ export class Sequencer {
         win,
         rateScale,
         ps,
+        psKey,
       );
     }
     // A cutoff lane becomes a lowpass at the head of the note's insert chain,
@@ -652,6 +669,7 @@ export class Sequencer {
       win,
       rateScale,
       ps,
+      psKey,
     );
     const p = msg.p as { filt?: FilterChain | null } | undefined;
     if (p) {
@@ -1164,7 +1182,9 @@ export class Sequencer {
           ps = normalisePaulStretch(clip.ps ?? zone?.ps ?? defaultPaulStretch());
           rate = clipPitchRate(clip);
         }
-        const msg = this.noteOnMsg(tr, voice, sampleVoice.root, 0, rate, laneLevel, win, null, ps);
+        const clipIndex = clips.indexOf(clip);
+        const psKey = clipIndex >= 0 ? `clip:${clipIndex}` : null;
+        const msg = this.noteOnMsg(tr, voice, sampleVoice.root, 0, rate, laneLevel, win, null, ps, psKey);
         msg.at = this.frame;
         msg.gate = gate;
         msgs.push(msg);

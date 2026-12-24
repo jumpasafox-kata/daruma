@@ -17,7 +17,7 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -108,6 +108,15 @@ pub(crate) fn claim(open: Option<&Path>) -> Claim {
     claim_at(&default_endpoint_path(), open, WAIT_FOR_ENDPOINT)
 }
 
+/// The lock file sits beside the endpoint JSON. Windows byte-range locks block
+/// reads from other handles, so the window lock must not cover the endpoint
+/// file that second launches read.
+fn lock_path(endpoint_path: &Path) -> PathBuf {
+    let mut name = endpoint_path.as_os_str().to_os_string();
+    name.push(".lock");
+    PathBuf::from(name)
+}
+
 fn claim_at(endpoint_path: &Path, open: Option<&Path>, wait: Duration) -> Claim {
     let inbox = OpenInbox::default();
     let file = OpenOptions::new()
@@ -115,7 +124,7 @@ fn claim_at(endpoint_path: &Path, open: Option<&Path>, wait: Duration) -> Claim 
         .write(true)
         .create(true)
         .truncate(false)
-        .open(endpoint_path);
+        .open(lock_path(endpoint_path));
     let file = match file {
         Ok(f) => f,
         Err(e) => {
@@ -126,7 +135,7 @@ fn claim_at(endpoint_path: &Path, open: Option<&Path>, wait: Duration) -> Claim 
         }
     };
     match file.try_lock() {
-        Ok(()) => match become_primary(file, &inbox) {
+        Ok(()) => match become_primary(file, endpoint_path, &inbox) {
             Ok(()) => Claim::Primary(inbox),
             Err(e) => {
                 eprintln!(
@@ -155,7 +164,7 @@ fn claim_at(endpoint_path: &Path, open: Option<&Path>, wait: Duration) -> Claim 
 /// Bind the listener, publish the endpoint, and serve open requests on a
 /// background thread. The locked file handle moves into the thread, so the
 /// single-window lock stays held for as long as the process runs.
-fn become_primary(file: File, inbox: &OpenInbox) -> std::io::Result<()> {
+fn become_primary(lock: File, endpoint_path: &Path, inbox: &OpenInbox) -> std::io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
     let endpoint = Endpoint {
@@ -165,16 +174,19 @@ fn become_primary(file: File, inbox: &OpenInbox) -> std::io::Result<()> {
     };
     let json = serde_json::to_vec(&endpoint)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let mut file = file;
-    file.set_len(0)?;
-    file.seek(SeekFrom::Start(0))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(endpoint_path)?;
     file.write_all(&json)?;
     file.flush()?;
+    drop(file);
     let inbox = inbox.clone();
     std::thread::Builder::new()
         .name("daruma-open-ipc".into())
         .spawn(move || {
-            let _lock = file;
+            let _lock = lock;
             accept_requests(listener, endpoint, inbox);
         })?;
     Ok(())
@@ -381,15 +393,12 @@ mod tests {
         path
     }
 
-    fn wait_for_paths(inbox: &OpenInbox, wanted: &[&str], timeout: Duration) -> bool {
+    fn wait_for_paths(inbox: &OpenInbox, wanted: &[PathBuf], timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut seen: Vec<PathBuf> = Vec::new();
         loop {
             seen.extend(inbox.take());
-            if wanted
-                .iter()
-                .all(|w| seen.iter().any(|p| p == &PathBuf::from(w)))
-            {
+            if wanted.iter().all(|w| seen.iter().any(|p| p == w)) {
                 return true;
             }
             if Instant::now() >= deadline {
@@ -409,34 +418,36 @@ mod tests {
         }
     }
 
+    fn absolute(path: PathBuf) -> PathBuf {
+        std::path::absolute(&path).unwrap_or(path)
+    }
+
     #[test]
     fn second_launch_hands_the_path_to_the_open_window() {
         let endpoint = test_endpoint("forward");
         let inbox = primary(&endpoint);
 
         // The first launch ignores its own open path here; main loads it.
+        let first = absolute(std::env::temp_dir().join("first.drmi"));
         assert!(matches!(
-            claim_at(&endpoint, Some(Path::new("/tmp/first.drmi")), TEST_WAIT),
+            claim_at(&endpoint, Some(&first), TEST_WAIT),
             Claim::Forwarded
         ));
         assert!(wait_for_paths(
             &inbox,
-            &["/tmp/first.drmi"],
+            &[first],
             Duration::from_secs(1)
         ));
 
         // Spaces and non-ASCII characters survive the JSON request.
+        let take = absolute(std::env::temp_dir().join("song µ take two.drmi"));
         assert!(matches!(
-            claim_at(
-                &endpoint,
-                Some(Path::new("/tmp/song µ take two.drmi")),
-                TEST_WAIT
-            ),
+            claim_at(&endpoint, Some(&take), TEST_WAIT),
             Claim::Forwarded
         ));
         assert!(wait_for_paths(
             &inbox,
-            &["/tmp/song µ take two.drmi"],
+            &[take],
             Duration::from_secs(1)
         ));
 
@@ -457,10 +468,11 @@ mod tests {
             claim_at(&endpoint, Some(Path::new("song.drmi")), TEST_WAIT),
             Claim::Forwarded
         ));
-        let wanted = std::env::current_dir().unwrap().join("song.drmi");
+        let wanted = std::path::absolute(Path::new("song.drmi"))
+            .unwrap_or_else(|_| std::env::current_dir().unwrap().join("song.drmi"));
         assert!(wait_for_paths(
             &inbox,
-            &[wanted.to_string_lossy().as_ref()],
+            &[wanted],
             Duration::from_secs(1)
         ));
     }
@@ -472,7 +484,8 @@ mod tests {
             .read(true)
             .write(true)
             .create(true)
-            .open(&endpoint)
+            .truncate(false)
+            .open(lock_path(&endpoint))
             .unwrap();
         holder.try_lock().unwrap();
         let claim = claim_at(
@@ -496,13 +509,14 @@ mod tests {
         assert_ne!(registered.token, "left-over");
         assert_ne!(registered.port, 0);
 
+        let next = absolute(std::env::temp_dir().join("next.drmi"));
         assert!(matches!(
-            claim_at(&endpoint, Some(Path::new("/tmp/next.drmi")), TEST_WAIT),
+            claim_at(&endpoint, Some(&next), TEST_WAIT),
             Claim::Forwarded
         ));
         assert!(wait_for_paths(
             &inbox,
-            &["/tmp/next.drmi"],
+            &[next],
             Duration::from_secs(1)
         ));
     }
@@ -514,15 +528,17 @@ mod tests {
         let good = read_endpoint(&endpoint).unwrap();
         let mut bad = good.clone();
         bad.token = "not-the-token".into();
-        assert!(!try_forward(&bad, Some(Path::new("/tmp/sneaky.drmi"))));
+        let sneaky = absolute(std::env::temp_dir().join("sneaky.drmi"));
+        assert!(!try_forward(&bad, Some(&sneaky)));
         std::thread::sleep(Duration::from_millis(80));
         assert!(inbox.take().is_empty());
 
         // The real endpoint still works.
-        assert!(try_forward(&good, Some(Path::new("/tmp/real.drmi"))));
+        let real = absolute(std::env::temp_dir().join("real.drmi"));
+        assert!(try_forward(&good, Some(&real)));
         assert!(wait_for_paths(
             &inbox,
-            &["/tmp/real.drmi"],
+            &[real],
             Duration::from_secs(1)
         ));
     }

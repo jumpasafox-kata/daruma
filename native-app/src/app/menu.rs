@@ -167,17 +167,21 @@ impl MenuAction {
 
 /// The live menu bar. Keeps the `muda::Menu` alive and collects item ids
 /// clicked since the last frame.
+///
+/// Unit tests build `NativeApp` on worker threads, where AppKit menu items
+/// cannot be created, so the menu bar is skipped under `cfg(test)` and the
+/// real menu is built only in the running app.
 pub(crate) struct NativeMenu {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     menu: Option<muda::Menu>,
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     events: std::sync::mpsc::Receiver<MenuAction>,
     locale: i18n::Locale,
 }
 
 impl NativeMenu {
     pub(crate) fn new(ctx: &egui::Context) -> NativeMenu {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         {
             let (tx, events) = std::sync::mpsc::channel::<MenuAction>();
             let tx = std::sync::Mutex::new(tx);
@@ -198,7 +202,7 @@ impl NativeMenu {
             menu.install();
             menu
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(all(target_os = "macos", not(test))))]
         {
             let _ = ctx;
             NativeMenu {
@@ -213,16 +217,16 @@ impl NativeMenu {
         if self.locale == i18n::active_locale() {
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         self.install();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(all(target_os = "macos", not(test))))]
         {
             self.locale = i18n::active_locale();
         }
     }
 
     pub(crate) fn take_actions(&self) -> Vec<MenuAction> {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         {
             let mut out = Vec::new();
             while let Ok(action) = self.events.try_recv() {
@@ -230,13 +234,13 @@ impl NativeMenu {
             }
             out
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(all(target_os = "macos", not(test))))]
         {
             Vec::new()
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(test)))]
     fn install(&mut self) {
         if let Some(old) = self.menu.take() {
             old.remove_for_nsapp();
@@ -250,14 +254,14 @@ impl NativeMenu {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 struct BuiltMenu {
     menu: muda::Menu,
     window: muda::Submenu,
     help: muda::Submenu,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 fn build_menu() -> BuiltMenu {
     use muda::accelerator::{Accelerator, Code, Modifiers, CMD_OR_CTRL};
     use muda::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};

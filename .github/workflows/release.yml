@@ -3,8 +3,9 @@
 #
 # The Linux and Windows jobs reuse linux.yml and windows.yml through their
 # `workflow_call` trigger, so a release runs the same package checks and tests
-# as CI. The macOS job builds the unsigned universal DMG on an Apple silicon
-# runner and checks that both app binaries carry Intel and Apple silicon slices.
+# as CI. The macOS job builds the unsigned universal DMG on an Intel runner
+# (macOS arm64 hosted runners often wait for capacity) and checks that both app
+# binaries carry Intel and Apple silicon slices.
 
 name: Release
 
@@ -59,7 +60,9 @@ jobs:
   macos:
     name: macOS universal DMG
     needs: preflight
-    runs-on: macos-15
+    # GitHub's macOS arm64 hosted runners are often capacity-constrained. The
+    # universal build compiles and joins both slices on either host architecture.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always

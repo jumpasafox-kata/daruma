@@ -2045,6 +2045,14 @@ input[type='radio'] {
   line-height: 1.25;
 }
 
+/* HOLD and REC sit together at the right of the readout caption. */
+.chord-wheel .cw-switches {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* The record switch: armed, what the pointer rests on is written on the row the
    transport is sounding, so the wheel and the spiral can play in a take. */
 .chord-wheel .cw-rec {
@@ -2134,6 +2142,124 @@ input[type='radio'] {
   padding-top: 6px;
   font-size: 10.5px;
   color: var(--dim-3);
+}
+
+/* The chip and readout sit below the turn readout on the chord side. */
+.chord-wheel .cw-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.chord-wheel .cw-bottom .cw-tune {
+  margin-top: 0;
+}
+
+/* The held chord in the empty bottom-right space. It is hidden until two keys
+   are held, so the chord wheel's own layout is unchanged. */
+.chord-wheel .cw-held {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 7px 6px;
+  border: 1px solid var(--accent-line);
+  border-radius: 6px;
+  background: var(--accent-bg);
+  color: var(--sel-text);
+}
+
+.chord-wheel .cw-held.hidden {
+  display: none;
+}
+
+.chord-wheel .cw-held-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.chord-wheel .cw-held-tag {
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.chord-wheel .cw-held-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bright);
+  text-align: right;
+}
+
+.chord-wheel .cw-held-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chord-wheel .cw-held-sig {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 1px solid var(--accent-line);
+  border-radius: 4px;
+  background: var(--well);
+}
+
+.chord-wheel .cw-held-path {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.chord-wheel .cw-held-side {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chord-wheel .cw-held-mood {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.chord-wheel .cw-held-cents {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chord-wheel .cw-held-text {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--text-2);
+}
+
+.chord-wheel .cw-held-writes {
+  font-size: 9px;
+  line-height: 1.25;
+  color: var(--dim);
+}
+
+.chord-wheel .cw-held.approx .cw-held-name {
+  color: var(--accent);
+}
+
+.chord-wheel .cw-held.approx .cw-held-mood {
+  color: var(--dim);
 }
 
 .chord-wheel .cw-foot {
@@ -2941,6 +3067,38 @@ input[type='radio'] {
   height: 22px;
   line-height: 1;
   font-size: 14px;
+}
+
+#pattern-toolbar .tb-btn.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 5px;
+}
+
+.tb-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: block;
+}
+
+#pattern-toolbar .tb-btn.on .tb-icon {
+  color: var(--accent);
+}
+
+/* Hollow PolyMetatron nodes cover the hexagon edge with the button fill so the
+   alternating filled and hollow vertices stay distinct, like the native icon. */
+.tb-icon .tb-node {
+  fill: var(--btn-bg);
+}
+
+#pattern-toolbar .tb-btn:hover .tb-icon .tb-node {
+  fill: var(--btn-bg-hover);
+}
+
+#pattern-toolbar .tb-btn.on .tb-icon .tb-node {
+  fill: var(--accent-bg);
 }
 
 #pattern-toolbar button:disabled {
@@ -5043,8 +5201,14 @@ code {
   padding: 2px 4px;
 }
 
+.chord-wheel .cw-field.cw-length,
 .chord-wheel .cw-write > .preset.wide {
   grid-column: 1 / -1;
+}
+
+/* Snail Keys has one writer control, the shared note Length. */
+.chord-wheel .cw-write.single {
+  grid-template-columns: 1fr;
 }
 
 /* The readout's voices: what the tuning plays, and the just ratio nearest it. */
@@ -5097,6 +5261,94 @@ code {
 .colour-grid {
   flex: 0 0 40px;
   height: 40px;
+}
+
+/* Foreground and background colour pickers for the lissajous screen. */
+.liss-colours {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.liss-colour {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.liss-colour label {
+  flex: 0 0 auto;
+  width: auto;
+  font-size: 11px;
+}
+
+.liss-colour input[type='color'] {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+}
+
+.liss-colour .val {
+  flex: 0 0 auto;
+  min-width: 0;
+  font-size: 9.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+#inst-dock .liss-switches .param {
+  flex: 0 0 auto;
+}
+
+#inst-dock .liss-switches .param label {
+  flex: 0 0 auto;
+  width: auto;
+  font-size: 11px;
+}
+
+.liss-reset {
+  flex: 0 0 auto;
+}
+
+.sw-disabled {
+  opacity: 0.4;
+}
+
+/* Colour and crosshair tools in a detached Lissajous window. */
+.sw-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  flex: none;
+  padding: 4px 7px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+
+.sw-tools .liss-colour {
+  flex: 0 1 auto;
+}
+
+.sw-tools .liss-colour label,
+.sw-tools .liss-colour .val {
+  font-size: 10px;
+}
+
+.sw-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 /* A detached figure: a window of its own, dragged by the head and resized from
@@ -5153,7 +5405,8 @@ code {
   border-bottom-color: transparent;
 }
 
-.scope-window.sw-min .sw-body {
+.scope-window.sw-min .sw-body,
+.scope-window.sw-min .sw-tools {
   display: none;
 }
 
@@ -5812,6 +6065,85 @@ body.native-shell .menu-only {
 
 .manual-step {
   margin-bottom: 14px;
+}
+
+.keymap-open-row {
+  margin: 8px 0 2px;
+}
+
+.workflow-maps {
+  margin: 12px 0 18px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--well);
+}
+
+.workflow-map-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+
+.workflow-map-label {
+  color: var(--dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 10px;
+  margin-right: 4px;
+}
+
+.workflow-map-tab {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-2);
+  padding: 3px 11px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.workflow-map-tab:hover {
+  color: var(--text);
+  background: var(--btn-bg);
+}
+
+.workflow-map-tab.active {
+  color: var(--bright);
+  background: var(--sel-bg);
+  border-color: var(--sel-line);
+}
+
+.workflow-map-bar .grow {
+  flex: 1 1 auto;
+}
+
+.workflow-map-open {
+  color: var(--accent-2);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.workflow-map-open:hover {
+  text-decoration: underline;
+}
+
+.workflow-map-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--line-soft);
+  background: #0e1116;
+}
+
+.workflow-map-hint {
+  margin: 8px 0 0;
+  font-size: 11px !important;
 }
 
 .workflow-keymap {

@@ -1,6 +1,7 @@
 //! Live audio-scope views: the host-driven oscilloscope card (wave trace, XY
-//! figure and scale pad), the Lissajous device card (colour grid, presets and
-//! five drawing modes), and the vector figure screen shared with vector voices.
+//! figure and scale pad), the Lissajous device card (colour grid, direct
+//! foreground/background colours, crosshair switch, presets and five drawing
+//! modes), and the vector figure screen shared with vector voices.
 //!
 //! All analysis runs in the host (`native/src/scope.rs`); the worker in
 //! `app.rs` decodes each frame and this module draws the newest window plus
@@ -49,6 +50,9 @@ pub(crate) struct FigureLook {
     pub scale: f32,
     pub swap: bool,
     pub on: bool,
+    pub fg: Option<Color32>,
+    pub bg: Option<Color32>,
+    pub crosshair: bool,
 }
 
 impl FigureLook {
@@ -61,6 +65,9 @@ impl FigureLook {
             scale: style.scale,
             swap: false,
             on: true,
+            fg: None,
+            bg: None,
+            crosshair: true,
         }
     }
 }
@@ -93,6 +100,28 @@ fn jf(dev: &Value, key: &str, fallback: f32) -> f32 {
         .unwrap_or(fallback)
 }
 
+/// A stored `#rrggbb` colour, lower-case, or None when missing or invalid.
+fn parse_hex_colour(value: Option<&Value>) -> Option<Color32> {
+    let hex = value?.as_str()?.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(hex.get(0..2)?, 16).ok()?;
+    let g = u8::from_str_radix(hex.get(2..4)?, 16).ok()?;
+    let b = u8::from_str_radix(hex.get(4..6)?, 16).ok()?;
+    Some(Color32::from_rgb(r, g, b))
+}
+
+fn colour_hex(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+/// The ink the trace is drawn with: an explicit colour, else the grid's hue and
+/// brightness.
+fn figure_ink(look: &FigureLook) -> Color32 {
+    look.fg.unwrap_or_else(|| trace_colour(look.hue, look.level))
+}
+
 /// The colour grid: hue across, brightness up, and the handle where the
 /// device's ink sits.
 pub(crate) fn lissajous_fields(dev: &Value) -> FigureLook {
@@ -105,6 +134,9 @@ pub(crate) fn lissajous_fields(dev: &Value) -> FigureLook {
         scale: jf(dev, "scale", 1.0).clamp(0.2, 3.0),
         swap: dev.get("swapXY").and_then(|v| v.as_bool()).unwrap_or(false),
         on: dev.get("on").and_then(|v| v.as_bool()).unwrap_or(true),
+        fg: parse_hex_colour(dev.get("fg")),
+        bg: parse_hex_colour(dev.get("bg")),
+        crosshair: dev.get("crosshair").and_then(|v| v.as_bool()).unwrap_or(true),
     }
 }
 
@@ -139,8 +171,18 @@ fn hsl(h: f32, s: f32, l: f32) -> Color32 {
     )
 }
 
+/// The rainbow mode's hue for arc `arc` of `arcs` at the grid's brightness.
+fn rainbow_colour(arc: usize, arcs: usize, level: f32) -> Color32 {
+    hsl(
+        (arc as f32 / arcs as f32) * 360.0,
+        0.92,
+        0.12 + level.clamp(0.0, 1.0) * 0.44,
+    )
+}
+
 fn trace_colour(hue: f32, level: f32) -> Color32 {
-    hsl(hue * 360.0, 0.92, 10.0 + level.clamp(0.0, 1.0) * 48.0)
+    // `hsl` takes lightness 0..1: the grid's 10%..58% brightness.
+    hsl(hue * 360.0, 0.92, 0.10 + level.clamp(0.0, 1.0) * 0.48)
 }
 
 pub(crate) fn span_fraction(span: f32) -> f32 {
@@ -272,17 +314,28 @@ fn paint_pad(painter: &egui::Painter, rect: Rect, span: f32, gain: f32) {
 /// device's ink.
 fn paint_colour_grid(painter: &egui::Painter, rect: Rect, hue: f32, level: f32) {
     let cols = 32usize;
+    // The same three lightness stops as the web grid: 62% at the top, 32% at
+    // 60% down and 9% at the bottom, so the colour scale reads the same way.
+    let stops = [(0.0f32, 0.62f32), (0.6, 0.32), (1.0, 0.09)];
     let mut mesh = egui::Mesh::default();
     for i in 0..=cols {
         let f = i as f32 / cols as f32;
         let h = f * 360.0;
         let x = rect.left() + f * rect.width();
-        mesh.colored_vertex(egui::pos2(x, rect.top()), hsl(h, 0.92, 0.58));
-        mesh.colored_vertex(egui::pos2(x, rect.bottom()), hsl(h, 0.92, 0.09));
-        if i < cols {
-            let b = i as u32 * 2;
-            mesh.add_triangle(b, b + 2, b + 1);
-            mesh.add_triangle(b + 1, b + 2, b + 3);
+        for (at, l) in stops {
+            let y = rect.top() + at * rect.height();
+            mesh.colored_vertex(egui::pos2(x, y), hsl(h, 0.92, l));
+        }
+    }
+    for i in 0..cols {
+        let b = i as u32 * 3;
+        for band in 0..2u32 {
+            let tl = b + band;
+            let bl = tl + 1;
+            let tr = tl + 3;
+            let br = tr + 1;
+            mesh.add_triangle(tl, bl, tr);
+            mesh.add_triangle(bl, br, tr);
         }
     }
     painter.add(Shape::mesh(mesh));
@@ -320,6 +373,32 @@ fn figure_points(xy: &[f32], pairs: usize, rect: Rect, look: &FigureLook) -> Vec
         .collect()
 }
 
+/// Opacity of the trail frame `age` windows behind the newest one: each 35 ms
+/// window leaves `trail` of the previous frame's brightness, as on the web
+/// canvas.
+fn trail_alpha(trail: f32, age: usize) -> f32 {
+    trail.powi(age as i32 + 1)
+}
+
+/// Draw progressively tighter strokes of one path, from the widest, faintest
+/// halo to the hot core. This is how egui's normal alphabetic painter stands in
+/// for the web canvas's shadow bloom and additive beam.
+fn stroke_layers(
+    clip: &egui::Painter,
+    pts: &[Pos2],
+    ink: Color32,
+    alpha: f32,
+    layers: &[(f32, f32)],
+) {
+    for (width, a) in layers {
+        let a = (alpha * a).clamp(0.0, 1.0);
+        clip.add(Shape::line(
+            pts.to_vec(),
+            Stroke::new(*width, with_alpha(ink, (a * 255.0).round() as u8)),
+        ));
+    }
+}
+
 /// Draw one XY window as `look.mode` sees it, with an opacity multiplier for
 /// trail ghosts. The clip keeps a magnified figure inside its box.
 fn draw_figure_xy(painter: &egui::Painter, rect: Rect, xy: &[f32], look: &FigureLook, alpha: f32) {
@@ -327,64 +406,71 @@ fn draw_figure_xy(painter: &egui::Painter, rect: Rect, xy: &[f32], look: &Figure
     if pairs < 2 {
         return;
     }
-    let ink = trace_colour(look.hue, look.level);
+    let ink = figure_ink(look);
     let ink_a = |a: f32| with_alpha(ink, (a.clamp(0.0, 1.0) * 255.0).round() as u8);
     let clip = painter.with_clip_rect(rect);
+    let r = (rect.width().min(rect.height()) / 2.0 - 4.0) * look.scale.max(0.2);
     match look.mode {
         1 => {
+            let cx = rect.center().x;
+            let cy = rect.center().y;
             for i in 0..pairs {
                 let l = xy[i * 2];
                 let rr = xy[i * 2 + 1];
-                let r = (rect.width().min(rect.height()) / 2.0 - 4.0) * look.scale.max(0.2);
                 let (x, y) = if look.swap { (rr, l) } else { (l, rr) };
-                clip.circle_filled(
-                    egui::pos2(rect.center().x + x * r, rect.center().y - y * r),
-                    1.4,
-                    ink_a(alpha),
-                );
+                clip.circle_filled(egui::pos2(cx + x * r, cy - y * r), 1.4, ink_a(alpha));
             }
         }
         3 => {
+            // Build the path once: slicing it into arcs must not re-project the
+            // whole window for every arc on every trail frame.
+            let pts = figure_points(xy, pairs, rect, look);
             let arcs = 32usize;
             let per = ((pairs + arcs - 1) / arcs).max(2);
+            let a8 = (alpha.clamp(0.0, 1.0) * 255.0) as u8;
             for a in 0..arcs {
                 let from = a * per;
                 if from >= pairs {
                     break;
                 }
                 let to = (from + per + 1).min(pairs);
-                let col = hsl(
-                    (a as f32 / arcs as f32) * 360.0,
-                    0.92,
-                    12.0 + look.level * 44.0,
-                );
-                let pts = figure_points(xy, to, rect, look);
-                if pts.len() >= 2 {
-                    clip.add(Shape::line(
-                        pts[from..to].to_vec(),
-                        Stroke::new(1.4_f32, with_alpha(col, (alpha.clamp(0.0, 1.0) * 255.0) as u8)),
-                    ));
+                if to - from < 2 {
+                    continue;
                 }
+                let col = rainbow_colour(a, arcs, look.level);
+                clip.add(Shape::line(
+                    pts[from..to].to_vec(),
+                    Stroke::new(1.4_f32, with_alpha(col, a8)),
+                ));
             }
         }
         4 => {
             let pts = figure_points(xy, pairs, rect, look);
-            for (width, a) in [(4.2f32, 0.10f32), (2.0, 0.24), (0.85, 0.95)] {
-                clip.add(Shape::line(
-                    pts.clone(),
-                    Stroke::new(width, ink_a(alpha * a)),
-                ));
-            }
+            stroke_layers(
+                &clip,
+                &pts,
+                ink,
+                alpha,
+                &[(7.5, 0.06), (4.2, 0.10), (2.2, 0.24)],
+            );
+            clip.add(Shape::line(
+                pts.clone(),
+                Stroke::new(0.9_f32, ink_a(alpha * 0.95)),
+            ));
             if let Some(last) = pts.last() {
+                clip.circle_filled(*last, 4.0, ink_a(alpha * 0.14));
                 clip.circle_filled(*last, 1.7, ink_a(alpha));
             }
         }
         2 => {
             let pts = figure_points(xy, pairs, rect, look);
-            clip.add(Shape::line(
-                pts.clone(),
-                Stroke::new(5.0_f32, ink_a(alpha * 0.22)),
-            ));
+            stroke_layers(
+                &clip,
+                &pts,
+                ink,
+                alpha,
+                &[(11.0, 0.05), (7.0, 0.09), (4.4, 0.15), (2.6, 0.24)],
+            );
             clip.add(Shape::line(pts, Stroke::new(1.6_f32, ink_a(alpha))));
         }
         _ => {
@@ -420,25 +506,34 @@ pub(crate) fn paint_figure(
     look: &FigureLook,
 ) {
     let c = scope_colors();
-    painter.rect_filled(rect, CornerRadius::same(5), c.bg);
+    let bg = look.bg.unwrap_or(c.bg);
+    painter.rect_filled(rect, CornerRadius::same(5), bg);
     let inner = rect.shrink(1.0);
     let cx = inner.center().x;
     let cy = inner.center().y;
     let base = (inner.width().min(inner.height()) / 2.0 - 4.0).max(1.0);
-    let grid = with_alpha(c.grid, 150);
-    painter.line_segment(
-        [egui::pos2(cx, inner.top()), egui::pos2(cx, inner.bottom())],
-        Stroke::new(1.0_f32, grid),
-    );
-    painter.line_segment(
-        [egui::pos2(inner.left(), cy), egui::pos2(inner.right(), cy)],
-        Stroke::new(1.0_f32, grid),
-    );
-    painter.circle_stroke(egui::pos2(cx, cy), base, Stroke::new(1.0_f32, grid));
+    let ink = figure_ink(look);
+    let custom = look.bg.is_some() || look.fg.is_some();
+    let (guide, border) = if custom {
+        (with_alpha(ink, 85), with_alpha(ink, 140))
+    } else {
+        (with_alpha(c.grid, 150), c.grid)
+    };
+    if look.crosshair {
+        painter.line_segment(
+            [egui::pos2(cx, inner.top()), egui::pos2(cx, inner.bottom())],
+            Stroke::new(1.0_f32, guide),
+        );
+        painter.line_segment(
+            [egui::pos2(inner.left(), cy), egui::pos2(inner.right(), cy)],
+            Stroke::new(1.0_f32, guide),
+        );
+    }
+    painter.circle_stroke(egui::pos2(cx, cy), base, Stroke::new(1.0_f32, guide));
     painter.rect_stroke(
         rect,
         CornerRadius::same(5),
-        Stroke::new(1.0_f32, c.grid),
+        Stroke::new(1.0_f32, border),
         StrokeKind::Inside,
     );
     let Some(frame) = frame else {
@@ -448,10 +543,13 @@ pub(crate) fn paint_figure(
         return;
     }
     if look.trail > 0.01 {
-        for (k, past) in frame.past.iter().take(3).enumerate() {
-            let a = look.trail.powi(k as i32 + 1) * 0.5;
-            if a > 0.01 {
-                draw_figure_xy(painter, inner, past, look, a);
+        // `past` is newest first, so draw backwards to put the older, fainter
+        // ghosts down before the nearer ones. Opacity follows the web wipe:
+        // each 35 ms frame leaves `trail` of the previous frame's brightness.
+        for k in (0..frame.past.len()).rev() {
+            let a = trail_alpha(look.trail, k);
+            if a > 0.015 {
+                draw_figure_xy(painter, inner, &frame.past[k], look, a);
             }
         }
     }
@@ -550,13 +648,26 @@ pub(crate) fn scope_card(
     edits
 }
 
-/// The Lissajous device card body: figure screen, colour grid, presets, mode,
-/// scale, trail, swap and the device's own On switch. Returns the field edits
-/// the player made. The figure draws only while both `active` and `on` hold.
+/// The colour preset the look currently matches, if any. A directly chosen
+/// foreground colour also has to match the preset's grid ink.
+fn lissajous_preset_at(look: &FigureLook) -> Option<usize> {
+    LISSAJOUS_PRESETS.iter().position(|p| {
+        (look.hue - p.hue).abs() < 0.003
+            && (look.level - p.level).abs() < 0.003
+            && look.mode as i64 == p.mode
+            && figure_ink(look) == trace_colour(p.hue, p.level)
+    })
+}
+
+/// The Lissajous device card body: figure screen, colour grid, foreground and
+/// background colours, presets, mode, scale, trail, swap, crosshair and the
+/// device's own On switch. Returns the field edits the player made. The figure
+/// draws only while both `active` and `on` hold.
 pub(crate) fn lissajous_card(
     ui: &mut egui::Ui,
     dev: &Value,
     frame: Option<&ScopeFrame>,
+    device_index: usize,
 ) -> Vec<CardEdit> {
     let orig = lissajous_fields(dev);
     let active = jbool(dev, "active", true);
@@ -577,23 +688,58 @@ pub(crate) fn lissajous_card(
                 look.hue = hue;
                 look.level = level;
             }
+            // Picking from the grid replaces a directly chosen ink colour.
+            look.fg = Some(trace_colour(look.hue, look.level));
         }
     }
     if gresp.hovered() || gresp.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     }
     paint_colour_grid(ui.painter(), grid_rect, look.hue, look.level);
-    ui.add_space(4.0);
+    ui.add_space(3.0);
 
-    let preset_at = LISSAJOUS_PRESETS.iter().position(|p| {
-        (look.hue - p.hue).abs() < 0.003
-            && (look.level - p.level).abs() < 0.003
-            && look.mode as i64 == p.mode
+    // Direct foreground and background colours for the oscilloscope screen.
+    // Rainbow draws its own spectrum, so its foreground picker is disabled.
+    ui.add_enabled_ui(look.mode != 3, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let mut fg = figure_ink(&look);
+            let mut fg_rgb = [fg.r(), fg.g(), fg.b()];
+            ui.label(RichText::new(tr("Foreground")).size(11.0).color(pal().dim));
+            if ui
+                .color_edit_button_srgb(&mut fg_rgb)
+                .on_disabled_hover_text(tr("Rainbow mode uses its own spectrum"))
+                .changed()
+            {
+                fg = Color32::from_rgb(fg_rgb[0], fg_rgb[1], fg_rgb[2]);
+                look.fg = Some(fg);
+            }
+            ui.label(RichText::new(colour_hex(fg)).monospace().size(9.0).color(pal().dim_2));
+        });
     });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        let mut bg = look.bg.unwrap_or(pal().pat_bg);
+        let mut bg_rgb = [bg.r(), bg.g(), bg.b()];
+        ui.label(RichText::new(tr("Background")).size(11.0).color(pal().dim));
+        if ui.color_edit_button_srgb(&mut bg_rgb).changed() {
+            bg = Color32::from_rgb(bg_rgb[0], bg_rgb[1], bg_rgb[2]);
+            look.bg = Some(bg);
+        }
+        ui.label(RichText::new(colour_hex(bg)).monospace().size(9.0).color(pal().dim_2));
+        ui.add_space(6.0);
+        if btn(ui, "Reset", false).clicked() {
+            look.fg = None;
+            look.bg = None;
+        }
+    });
+    ui.add_space(2.0);
+
+    let preset_at = lissajous_preset_at(&look);
     let mut pick_preset: Option<usize> = None;
     ui.horizontal(|ui| {
         ui.label(RichText::new(tr("Preset")).size(11.0).color(pal().dim));
-        egui::ComboBox::from_id_salt("liss_preset")
+        egui::ComboBox::from_id_salt(("liss_preset", device_index))
             .selected_text(
                 preset_at
                     .map(|i| LISSAJOUS_PRESETS[i].name)
@@ -613,13 +759,14 @@ pub(crate) fn lissajous_card(
         let p = &LISSAJOUS_PRESETS[i];
         look.hue = p.hue;
         look.level = p.level;
+        look.fg = Some(trace_colour(p.hue, p.level));
         look.mode = p.mode as usize;
         look.trail = p.trail;
     }
     let mut pick_mode: Option<usize> = None;
     ui.horizontal(|ui| {
         ui.label(RichText::new(tr("Mode")).size(11.0).color(pal().dim));
-        egui::ComboBox::from_id_salt("liss_mode")
+        egui::ComboBox::from_id_salt(("liss_mode", device_index))
             .selected_text(LISSAJOUS_MODES[look.mode])
             .width(ui.available_width())
             .show_ui(ui, |ui| {
@@ -651,6 +798,10 @@ pub(crate) fn lissajous_card(
     if ui.checkbox(&mut swap, tr("Swap")).changed() {
         look.swap = swap;
     }
+    let mut crosshair = look.crosshair;
+    if ui.checkbox(&mut crosshair, tr("Crosshair")).changed() {
+        look.crosshair = crosshair;
+    }
     let mut on = look.on;
     if ui.checkbox(&mut on, tr("On")).changed() {
         look.on = on;
@@ -681,6 +832,17 @@ pub(crate) fn lissajous_card(
     }
     if look.on != orig.on {
         edits.push(CardEdit { key: "on", value: json!(look.on) });
+    }
+    if look.fg != orig.fg {
+        let value = look.fg.map(colour_hex).map_or(Value::Null, |hex| json!(hex));
+        edits.push(CardEdit { key: "fg", value });
+    }
+    if look.bg != orig.bg {
+        let value = look.bg.map(colour_hex).map_or(Value::Null, |hex| json!(hex));
+        edits.push(CardEdit { key: "bg", value });
+    }
+    if look.crosshair != orig.crosshair {
+        edits.push(CardEdit { key: "crosshair", value: json!(look.crosshair) });
     }
     edits
 }
@@ -756,10 +918,14 @@ mod tests {
         assert!((look.scale - 1.0).abs() < 1e-6);
         assert!(!look.swap);
         assert!(look.on);
+        assert!(look.fg.is_none());
+        assert!(look.bg.is_none());
+        assert!(look.crosshair);
         // Stored values out of range are clamped, not trusted.
         let look = lissajous_fields(&json!({
             "hue": 4.0, "level": -2.0, "drawMode": 9, "trail": 3.0, "scale": 0.0,
-            "swapXY": true, "on": false
+            "swapXY": true, "on": false,
+            "fg": "#00FF80", "bg": "#010203", "crosshair": false
         }));
         assert_eq!(look.hue, 1.0);
         assert_eq!(look.level, 0.0);
@@ -768,6 +934,44 @@ mod tests {
         assert_eq!(look.scale, 0.2);
         assert!(look.swap);
         assert!(!look.on);
+        assert_eq!(look.fg, Some(Color32::from_rgb(0, 255, 128)));
+        assert_eq!(look.bg, Some(Color32::from_rgb(1, 2, 3)));
+        assert!(!look.crosshair);
+        assert_eq!(figure_ink(&look), Color32::from_rgb(0, 255, 128));
+        // Invalid or reset colours fall back to the grid ink and theme screen.
+        let bad = lissajous_fields(&json!({
+            "fg": "green", "bg": "#12345", "crosshair": "yes"
+        }));
+        assert!(bad.fg.is_none());
+        assert!(bad.bg.is_none());
+        assert!(bad.crosshair);
+        assert_eq!(figure_ink(&bad), trace_colour(bad.hue, bad.level));
+        let cleared = lissajous_fields(&json!({"fg": null, "bg": null}));
+        assert!(cleared.fg.is_none());
+        assert!(cleared.bg.is_none());
+        assert_eq!(colour_hex(Color32::from_rgb(1, 2, 15)), "#01020f");
+    }
+
+    #[test]
+    fn preset_matching_tracks_the_foreground_colour() {
+        let mut look = lissajous_fields(&json!({}));
+        assert_eq!(lissajous_preset_at(&look), Some(0));
+        look.fg = Some(Color32::from_rgb(1, 2, 3));
+        assert_eq!(lissajous_preset_at(&look), None);
+        look.fg = None;
+        look.mode = 0;
+        assert_eq!(lissajous_preset_at(&look), None);
+    }
+
+    #[test]
+    fn trail_frames_fade_with_the_slider() {
+        assert_eq!(trail_alpha(0.0, 0), 0.0);
+        assert!((trail_alpha(0.5, 0) - 0.5).abs() < 1e-6);
+        assert!((trail_alpha(0.5, 1) - 0.25).abs() < 1e-6);
+        // A short trail drops old ghosts quickly; the longest trail still has
+        // a visible tail at the oldest frame kept by the host stream.
+        assert!(trail_alpha(0.5, 20) < 0.015);
+        assert!(trail_alpha(0.92, SCOPE_TRAIL_FRAMES - 1) > 0.015);
     }
 
     #[test]
@@ -780,8 +984,27 @@ mod tests {
         assert_eq!((blue.r(), blue.g(), blue.b()), (0, 0, 255));
         let ink = trace_colour(0.5, 0.5);
         assert_eq!(ink.a(), 255);
+        // Lightness is 0..1, so the ink keeps its hue instead of clamping to
+        // white the way a 0..100 percentage would.
+        assert!(ink.g() > 120 && ink.b() > 120 && ink.r() < 60, "cyan ink {ink:?}");
+        let green = trace_colour(0.34, 0.72);
+        assert!(green.g() > 150 && green.r() < 80 && green.b() < 80, "green ink {green:?}");
+        let red = trace_colour(0.0, 0.72);
+        assert!(red.r() > 150 && red.g() < 80 && red.b() < 80, "red ink {red:?}");
         // A hue outside 0..1 still lands on the colour wheel.
         let wrapped = trace_colour(1.5, 0.5);
         assert_eq!(wrapped, trace_colour(0.5, 0.5));
+        // The same hex strings the web traceColour() returns.
+        assert_eq!(colour_hex(trace_colour(0.0, 0.0)), "#310202");
+        assert_eq!(colour_hex(trace_colour(0.5, 0.5)), "#07a6a6");
+        assert_eq!(colour_hex(trace_colour(0.34, 0.72)), "#09da11");
+        // Rainbow arcs are coloured at every brightness, not white.
+        for arc in [0usize, 7, 15, 23, 31] {
+            let c = rainbow_colour(arc, 32, 0.72);
+            let max = c.r().max(c.g()).max(c.b());
+            let min = c.r().min(c.g()).min(c.b());
+            assert!(max - min > 80, "arc {arc} colour {c:?}");
+            assert!(max < 250, "arc {arc} clipped to white: {c:?}");
+        }
     }
 }

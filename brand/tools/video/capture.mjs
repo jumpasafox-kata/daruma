@@ -11,7 +11,7 @@
 //
 // Writes stills/<name>.png (2880x1800, i.e. 1440x900 at 2x) and frames/<tag>-NNN.jpg.
 // The sessions follow the demo flow an artist clicks by hand: welcome sheet, 31-EDO
-// and 53-EDO song, chord cursor, Chord wheel (maj, min, 12-EDO), Roll, Spiral walk,
+// and 53-EDO song, chord cursor, Chordomat (maj, min, 12-EDO), Piano Scroll, Spiral walk,
 // Techno 01 with the guide open, Arranger in focus. Hand-drawn overlays in
 // episodes.py use CSS coordinates of the 1440x900 window, so keep the viewport.
 import { chromium } from 'playwright-core';
@@ -71,7 +71,7 @@ async function shot(page, name, keep = false) {
   console.log('still', name);
 }
 
-// Chord wheel slots sit on a ring of radius 202 in the 480x480 canvas; slot 1 is maj, 2 is min.
+// Chordomat slots sit on a ring of radius 202 in the 480x480 canvas; slot 1 is maj, 2 is min.
 async function wheelSlot(page, i, n = 20) {
   const r = await page.evaluate(() => {
     const c = document.querySelector('canvas.cw-canvas');
@@ -79,7 +79,7 @@ async function wheelSlot(page, i, n = 20) {
     const b = c.getBoundingClientRect();
     return { x: b.x, y: b.y, w: b.width, h: b.height };
   });
-  if (!r) throw new Error('no chord wheel canvas');
+  if (!r) throw new Error('no Chordomat canvas');
   const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
   return { x: r.x + r.w * (0.5 + (Math.cos(a) * 202) / 480), y: r.y + r.h * (0.5 + (Math.sin(a) * 202) / 480) };
 }
@@ -129,8 +129,8 @@ await session('grid', async () => {
   await ctx.close();
 });
 
-// ---- 2. Chord wheel stills: cursor, maj, min, written chord in the Roll, 12-EDO maj
-await session('chord wheel', async () => {
+// ---- 2. Chordomat stills: cursor, maj, min, written chord in the Scroll, 12-EDO maj
+await session('Chordomat', async () => {
   const first = await fresh();
   try {
     const { page } = first;
@@ -143,7 +143,7 @@ await session('chord wheel', async () => {
     p = await wheelSlot(page, 2); await page.mouse.move(p.x, p.y); await page.waitForTimeout(700); await shot(page, 'wheel-min', true);
     p = await wheelSlot(page, 1); await page.mouse.move(p.x, p.y); await page.waitForTimeout(650);
     await page.mouse.click(p.x, p.y); await page.waitForTimeout(700);       // writes the chord at the cursor
-    await page.getByRole('button', { name: /^Roll$/ }).first().click(); await page.waitForTimeout(900);
+    await page.getByRole('button', { name: /^Scroll$/ }).first().click(); await page.waitForTimeout(900);
     await shot(page, 'chord-roll');
   } finally {
     await first.ctx.close();

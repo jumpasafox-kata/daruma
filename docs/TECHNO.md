@@ -140,7 +140,7 @@ The bass is on the offbeats so the kick owns the downbeats. That space is the gr
 ### Write the stab
 
 1. Select instrument `03` Pluck.
-2. Open the **Roll** (⌘3).
+2. Open the **Scroll** (⌘3).
 3. Select the Lead track.
 4. Go to row 6. Click three notes on that row: C3 (36), Eb3 (39) and G3 (43). That is a C minor triad.
 5. Drag the bottom edge of the bars up to make a short gate, or select the cell and use **Studio → Timing → Length** `2` or `3` ticks, then **Set gate**.
@@ -148,7 +148,7 @@ The bass is on the offbeats so the kick owns the downbeats. That space is the gr
 
 One stab per bar is plenty. In bar 2, try the same shape on Ab at row 26 or row 30: Ab2 (32), C3 (36), Eb3 (39). Leave the other bars empty.
 
-You can also use the **Chord wheel** (⌘K) to explore shapes and write a chord at the cursor. The Roll is the direct way to place the three notes yourself.
+You can also use **Chordomat** (⌘K) to explore shapes and write the whole chord on the selected track. The Scroll is the direct way to place the three notes yourself.
 
 ### Hear the loop
 
@@ -340,8 +340,8 @@ Daruma's point is any-EDO tuning. The same track works in 31-EDO with a differen
 
 1. Open the **Tuning** panel.
 2. Under **Equal division**, click `31`. The step is about 38.7 cents; the octave has 31 keys instead of 12.
-3. Use the **Spiral** (⌘J) to play and write notes. Click a key, or use `[` and `]` to walk, `{` and `}` to jump an octave, and `Shift+Enter` to write the hovered key.
-4. Use the **Chord wheel** (⌘K) to find near-just triads. The wheel draws each shape as its Lissajous figure in the loaded tuning, so a 31-EDO third looks and sounds different from a 12-EDO third.
+3. Use **Snail Keys** (⌘J) to play and write notes. Click a key, or use `[` and `]` to walk, `{` and `}` to jump an octave, and `Shift+Enter` to write the hovered key.
+4. Use **Chordomat** (⌘K) to find near-just triads. It draws each shape as its Lissajous figure in the loaded tuning, so a 31-EDO third looks and sounds different from a 12-EDO third.
 5. Keep the drums simple. The kick, snare and hats are pitch-based too, so their note numbers now mean different degrees. Tune the kick by ear; try the same note and then a few steps lower.
 6. Write a lead with adjacent degrees. The small steps create a slow drift that is hard to get in 12-EDO. Leave space between the notes so the tuning is heard.
 7. Use the same arrangement and mix. The 31-EDO version can be a B-side or a break section.
@@ -376,9 +376,9 @@ The app opens on the 31-EDO demo **Harmonics**. **Tutorial 02 · 31 Steps of Col
 | ⌘S / ⇧⌘S | Save / Save As |
 | ⇧⌘E | Export |
 | F1 | Guide: workflow, manual, keymap |
-| ⌘1 / ⌘2 / ⌘3 | Pattern / Arranger / Roll |
-| ⌘K | Chord wheel |
-| ⌘J | Spiral keyboard |
+| ⌘1 / ⌘2 / ⌘3 | Pattern / Arranger / Scroll |
+| ⌘K | Chordomat |
+| ⌘J | Snail Keys |
 | ⌘E / ⌘G | Euclid / PolyMetatron |
 | Alt+R | Automation record |
 | ⌘Z / ⇧⌘Z | Undo / redo |

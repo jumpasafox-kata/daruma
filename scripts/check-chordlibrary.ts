@@ -16,7 +16,13 @@ import {
   writeFor,
   type ProgressionStep,
 } from '../src/chordlibrary';
-import { CHORDS, DEFAULT_WRITE, SCALE_CHORD_ID, writeChordTracks } from '../src/chords';
+import {
+  CHORDS,
+  DEFAULT_WRITE,
+  SCALE_CHORD_ID,
+  noteLengthTicks,
+  writeChordCell,
+} from '../src/chords';
 import { makePattern } from '../src/song';
 import { writeProgression } from '../src/progressionwriter';
 import { edoTuning } from '../src/tuning';
@@ -94,8 +100,18 @@ const oldChordRow = [
   { note: null, chord: undefined, inst: null },
   { note: null, chord: undefined, inst: null },
 ];
-writeChordTracks(oldChordRow, [0, 1, 2], 0, maj, t, 0, DEFAULT_WRITE);
-check('A chord write clears the old extra voices', oldChordRow[0]?.chord === undefined);
+writeChordCell(oldChordRow, 0, 0, maj, t, 0, DEFAULT_WRITE, 1, 12);
+check(
+  'A chord write stays on the selected track and clears the old extra voices',
+  oldChordRow[0]?.chord === undefined &&
+    oldChordRow[0]?.len === 12 &&
+    oldChordRow[1]?.note === null &&
+    oldChordRow[2]?.note === null,
+);
+writeChordCell(oldChordRow, 0, 0, maj, t, 0, DEFAULT_WRITE, 1);
+check('Auto removes the explicit gate from the written cell', oldChordRow[0]?.len === undefined);
+check('The default length is Auto', DEFAULT_WRITE.length === 'auto' && noteLengthTicks('auto', 6) === undefined);
+check('Note length converts rows to ticks at the current speed', noteLengthTicks('half', 6) === 3 && noteLengthTicks('1', 6) === 6 && noteLengthTicks('4', 6) === 24);
 
 const suggestions = suggestNext(t, maj, 0, 4);
 check('Suggestions are produced', suggestions.length > 0);
@@ -119,13 +135,65 @@ const written = writeProgression(
     baseRoot: 0,
     startTrack: 0,
     instrument: 0,
-    chordWrite: DEFAULT_WRITE,
+    chordWrite: { ...DEFAULT_WRITE, length: '4' },
+    speed: 6,
     trackVoices: [1, 1, 1, 1],
   },
 );
 check('A progression writes one copy per step', written.patterns.length === 2);
-check('A progression copy replaces old chord voices', written.patterns[0]?.rows[0]?.[0]?.chord === undefined && written.patterns[0]?.rows[0]?.[0]?.note !== null);
+check(
+  'A progression carries the selected note length into its copied chord cell',
+  written.patterns[0]?.rows[0]?.[0]?.len === 24 && written.patterns[1]?.rows[0]?.[0]?.len === 24,
+);
+check(
+  'A progression copy writes the whole chord into one cell on the selected track',
+  written.patterns[0]?.rows[0]?.[0]?.note === 4 &&
+    written.patterns[0]?.rows[0]?.[0]?.chord?.join(',') === '12,19' &&
+    written.patterns[0]?.rows[0]?.[1]?.note === null &&
+    written.patterns[0]?.rows[0]?.[0]?.voiceSpan === undefined &&
+    written.voices === 3,
+);
 check('A progression does not mutate its source pattern', source.rows[0]?.[0]?.note === 10 && source.rows[0]?.[0]?.chord?.join(',') === '12,14');
+source.rows[0]![0]!.len = 99;
+const autoCopy = writeProgression(
+  source,
+  { id: 'p2', name: 'Auto', steps: [{ chord: { ...saved, start: 0 }, motion: 0 }], savedAt: 0 },
+  {
+    tuning: t,
+    baseRoot: 0,
+    startTrack: 0,
+    instrument: 0,
+    chordWrite: DEFAULT_WRITE,
+    speed: 6,
+    trackVoices: [1, 1, 1, 1],
+  },
+);
+check('Auto progression copies clear a cloned explicit gate', autoCopy.patterns[0]?.rows[0]?.[0]?.len === undefined && source.rows[0]?.[0]?.len === 99);
+const moved = writeProgression(
+  makePattern(4, 3, 'Selected target'),
+  {
+    id: 'p2',
+    name: 'Selected',
+    steps: [{ chord: { ...saved, start: 2, step: 2 }, motion: 0 }],
+    savedAt: 0,
+  },
+  {
+    tuning: t,
+    baseRoot: 0,
+    startTrack: 1,
+    instrument: 0,
+    chordWrite: DEFAULT_WRITE,
+    speed: 6,
+    trackVoices: [1, 1, 1],
+  },
+);
+check(
+  'A progression ignores an old saved start track and stays on the selected track',
+  moved.patterns[0]?.rows[0]?.[1]?.note === 4 &&
+    moved.patterns[0]?.rows[0]?.[1]?.chord?.join(',') === '12,19' &&
+    moved.patterns[0]?.rows[0]?.[0]?.note === null &&
+    moved.patterns[0]?.rows[0]?.[2]?.note === null,
+);
 const wide = makePattern(6, 4, 'Wide chord');
 for (let i = 0; i < 5; i++) wide.rows[0]![i] = { note: 10 + i, inst: 0, vol: null, fx: null };
 const wideWritten = writeProgression(
@@ -137,12 +205,19 @@ const wideWritten = writeProgression(
     startTrack: 0,
     instrument: 0,
     chordWrite: DEFAULT_WRITE,
+    speed: 6,
     trackVoices: [1, 1, 1, 1, 1, 1],
   },
 );
 check(
-  'A smaller chord clears the old upper voices',
-  wideWritten.patterns[0]?.rows[0]?.[3]?.note === null && wideWritten.patterns[0]?.rows[0]?.[4]?.note === null,
+  'A progression keeps the whole chord in one cell and leaves neighbouring tracks alone',
+  wideWritten.patterns[0]?.rows[0]?.[0]?.note === 4 &&
+    wideWritten.patterns[0]?.rows[0]?.[0]?.chord?.join(',') === '12,19' &&
+    wideWritten.patterns[0]?.rows[0]?.[0]?.voiceSpan === undefined &&
+    wideWritten.patterns[0]?.rows[0]?.[1]?.note === 11 &&
+    wideWritten.patterns[0]?.rows[0]?.[2]?.note === 12 &&
+    wideWritten.patterns[0]?.rows[0]?.[3]?.note === 13 &&
+    wideWritten.patterns[0]?.rows[0]?.[4]?.note === 14,
 );
 check('Suggestions do not repeat the current chord', suggestions.every((s) => !(s.shape.id === 'maj' && Math.abs(s.motion) < 1e-6)));
 check('Suggestions stay in the offered root range', suggestions.every((s) => s.motion >= -4 && s.motion <= 4));

@@ -502,6 +502,23 @@ fn default_cell() -> Value {
     empty_cell()
 }
 
+/// Whether a cell holds anything beyond its empty defaults. Used when shifting
+/// or duplicating rows so an already empty lane does not create an undo step.
+fn cell_has_content(cell: &Value) -> bool {
+    let Some(obj) = cell.as_object() else {
+        return false;
+    };
+    obj.iter().any(|(key, value)| {
+        if value.is_null() {
+            return false;
+        }
+        if key == "chord" {
+            return value.as_array().is_some_and(|a| !a.is_empty());
+        }
+        true
+    })
+}
+
 /// Most notes one cell can hold, matching the HTML song model.
 pub const MAX_VOICES: usize = 8;
 
@@ -549,9 +566,13 @@ pub fn cell_length_ticks(cell: &Value) -> Option<i64> {
 
 /// The end a new note takes when the pointer is dragged after an empty click.
 pub fn drawn_end(start: f64, pointer: f64, speed: f64, lines: usize) -> f64 {
+    // Snap the length itself to whole ticks from the note's own start, not to
+    // an absolute row tick. A swung or micro-timed head then gets the exact
+    // gate the preview draws, with no half-tick drift on release.
     let s = speed.round().max(1.0);
-    let snapped = (pointer * s).round() / s;
-    (start + 1.0 / s).max(snapped.min(lines as f64))
+    let max_len = ((lines as f64 - start) * s + 1e-9).floor().max(1.0);
+    let len = ((pointer - start) * s).round().clamp(1.0, max_len);
+    start + len / s
 }
 
 /// Which time edge of a bar a fractional row is on.
@@ -1433,10 +1454,18 @@ impl Project {
             .find_map(|row| row.get(track)?.get("inst")?.as_u64())
     }
 
+    /// The instrument a new track starts on, before any cell names one. It is
+    /// only an editor hint; playback still follows the cell instrument column.
+    pub fn track_default_inst(&self, track: usize) -> Option<u64> {
+        self.json["tracks"][track]
+            .get("defaultInst")
+            .and_then(|v| v.as_u64())
+    }
+
     /// The instrument the editor should show for a track cursor: its route,
     /// then the cell under the cursor, then the first instrument written on
-    /// the track in this pattern. Numbers past the song's instruments are
-    /// skipped.
+    /// the track in this pattern, then the new-track default. Numbers past the
+    /// song's instruments are skipped.
     pub fn edit_instrument_for_track(
         &self,
         pattern: usize,
@@ -1448,6 +1477,7 @@ impl Project {
             self.track_inst(track),
             self.cell_inst(pattern, row, track),
             self.first_inst_on_track(pattern, track),
+            self.track_default_inst(track),
         ]
         .into_iter()
         .flatten()
@@ -1979,7 +2009,19 @@ impl Project {
         })
     }
 
-    pub fn add_instrument(&mut self, name: &str) -> usize {
+    /// Add a track that starts on an instrument. The track carries the
+    /// instrument's name, is appended to every pattern and gets the default
+    /// strip settings. `defaultInst` is only an editor hint, not a route that
+    /// overrides the Pattern instrument column.
+    fn add_track_for_instrument(&mut self, inst: usize, name: &str) -> usize {
+        let track = self.add_track(name);
+        if let Some(obj) = self.json["tracks"].get_mut(track).and_then(|t| t.as_object_mut()) {
+            obj.insert("defaultInst".to_string(), json!(inst));
+        }
+        track
+    }
+
+    fn add_instrument_only(&mut self, name: &str) -> usize {
         if !self.json.get("instruments").is_some_and(|v| v.is_array()) {
             self.json["instruments"] = json!([]);
         }
@@ -1996,7 +2038,19 @@ impl Project {
         n
     }
 
-    pub fn duplicate_instrument(&mut self, index: usize) -> Option<usize> {
+    /// Add an oscillator instrument and a track for it, widening every pattern
+    /// so the new lane shows in the tracker, piano scroll and mixer. Returns
+    /// `(instrument, track)`.
+    pub fn add_instrument(&mut self, name: &str) -> (usize, usize) {
+        let inst = self.add_instrument_only(name);
+        let name = self.instrument_name(inst);
+        let track = self.add_track_for_instrument(inst, &name);
+        (inst, track)
+    }
+
+    /// Duplicate an instrument and add a track for the copy. Returns
+    /// `(instrument, track)`.
+    pub fn duplicate_instrument(&mut self, index: usize) -> Option<(usize, usize)> {
         if index >= self.instrument_count() {
             return None;
         }
@@ -2005,7 +2059,8 @@ impl Project {
         copy["name"] = json!(name);
         let at = self.instrument_count();
         self.json["instruments"].as_array_mut()?.push(copy);
-        Some(at)
+        let track = self.add_track_for_instrument(at, &name);
+        Some((at, track))
     }
 
     /// Remove an instrument and clear or renumber every cell that names it.
@@ -2016,6 +2071,27 @@ impl Project {
         }
         if let Some(arr) = self.json["instruments"].as_array_mut() {
             arr.remove(index);
+        }
+        // Track routes and new-track defaults follow the same renumbering as
+        // the pattern cells. A lane whose hint or route is cleared stays as a
+        // plain track.
+        for tr in 0..self.track_count_song() {
+            for key in ["inst", "defaultInst"] {
+                let route = self.json["tracks"][tr]
+                    .get(key)
+                    .and_then(|v| v.as_u64());
+                match route {
+                    Some(r) if r as usize == index => {
+                        if let Some(obj) = self.json["tracks"][tr].as_object_mut() {
+                            obj.remove(key);
+                        }
+                    }
+                    Some(r) if r as usize > index => {
+                        self.json["tracks"][tr][key] = json!(r - 1);
+                    }
+                    _ => {}
+                }
+            }
         }
         for p in 0..self.pattern_count() {
             let rows = self.pattern_rows(p);
@@ -2697,6 +2773,86 @@ impl Project {
         true
     }
 
+    /// Write a whole chord into one cell of one track: the root in `note`, the
+    /// rest in `chord`, capped at MAX_VOICES. Raises the track's voice count to
+    /// fit, keeps an occupied cell's instrument, and returns how many voices
+    /// were written. The tracks after the selected one are left alone.
+    ///
+    /// `len` sets the explicit gate in ticks; None removes any old gate (Auto).
+    pub fn set_chord_cell(
+        &mut self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+        degrees: &[f64],
+        inst: u64,
+        len: Option<i64>,
+    ) -> usize {
+        if track >= self.track_count_song()
+            || self.json["tracks"].get(track).is_none_or(|t| !t.is_object())
+            || row >= self.pattern_rows(pattern)
+        {
+            return 0;
+        }
+        let keep = degrees.len().min(MAX_VOICES);
+        if keep == 0 {
+            return 0;
+        }
+        let Some(cell) = self.cell_mut(pattern, row, track) else {
+            return 0;
+        };
+        if !cell.is_object() {
+            *cell = empty_cell();
+        }
+        if let Some(obj) = cell.as_object_mut() {
+            obj.remove("voiceSpan");
+            obj.insert("note".into(), json!(degrees[0]));
+            if keep > 1 {
+                obj.insert("chord".into(), json!(degrees[1..keep].to_vec()));
+            } else {
+                obj.remove("chord");
+            }
+            if obj.get("inst").is_none_or(|v| v.is_null()) {
+                obj.insert("inst".into(), json!(inst));
+            }
+            if obj.get("vol").is_none_or(|v| v.is_null()) {
+                obj.insert("vol".into(), json!(48));
+            }
+            if let Some(l) = len {
+                obj.insert("len".into(), json!(l.max(1)));
+            } else {
+                obj.remove("len");
+            }
+        }
+        if keep > self.track_voices(track) {
+            self.set_track_voices(track, keep);
+        }
+        keep
+    }
+
+    /// Set one cell's explicit gate in ticks, or remove it with None so the
+    /// tracker rule (until the next event on the track) applies again.
+    pub fn set_cell_len(
+        &mut self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+        len: Option<i64>,
+    ) -> bool {
+        let Some(cell) = self.cell_mut(pattern, row, track) else {
+            return false;
+        };
+        if !cell.is_object() {
+            return false;
+        }
+        if let Some(l) = len {
+            cell["len"] = json!(l.max(1));
+        } else if let Some(obj) = cell.as_object_mut() {
+            obj.remove("len");
+        }
+        true
+    }
+
     pub fn set_cell_inst(&mut self, pattern: usize, row: usize, track: usize, inst: Option<u64>) -> bool {
         let Some(cell) = self.cell_mut(pattern, row, track) else {
             return false;
@@ -2765,6 +2921,140 @@ impl Project {
         true
     }
 
+    /// Whether inserting or deleting a row at `row` would move any content in
+    /// the cursor track (Some) or across every track (None).
+    pub fn row_edit_changes(&self, pattern: usize, row: usize, track: Option<usize>) -> bool {
+        let tracks = self.track_count(pattern);
+        let Some(rows) = self.json["patterns"]
+            .get(pattern)
+            .and_then(|p| p.get("rows"))
+            .and_then(|r| r.as_array())
+        else {
+            return false;
+        };
+        if tracks == 0 || row >= rows.len() {
+            return false;
+        }
+        rows.iter().skip(row).any(|line| {
+            line.as_array().is_some_and(|cells| {
+                cells.iter().take(tracks).enumerate().any(|(t, cell)| {
+                    track.is_none_or(|wanted| wanted == t) && cell_has_content(cell)
+                })
+            })
+        })
+    }
+
+    /// Insert an empty row at `row` on one track, or on every track when
+    /// `track` is None. Rows below move one step down; the last row falls off.
+    pub fn insert_row(&mut self, pattern: usize, row: usize, track: Option<usize>) -> bool {
+        if !self.row_edit_changes(pattern, row, track) {
+            return false;
+        }
+        let tracks = self.track_count(pattern);
+        let Some(rows) = self.json["patterns"]
+            .get_mut(pattern)
+            .and_then(|p| p.get_mut("rows"))
+            .and_then(|r| r.as_array_mut())
+        else {
+            return false;
+        };
+        let lines = rows.len();
+        if let Some(t) = track {
+            if t >= tracks {
+                return false;
+            }
+            for r in (row + 1..lines).rev() {
+                let prev = rows[r - 1]
+                    .as_array()
+                    .and_then(|cells| cells.get(t))
+                    .cloned()
+                    .unwrap_or_else(default_cell);
+                if let Some(cells) = rows[r].as_array_mut() {
+                    if t < cells.len() {
+                        cells[t] = prev;
+                    }
+                }
+            }
+            if let Some(cells) = rows[row].as_array_mut() {
+                if t < cells.len() {
+                    cells[t] = default_cell();
+                }
+            }
+        } else {
+            for r in (row + 1..lines).rev() {
+                rows[r] = rows[r - 1].clone();
+            }
+            rows[row] = Value::Array((0..tracks).map(|_| default_cell()).collect());
+        }
+        true
+    }
+
+    /// Delete the row at `row` on one track, or on every track when `track` is
+    /// None. Rows below move one step up; a blank row fills the freed end.
+    pub fn delete_row(&mut self, pattern: usize, row: usize, track: Option<usize>) -> bool {
+        if !self.row_edit_changes(pattern, row, track) {
+            return false;
+        }
+        let tracks = self.track_count(pattern);
+        let Some(rows) = self.json["patterns"]
+            .get_mut(pattern)
+            .and_then(|p| p.get_mut("rows"))
+            .and_then(|r| r.as_array_mut())
+        else {
+            return false;
+        };
+        let lines = rows.len();
+        if let Some(t) = track {
+            if t >= tracks {
+                return false;
+            }
+            for r in row..lines - 1 {
+                let next = rows[r + 1]
+                    .as_array()
+                    .and_then(|cells| cells.get(t))
+                    .cloned()
+                    .unwrap_or_else(default_cell);
+                if let Some(cells) = rows[r].as_array_mut() {
+                    if t < cells.len() {
+                        cells[t] = next;
+                    }
+                }
+            }
+            if let Some(cells) = rows[lines - 1].as_array_mut() {
+                if t < cells.len() {
+                    cells[t] = default_cell();
+                }
+            }
+        } else {
+            for r in row..lines - 1 {
+                rows[r] = rows[r + 1].clone();
+            }
+            rows[lines - 1] = Value::Array((0..tracks).map(|_| default_cell()).collect());
+        }
+        true
+    }
+
+    /// Clone one cell to the next edit step on the same track. Returns the
+    /// destination row, or None when the cell is empty or has no room below.
+    pub fn duplicate_cell(&mut self, pattern: usize, row: usize, track: usize, step: usize) -> Option<usize> {
+        let lines = self.pattern_rows(pattern);
+        let tracks = self.track_count(pattern);
+        if row >= lines || track >= tracks {
+            return None;
+        }
+        let target = (row + step.max(1)).min(lines.saturating_sub(1));
+        if target <= row {
+            return None;
+        }
+        let src = self.cell_value(pattern, row, track)?.clone();
+        if !cell_has_content(&src) {
+            return None;
+        }
+        let dest = self.cell_mut(pattern, target, track)?;
+        *dest = src;
+        Some(target)
+    }
+
     /// Clear every field on one track of a pattern: note, instrument, volume
     /// and FX.
     pub fn clear_track(&mut self, pattern: usize, track: usize) -> bool {
@@ -2802,6 +3092,11 @@ impl Project {
                 .iter()
                 .any(|k| cell.get(*k).is_some_and(|v| !v.is_null()))
         })
+    }
+
+    /// True when the cell holds any note, effect, timing or attack data.
+    pub fn cell_has_content_at(&self, pattern: usize, row: usize, track: usize) -> bool {
+        self.cell_value(pattern, row, track).is_some_and(cell_has_content)
     }
 
     pub fn set_track_voices(&mut self, track: usize, voices: usize) -> bool {
@@ -3193,9 +3488,58 @@ impl Project {
         changed
     }
 
+    /// Project what a drag-move will do to its destination cell without
+    /// changing the pattern: join an existing chord cell, or replace it and
+    /// carry the source gate clamped by the destination start (swing included)
+    /// to the pattern end. Returns (joins, end) for the drag ghost.
+    pub fn move_drop_end(
+        &self,
+        pattern: usize,
+        from_row: usize,
+        from_track: usize,
+        from_degree: f64,
+        to_row: usize,
+        to_track: usize,
+        to_degree: f64,
+    ) -> Option<(bool, f64)> {
+        let from_notes = self.cell_notes(pattern, from_row, from_track);
+        if !from_notes.iter().any(|n| (n - from_degree).abs() < 0.5) {
+            return None;
+        }
+        let target_notes = self.cell_notes(pattern, to_row, to_track);
+        let to_cell = self.cell_value(pattern, to_row, to_track)?;
+        let voices = self.track_voices(to_track);
+        let to_has_root = to_cell
+            .get("note")
+            .and_then(|v| v.as_f64())
+            .is_some_and(|n| n >= 0.0);
+        if target_notes.iter().any(|n| (n - to_degree).abs() < 0.5) {
+            return Some((true, self.bar_end_at(pattern, to_track, to_row)));
+        }
+        let joins = !target_notes.is_empty() && to_has_root && target_notes.len() < voices;
+        if joins {
+            return Some((true, self.bar_end_at(pattern, to_track, to_row)));
+        }
+        let from_cell = self.cell_value(pattern, from_row, from_track)?;
+        let speed = self.speed().max(1.0);
+        let at = cell_start_ticks(from_cell, speed) as f64;
+        let dest_start = to_row as f64 + (at + self.swing_ticks(to_track, to_row)) / speed;
+        let source_start = self.start_of_row(pattern, from_track, from_row);
+        let source_end = self.bar_end_at(pattern, from_track, from_row);
+        let fallback = (((source_end - source_start) * speed).round()).max(1.0) as i64;
+        let raw = cell_length_ticks(from_cell)
+            .or_else(|| self.bar_hold(pattern, from_track, from_row))
+            .unwrap_or(fallback)
+            .max(1);
+        let rows = self.pattern_rows(pattern) as f64;
+        let room = (((rows - dest_start) * speed + 1e-9).floor().max(1.0)) as i64;
+        let len = raw.min(room);
+        Some((false, dest_start + len as f64 / speed))
+    }
+
     /// Move one voice to another row and pitch, keeping the cell's instrument,
     /// volume and effect. On a polyphonic destination the voice joins the chord;
-    /// on a monophonic one it replaces what was there.
+    /// a monophonic or full destination replaces it with the moved voice.
     pub fn move_note_at(
         &mut self,
         pattern: usize,
@@ -3271,7 +3615,36 @@ impl Project {
                     .cloned()
             })
             .collect();
-        let target_was_empty = target_notes.is_empty();
+        let to_has_root = self
+            .cell_value(pattern, to_row, to_track)
+            .and_then(|c| c.get("note"))
+            .and_then(|v| v.as_f64())
+            .is_some_and(|n| n >= 0.0);
+        // Only a voice joining a chord with room shares that cell's timing.
+        // A fresh, monophonic or full destination is replaced by the moved
+        // voice, so it carries the source timing and length.
+        let joins = !target_notes.is_empty() && to_has_root && target_notes.len() < voices;
+        // An untagged source becomes an explicit gate of its current drawn
+        // length, so dropping a bar does not resize it to the destination's
+        // next event. Clamp it at the pattern end from the destination start,
+        // including the destination row's swing and the source micro-time.
+        let mut carried_len = timing[1]
+            .clone()
+            .or_else(|| self.bar_hold(pattern, from_track, from_row).map(|l| json!(l)));
+        if let Some(raw) = carried_len.as_ref().and_then(|v| v.as_i64()) {
+            let speed = self.speed().max(1.0);
+            let at = timing[0]
+                .as_ref()
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as f64;
+            let dest_start =
+                to_row as f64 + (at + self.swing_ticks(to_track, to_row)) / speed;
+            let rows = self.pattern_rows(pattern) as f64;
+            let room = (((rows - dest_start) * speed + 1e-9).floor().max(1.0)) as i64;
+            if raw > room {
+                carried_len = Some(json!(room));
+            }
+        }
         self.detach_note(pattern, from_row, from_track, from_degree);
         let Some(to) = self.cell_mut(pattern, to_row, to_track) else {
             return false;
@@ -3279,9 +3652,10 @@ impl Project {
         if !to.is_object() {
             *to = empty_cell();
         }
-        if target_was_empty || voices == 1 {
+        if !joins {
             if let Some(o) = to.as_object_mut() {
                 for (k, v) in ["at", "len", "dup"].iter().zip(timing) {
+                    let v = if *k == "len" { carried_len.clone() } else { v };
                     match v {
                         Some(val) => {
                             o.insert((*k).to_string(), val);
@@ -3291,14 +3665,10 @@ impl Project {
                         }
                     }
                 }
-            }
-        }
-        let root = to.get("note").and_then(|v| v.as_f64());
-        if root.is_none_or(|n| n < 0.0) || target_notes.len() >= voices {
-            to["note"] = json!(target_degree);
-            if let Some(o) = to.as_object_mut() {
                 o.remove("chord");
+                o.remove("voiceSpan");
             }
+            to["note"] = json!(target_degree);
         } else {
             let mut chord: Vec<Value> = to
                 .get("chord")
@@ -3470,23 +3840,42 @@ impl Project {
         true
     }
 
-    /// The explicit gate that holds the last sounding note's current end when a
-    /// new note is added on a free row below it.
-    pub fn gate_before_add(
+    /// A cell's own gate that pins its current bar end, if it has notes and no
+    /// explicit gate yet. A chord cell shares one end, so an attack on one
+    /// voice uses this to keep the other voices' bar from being shortened.
+    pub fn bar_hold(&self, pattern: usize, track: usize, row: usize) -> Option<i64> {
+        let cell = self.cell_value(pattern, row, track)?;
+        if self.cell_notes(pattern, row, track).is_empty() || cell_length_ticks(cell).is_some() {
+            return None;
+        }
+        let speed = self.speed().max(1.0);
+        let start = self.start_of_row(pattern, track, row);
+        let end = self.bar_end_at(pattern, track, row);
+        let len = ((end - start) * speed).round() as i64;
+        if len < 1 {
+            return None;
+        }
+        Some(len)
+    }
+
+    /// The gate that keeps the last sounding note before `row` at its current
+    /// end. `skip_row` ignores one row, so a relocation can ask about its
+    /// destination without counting the event that is leaving the source.
+    pub fn gate_before_row(
         &self,
         pattern: usize,
         track: usize,
         row: usize,
+        skip_row: Option<usize>,
     ) -> Option<(usize, i64)> {
         if row == 0 {
             return None;
         }
-        let target = self.cell_value(pattern, row, track)?;
-        if target.get("note").is_some_and(|v| !v.is_null()) {
-            return None;
-        }
         let mut source: Option<usize> = None;
         for r in (0..row).rev() {
+            if Some(r) == skip_row {
+                continue;
+            }
             if self
                 .cell_value(pattern, r, track)
                 .and_then(|c| c.get("note"))
@@ -3497,32 +3886,141 @@ impl Project {
             }
         }
         let source = source?;
-        let cell = self.cell_value(pattern, source, track)?;
-        let notes = self.cell_notes(pattern, source, track);
-        if notes.is_empty() || cell_length_ticks(cell).is_some() {
+        let len = self.bar_hold(pattern, track, source)?;
+        Some((source, len))
+    }
+
+    /// The explicit gate that keeps the last note before `row` at its current
+    /// end when a new note is written there. A cell that already sounds a note
+    /// is a chord add or retrigger and keeps the event boundary itself. Mono
+    /// instruments and full chords do not exempt the bar above: the roll keeps
+    /// every note's drawn length independent of its neighbours.
+    pub fn gate_before_add(
+        &self,
+        pattern: usize,
+        track: usize,
+        row: usize,
+    ) -> Option<(usize, i64)> {
+        if !self.cell_notes(pattern, row, track).is_empty() {
             return None;
         }
-        let cell_inst = self.cell_inst(pattern, source, track).map(|i| i as usize);
-        let track_inst = self.json["tracks"]
-            .get(track)
-            .and_then(|t| t.get("inst"))
-            .and_then(|v| v.as_u64())
-            .map(|i| i as usize);
-        if let Some(inst) = track_inst.or(cell_inst) {
-            if self.instrument_mono(inst) {
-                return None;
+        self.gate_before_row(pattern, track, row, None)
+    }
+
+    /// Gate holds `(row, track, len)` that keep the surviving notes before
+    /// erased voices at their current ends. A cell that keeps a chord voice
+    /// does not change the event boundary, so it asks for no hold.
+    pub fn erase_holds(
+        &self,
+        pattern: usize,
+        notes: &[(usize, usize, f64)],
+    ) -> Vec<(usize, usize, i64)> {
+        let mut cells: std::collections::BTreeMap<(usize, usize), Vec<f64>> =
+            std::collections::BTreeMap::new();
+        for (row, track, degree) in notes {
+            let degrees = cells.entry((*track, *row)).or_default();
+            if !degrees.iter().any(|d| (*d - *degree).abs() < 0.5) {
+                degrees.push(*degree);
             }
         }
-        if notes.len() >= self.track_voices(track) {
-            return None;
+        let mut out: Vec<(usize, usize, i64)> = Vec::new();
+        for ((track, row), degrees) in cells {
+            let sounding = self.cell_notes(pattern, row, track);
+            if sounding.is_empty() {
+                continue;
+            }
+            let hit = sounding
+                .iter()
+                .filter(|n| degrees.iter().any(|d| (**n - *d).abs() < 0.5))
+                .count();
+            if hit == 0 || hit != sounding.len() {
+                continue;
+            }
+            let Some((hold_row, len)) = self.gate_before_row(pattern, track, row, None) else {
+                continue;
+            };
+            if !out.iter().any(|(r, t, _)| *r == hold_row && *t == track) {
+                out.push((hold_row, track, len));
+            }
         }
-        let speed = self.speed().max(1.0);
-        let start = self.start_of_row(pattern, track, source);
-        let end = self.bar_end_at(pattern, track, source);
-        if end <= row as f64 {
-            return None;
+        out
+    }
+
+    /// Gate holds around a move: at the source when its last voice leaves and
+    /// at the destination when its event boundary changes.
+    pub fn move_holds(
+        &self,
+        pattern: usize,
+        from_row: usize,
+        from_track: usize,
+        from_degree: f64,
+        to_row: usize,
+        to_track: usize,
+        to_degree: f64,
+    ) -> Vec<(usize, usize, i64)> {
+        if from_row == to_row && from_track == to_track {
+            return Vec::new();
         }
-        Some((source, ((end - start) * speed).round().max(1.0) as i64))
+        let from_notes = self.cell_notes(pattern, from_row, from_track);
+        if !from_notes.iter().any(|n| (*n - from_degree).abs() < 0.5) {
+            return Vec::new();
+        }
+        let source_empties = from_notes.len() == 1;
+        let target_notes = self.cell_notes(pattern, to_row, to_track);
+        let duplicate = target_notes.iter().any(|n| (*n - to_degree).abs() < 0.5);
+        // A full chord cell is replaced by the moved voice, so its start may
+        // change and the note before it needs a gate to keep its current end.
+        let dest_changes = !duplicate
+            && (target_notes.is_empty() || target_notes.len() >= self.track_voices(to_track));
+        let mut out: Vec<(usize, usize, i64)> = Vec::new();
+        let mut add = |hold: Option<(usize, i64)>, track: usize| {
+            let Some((hold_row, len)) = hold else { return };
+            if !out.iter().any(|(r, t, _)| *r == hold_row && *t == track) {
+                out.push((hold_row, track, len));
+            }
+        };
+        if source_empties {
+            add(
+                self.gate_before_row(pattern, from_track, from_row, None),
+                from_track,
+            );
+        }
+        if dest_changes {
+            let skip = if source_empties && from_track == to_track {
+                Some(from_row)
+            } else {
+                None
+            };
+            add(
+                self.gate_before_row(pattern, to_track, to_row, skip),
+                to_track,
+            );
+        }
+        out
+    }
+
+    /// Gate holds before a head resize (same row) or relocation (new row).
+    pub fn start_resize_holds(
+        &self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+        to_row: usize,
+    ) -> Vec<(usize, usize, i64)> {
+        let mut out: Vec<(usize, usize, i64)> = Vec::new();
+        let mut add = |hold: Option<(usize, i64)>| {
+            let Some((hold_row, len)) = hold else { return };
+            if !out.iter().any(|(r, t, _)| *r == hold_row && *t == track) {
+                out.push((hold_row, track, len));
+            }
+        };
+        if to_row != row {
+            add(self.gate_before_row(pattern, track, row, None));
+            add(self.gate_before_row(pattern, track, to_row, Some(row)));
+        } else {
+            add(self.gate_before_row(pattern, track, row, None));
+        }
+        out
     }
 
     /// Trim a source bar's explicit gate to a new attack's start when the same
@@ -4634,7 +5132,9 @@ struct ChanState {
     fade_step: f64,
     row_cmd: i32,
     row_val: i32,
-    chorded: bool,
+    /// The last note cell had no explicit gate: it ends at the next event on
+    /// the track instead of carrying on until a note-off.
+    untagged: bool,
     gate: u64,
 }
 
@@ -4658,7 +5158,7 @@ impl ChanState {
             fade_step: 0.0,
             row_cmd: -1,
             row_val: 0,
-            chorded: false,
+            untagged: false,
             gate: 0,
         }
     }
@@ -5397,6 +5897,7 @@ impl<'a> Scheduler<'a> {
                     ch.degree = None;
                 }
                 ch.gate = 0;
+                ch.untagged = false;
             } else {
                 let inst = project.json["instruments"].get(ch.inst);
                 let was_pitched = ch.slide_cents != 0.0 || ch.detune != 0.0;
@@ -5465,11 +5966,35 @@ impl<'a> Scheduler<'a> {
                         ));
                     }
                 }
-                if notes.len() > 1 || ch.chorded {
+                // A cell without an explicit gate lasts to the next event on
+                // its track. Release it at the new attack's own frame, which
+                // includes micro-time and swing, so what plays matches the bar
+                // the roll draws. An explicit gate schedules its own off and
+                // stays free to overlap the next event as drawn.
+                if ch.untagged {
+                    let first_frame = row_frame as i64
+                        + frames_for_ticks(
+                            lane,
+                            self.base_bpm,
+                            self.speed,
+                            self.sr,
+                            abs_row as i64,
+                            0.0,
+                            at_base,
+                        );
                     self.msgs.push(json!({
-                        "t": "off", "at": row_frame, "inst": ch.sounding_inst, "trk": tr, "gate": ch.gate
+                        "t": "off", "at": first_frame, "inst": ch.sounding_inst, "trk": tr, "gate": ch.gate
                     }));
                 }
+                // One token per untagged cell, shared by its voices and duplicated
+                // attacks, so the next event or a note-off releases all of them.
+                let cell_gate = if len.is_none() {
+                    let g = self.next_gate;
+                    self.next_gate += 1;
+                    g
+                } else {
+                    0
+                };
                 for (i, &(att_at, by, vel, chance)) in attacks.iter().enumerate() {
                     let start_frame = row_frame as i64
                         + frames_for_ticks(
@@ -5497,7 +6022,7 @@ impl<'a> Scheduler<'a> {
                         }
                     }
                     let gate = if len.is_none() {
-                        0
+                        cell_gate
                     } else {
                         let g = self.next_gate;
                         self.next_gate += 1;
@@ -5538,7 +6063,7 @@ impl<'a> Scheduler<'a> {
                     }
                     ch.gate = gate;
                 }
-                ch.chorded = notes.len() > 1;
+                ch.untagged = len.is_none();
                 ch.sounding_inst = ch.inst;
                 ch.slide_cents = 0.0;
             }
@@ -6560,6 +7085,53 @@ mod tests {
     }
 
     #[test]
+    fn chord_cell_raises_one_track_and_keeps_its_voices_in_one_column_stack() {
+        let mut p = demo();
+        p.add_track("Second");
+        p.add_track("Third");
+        p.set_track_voices(0, 1);
+        p.set_track_voices(1, 1);
+        p.set_track_voices(2, 1);
+        let keep = p.json["patterns"][0]["rows"][0][0].clone();
+        p.json["patterns"][0]["rows"][0][2] = json!({
+            "note": 60, "inst": 0, "vol": 64, "fx": null
+        });
+        let written = p.set_chord_cell(0, 0, 1, &[48.0, 52.0, 55.0], 2, Some(24));
+        assert_eq!(written, 3);
+        // The selected track holds the whole chord and is raised to fit it.
+        assert_eq!(p.cell_notes(0, 0, 1), vec![48.0, 52.0, 55.0]);
+        assert_eq!(p.track_voices(1), 3);
+        let cell = p.cell_value(0, 0, 1).unwrap();
+        assert_eq!(cell["note"], json!(48.0));
+        assert_eq!(cell["chord"], json!([52.0, 55.0]));
+        assert_eq!(cell["inst"], json!(2));
+        assert_eq!(cell["vol"], json!(48));
+        assert_eq!(cell["len"], json!(24));
+        assert!(cell.get("voiceSpan").is_none());
+        // Tracks before and after keep their own notes and voice counts.
+        assert_eq!(p.cell_notes(0, 0, 0), vec![36.0]);
+        assert_eq!(p.cell_notes(0, 0, 2), vec![60.0]);
+        assert_eq!(p.track_voices(0), 1);
+        assert_eq!(p.track_voices(2), 1);
+        // A later smaller chord keeps the occupied cell's instrument and does
+        // not lower the voice count; an existing instrument is preserved.
+        let again = p.set_chord_cell(0, 0, 1, &[40.0, 44.0], 7, None);
+        assert_eq!(again, 2);
+        assert_eq!(p.track_voices(1), 3);
+        assert_eq!(p.cell_value(0, 0, 1).unwrap()["inst"], json!(2));
+        assert_eq!(p.cell_value(0, 0, 1).unwrap()["chord"], json!([44.0]));
+        // Auto removes the old gate so the tracker rule applies again.
+        assert!(p.cell_value(0, 0, 1).unwrap().get("len").is_none());
+        // More voices than MAX_VOICES are capped and the track stops at the cap.
+        let many: Vec<f64> = (0..12).map(|i| 40.0 + i as f64).collect();
+        assert_eq!(p.set_chord_cell(0, 0, 1, &many, 2, Some(12)), MAX_VOICES);
+        assert_eq!(p.cell_value(0, 0, 1).unwrap()["len"], json!(12));
+        assert_eq!(p.track_voices(1), MAX_VOICES);
+        assert_eq!(p.cell_notes(0, 0, 1).len(), MAX_VOICES);
+        assert_eq!(keep["note"], json!(36));
+    }
+
+    #[test]
     fn pattern_order_and_track_ops_keep_shape() {
         let mut p = demo();
         p.set_pattern_rows(0, 8);
@@ -6592,11 +7164,71 @@ mod tests {
         assert_eq!(p.track_sends(0)[2], 0.4);
     }
 
+    fn row_widths(p: &Project, pat: usize) -> Vec<usize> {
+        p.json["patterns"][pat]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row.as_array().unwrap().len())
+            .collect()
+    }
+
+    #[test]
+    fn adding_an_instrument_adds_a_track_in_every_pattern() {
+        let mut p = demo();
+        let second_pat = p.add_pattern();
+        let (inst, track) = p.add_instrument("Pad");
+        assert_eq!((inst, track), (1, 1));
+        assert_eq!(p.track_count_song(), 2);
+        assert_eq!(p.track_name(1), "Pad");
+        assert_eq!(p.track_default_inst(1), Some(1));
+        // The editor starts on the new instrument, but the lane does not
+        // override the Pattern instrument column during playback.
+        assert_eq!(p.track_inst(1), None);
+        assert_eq!(p.edit_instrument_for_track(0, 0, 1), Some(1));
+        for pat in 0..p.pattern_count() {
+            assert!(row_widths(&p, pat).iter().all(|len| *len == 2));
+        }
+        assert_eq!(p.pattern_rows(second_pat), 32);
+        // A duplicate gets its own track too, and widens the same rows.
+        let (dup, dup_track) = p.duplicate_instrument(0).expect("a copy");
+        assert_eq!((dup, dup_track), (2, 2));
+        assert_eq!(p.instrument_name(dup), "Bass copy");
+        assert_eq!(p.track_count_song(), 3);
+        assert_eq!(p.track_name(2), "Bass copy");
+        assert_eq!(p.track_default_inst(2), Some(2));
+        assert_eq!(p.track_inst(2), None);
+        for pat in 0..p.pattern_count() {
+            assert!(row_widths(&p, pat).iter().all(|len| *len == 3));
+        }
+    }
+
+    #[test]
+    fn removing_an_instrument_remaps_track_routes_and_defaults() {
+        let mut p = demo();
+        p.add_instrument("Second");
+        p.add_instrument("Third");
+        p.json["tracks"][0]["inst"] = json!(0);
+        p.json["tracks"][0]["defaultInst"] = json!(0);
+        p.json["tracks"][1]["inst"] = json!(1);
+        p.json["tracks"][2]["inst"] = json!(2);
+        assert!(p.remove_instrument(0));
+        // The removed route is cleared; later routes shift down one.
+        assert_eq!(p.track_inst(0), None);
+        assert_eq!(p.track_default_inst(0), None);
+        assert_eq!(p.track_inst(1), Some(0));
+        assert_eq!(p.track_default_inst(1), Some(0));
+        assert_eq!(p.track_inst(2), Some(1));
+        assert_eq!(p.track_default_inst(2), Some(1));
+        assert_eq!(p.instrument_name(0), "Second");
+        assert_eq!(p.instrument_name(1), "Third");
+    }
+
     #[test]
     fn instrument_ops_mod_and_filter_chain() {
         let mut p = demo();
-        let inst = p.add_instrument("Pad");
-        assert_eq!(inst, 1);
+        let (inst, track) = p.add_instrument("Pad");
+        assert_eq!((inst, track), (1, 1));
         assert!(p.duplicate_instrument(0).is_some());
         assert_eq!(p.instrument_count(), 3);
         p.set_note(0, 1, 0, 40.0, 1);
@@ -6865,20 +7497,109 @@ mod tests {
         // A free cell below the held bar retriggers the same pitch and trims it.
         let trimmed = p.retrigger_gate(pat, 0, 4, 6).expect("trims to row 6");
         assert_eq!(trimmed, (4, 9));
-        // No hold for a mono instrument, a cell already holding a chord at the
-        // voice limit, or when the target row already has an event.
+        // A mono instrument and a one-voice track still hold the bar above:
+        // the roll keeps every note's drawn length independent. Only a target
+        // row that already has an event owns its boundary itself.
         let mut mono = roll_project();
         mono.write_note_at(pat, 4, 0, 48.0, 1, None);
         mono.set_cell_inst(pat, 4, 0, Some(1));
-        assert_eq!(mono.gate_before_add(pat, 0, 6), None);
+        assert_eq!(mono.gate_before_add(pat, 0, 6), Some((4, 168)));
         let mut full = roll_project();
         full.json["tracks"][0]["voices"] = json!(1);
         full.write_note_at(pat, 4, 0, 48.0, 0, None);
-        assert_eq!(full.gate_before_add(pat, 0, 6), None);
+        assert_eq!(full.gate_before_add(pat, 0, 6), Some((4, 168)));
         let mut busy = roll_project();
         busy.write_note_at(pat, 4, 0, 48.0, 0, None);
         busy.write_note_at(pat, 6, 0, 50.0, 0, None);
         assert_eq!(busy.gate_before_add(pat, 0, 6), None);
+    }
+
+    #[test]
+    fn roll_edits_keep_neighbour_bar_lengths() {
+        let pat = 0;
+        // A note created last above another ends at that lower note implicitly.
+        let mut p = roll_project();
+        p.write_note_at(pat, 8, 0, 50.0, 0, None);
+        p.write_note_at(pat, 1, 0, 48.0, 0, None);
+        assert!((p.bar_end_at(pat, 0, 1) - 8.0).abs() < 1e-9);
+        assert_eq!(p.cell_len_ticks(pat, 1, 0), None);
+        // Erasing the lower note holds the upper note at its current end.
+        let holds = p.erase_holds(pat, &[(8, 0, 50.0)]);
+        assert_eq!(holds, vec![(1, 0, 42)]);
+        for &(row, track, len) in &holds {
+            p.set_cell_len_raw(pat, row, track, Some(len));
+        }
+        assert!(p.remove_note_at(pat, 8, 0, Some(50.0)));
+        assert_eq!(p.cell_len_ticks(pat, 1, 0), Some(42));
+        assert!((p.bar_end_at(pat, 0, 1) - 8.0).abs() < 1e-9);
+
+        // Erasing one chord voice leaves the boundary; erasing the last holds.
+        let mut chord = roll_project();
+        chord.write_note_at(pat, 4, 0, 48.0, 0, None);
+        chord.write_note_at(pat, 8, 0, 50.0, 0, None);
+        chord.write_note_at(pat, 8, 0, 52.0, 0, None);
+        assert!(chord.erase_holds(pat, &[(8, 0, 50.0)]).is_empty());
+        assert_eq!(
+            chord.erase_holds(pat, &[(8, 0, 50.0), (8, 0, 52.0)]),
+            vec![(4, 0, 24)]
+        );
+
+        // Moving the next note down holds the bar above; a pitch-only move does not.
+        let mut moving = roll_project();
+        moving.write_note_at(pat, 4, 0, 48.0, 0, None);
+        moving.write_note_at(pat, 8, 0, 50.0, 0, None);
+        assert_eq!(
+            moving.move_holds(pat, 8, 0, 50.0, 12, 0, 50.0),
+            vec![(4, 0, 24)]
+        );
+        assert!(moving.move_holds(pat, 8, 0, 50.0, 8, 0, 52.0).is_empty());
+        // Moving a chord voice later holds the remaining cell, and the moved
+        // voice keeps its own drawn length as an explicit gate rather than
+        // inheriting the remaining cell's synthetic hold gate.
+        let mut mc = roll_project();
+        mc.write_note_at(pat, 4, 0, 48.0, 0, None);
+        mc.write_note_at(pat, 4, 0, 52.0, 0, None);
+        assert_eq!(mc.bar_end_at(pat, 0, 16), 32.0);
+        let holds = mc.move_holds(pat, 4, 0, 52.0, 16, 0, 52.0);
+        assert_eq!(holds, vec![(4, 0, 168)]);
+        assert!(mc.move_note_at(pat, 4, 0, 52.0, 16, 0, 52.0, None));
+        for &(row, track, len) in &holds {
+            mc.set_cell_len_raw(pat, row, track, Some(len));
+        }
+        assert_eq!(mc.cell_len_ticks(pat, 4, 0), Some(168));
+        // Source row 4 ran to the pattern end (168 ticks at speed 6). The drop
+        // at row 16 keeps the length but stops at the pattern end: 16 rows = 96.
+        assert_eq!(mc.cell_len_ticks(pat, 16, 0), Some(96));
+        assert!((mc.bar_end_at(pat, 0, 16) - 32.0).abs() < 1e-9);
+        // Dropping earlier has room for the whole source length.
+        let mut earlier = roll_project();
+        earlier.write_note_at(pat, 16, 0, 48.0, 0, None);
+        earlier.write_note_at(pat, 16, 0, 52.0, 0, None);
+        assert!(earlier.move_note_at(pat, 16, 0, 52.0, 4, 0, 52.0, None));
+        assert_eq!(earlier.cell_len_ticks(pat, 4, 0), Some(96));
+        assert!((earlier.bar_end_at(pat, 0, 4) - 20.0).abs() < 1e-9);
+
+        // A head resize holds the bar above; a skipped row does not hide it.
+        let mut resizing = roll_project();
+        resizing.write_note_at(pat, 4, 0, 48.0, 0, None);
+        resizing.write_note_at(pat, 8, 0, 50.0, 0, None);
+        assert_eq!(resizing.start_resize_holds(pat, 8, 0, 8), vec![(4, 0, 24)]);
+        assert_eq!(resizing.start_resize_holds(pat, 8, 0, 12), vec![(4, 0, 24)]);
+        assert_eq!(resizing.gate_before_row(pat, 0, 12, Some(8)), Some((4, 24)));
+
+        // An attack on one chord voice holds the whole chord bar, so the other
+        // voices keep their end when the new attack lands below them.
+        let mut attack = roll_project();
+        attack.write_note_at(pat, 1, 0, 48.0, 0, None);
+        attack.write_note_at(pat, 1, 0, 52.0, 0, None);
+        assert_eq!(attack.cell_notes(pat, 1, 0).len(), 2);
+        assert_eq!(attack.bar_hold(pat, 0, 1), Some(186));
+        attack.set_cell_len_raw(pat, 1, 0, Some(186));
+        attack.write_note_at(pat, 4, 0, 48.0, 0, None);
+        assert!((attack.bar_end_at(pat, 0, 1) - 32.0).abs() < 1e-9);
+        assert!((attack.bar_end_at(pat, 0, 4) - 32.0).abs() < 1e-9);
+        attack.set_cell_len_raw(pat, 1, 0, Some(60));
+        assert_eq!(attack.bar_hold(pat, 0, 1), None);
     }
 
     #[test]
@@ -6914,6 +7635,34 @@ mod tests {
         p.write_note_at(pat, 16, 1, 50.0, 1, None);
         assert!(p.move_note_at(pat, 14, 1, 48.0, 16, 1, 52.0, None));
         assert_eq!(p.cell_notes(pat, 16, 1), vec![52.0]);
+        // A full polyphonic destination is replaced, not joined: the moved
+        // voice carries its source length over the destination's old gate.
+        let mut full = roll_project();
+        full.json["tracks"][0]["voices"] = json!(2);
+        full.write_note_at(pat, 8, 0, 48.0, 0, None);
+        full.set_timing(pat, 8, 0, 0, Some(24), None);
+        full.write_note_at(pat, 4, 0, 60.0, 0, None);
+        full.write_note_at(pat, 4, 0, 64.0, 0, None);
+        full.set_timing(pat, 4, 0, 0, Some(5), None);
+        let (joins, drop_end) = full.move_drop_end(pat, 8, 0, 48.0, 4, 0, 67.0).unwrap();
+        assert!(!joins);
+        assert!((drop_end - 8.0).abs() < 1e-9);
+        assert!(full.move_note_at(pat, 8, 0, 48.0, 4, 0, 67.0, None));
+        assert_eq!(full.cell_notes(pat, 4, 0), vec![67.0]);
+        assert_eq!(full.cell_len_ticks(pat, 4, 0), Some(24));
+        assert_eq!(full.cell_notes(pat, 8, 0), Vec::<f64>::new());
+        // The carry clamp includes the destination row's swing and micro-time,
+        // and the projection the ghost draws matches the committed end.
+        let mut swung = roll_project();
+        swung.json["tracks"][0]["swing"] = json!(0.5);
+        swung.write_note_at(pat, 0, 0, 48.0, 0, Some(24));
+        let (joins, drop_end) = swung.move_drop_end(pat, 0, 0, 48.0, 31, 0, 55.0).unwrap();
+        assert!(!joins);
+        assert!((drop_end - (31.0 + 1.5 / 6.0 + 4.0 / 6.0)).abs() < 1e-9);
+        assert!(swung.move_note_at(pat, 0, 0, 48.0, 31, 0, 55.0, None));
+        assert_eq!(swung.cell_len_ticks(pat, 31, 0), Some(4));
+        assert!((swung.bar_end_at(pat, 0, 31) - drop_end).abs() < 1e-9);
+        assert!(swung.bar_end_at(pat, 0, 31) <= 32.0 + 1e-9);
         // Two cells with a null instrument take the caller's instrument.
         p.set_note(pat, 24, 0, 60.0, 0);
         p.set_cell_inst(pat, 24, 0, None);
@@ -6950,17 +7699,23 @@ mod tests {
         // at 8000 frames, even though the next event is row 4.
         assert_eq!(ons[0]["at"], 2000);
         assert_eq!(offs[0]["at"], 8000);
-        // Row 4 is even (no swing), starts at 24000; both chord voices end at
-        // row 8 = 48000 (unless row 8 is odd, which it is not).
+        // Row 4 is even (no swing), starts at 24000; both chord voices share
+        // one gate token and end at row 8 = 48000 (unless row 8 is odd, which
+        // it is not).
         assert_eq!(ons[1]["at"], 24000);
         assert_eq!(ons[2]["at"], 24000);
-        assert!(offs.iter().any(|m| m["at"] == 48000));
+        let chord_gate = ons[1]["gate"].as_u64().unwrap();
+        assert!(chord_gate > 0);
+        assert_eq!(ons[2]["gate"], chord_gate);
+        assert!(offs
+            .iter()
+            .any(|m| m["at"] == 48000 && m["gate"] == chord_gate));
         // Row 8 holds to the end of the pattern. The web sequencer sends no
         // off for a sustained note at the pattern end: the host's voice limit
         // releases it when the track needs the voice again.
         assert_eq!(ons[3]["at"], 48000);
         assert!(!offs.iter().any(|m| m["at"] == 192000));
-        assert!(offs.iter().any(|m| m["at"] == 48000 && m["gate"] == 0));
+        assert_eq!(offs.iter().filter(|m| m["at"] == 48000).count(), 1);
         // Swing delays odd rows by 0.5 * speed * 0.5 = 1.5 ticks.
         let mut q = roll_project();
         q.write_note_at(pat, 1, 0, 48.0, 0, Some(1));
@@ -6988,10 +7743,13 @@ mod tests {
         assert!(gate0 > 0);
         assert_eq!(ons[0]["at"], 0);
         assert_eq!(ons[1]["at"], 6000);
-        assert_eq!(ons[1]["gate"], 0);
+        // The sustained row 1 note gets its own token too, so a later event can
+        // release exactly it without touching row 0's still-sounding gate.
+        let gate1 = ons[1]["gate"].as_u64().unwrap();
+        assert!(gate1 > 0 && gate1 != gate0);
         let first_off = offs.iter().find(|m| m["gate"] == gate0).unwrap();
         assert_eq!(first_off["at"], 10000);
-        // The sustained row 1 note has no gate token and no scheduled end.
+        // The sustained row 1 note has no scheduled end of its own.
         assert_eq!(offs.len(), 1);
         // Two explicit gates in a row get different tokens and keep their own
         // end frames.
@@ -7408,12 +8166,12 @@ mod schedule_tests {
         assert_eq!(total, 9_773_568);
         assert_eq!(count(&msgs, "on"), 2308);
         assert_eq!(count(&msgs, "vol"), 2028);
-        assert_eq!(count(&msgs, "off"), 312);
+        assert_eq!(count(&msgs, "off"), 2024);
         assert_eq!(count(&msgs, "bend"), 0);
         assert_eq!(count(&msgs, "vib"), 0);
         assert_eq!(count(&msgs, "tfilt"), 0);
         let ev = msgs.iter().filter(|m| m.get("at").is_some()).count();
-        assert_eq!(ev, 4648);
+        assert_eq!(ev, 6360);
         // Setup: 8 instrument chains, 8 tracks with their voice counts, the
         // two audio lanes (18 and 19), and one tempo message with the song's
         // tempo because the file has no tempo lane.
@@ -7437,7 +8195,7 @@ mod schedule_tests {
         assert_eq!(first["inst"], 5);
         assert_eq!(first["deg"], 36.0);
         assert!((first["vel"].as_f64().unwrap() - 0.875).abs() < 1e-9);
-        assert_eq!(first["gate"], 0);
+        assert_eq!(first["gate"], 1);
         assert!(first.get("cut").is_none());
         let stages = first["filt"]["stages"].as_array().unwrap();
         assert_eq!(stages.len(), 1);
@@ -7455,19 +8213,26 @@ mod schedule_tests {
             .unwrap();
         assert!((first_vol["v"].as_f64().unwrap() - 0.875).abs() < 1e-9);
 
-        // A len cell turns into a gate token and an explicit off: the first
+        // Every note now has a gate token, and every untagged note gets an off
+        // at the next attack. A len cell also gets an explicit off: the first
         // one is track 3's 3-tick note (3 * 909 frames at 132 BPM).
         let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
-        assert_eq!(offs.iter().filter(|m| m["gate"] == 0).count(), 2);
-        assert_eq!(offs.iter().filter(|m| m["gate"] != 0).count(), 310);
-        let gated: Vec<&&Value> = ons.iter().filter(|m| m["gate"] == 1).collect();
+        assert_eq!(offs.len(), 2024);
+        assert_eq!(offs.iter().filter(|m| m["gate"] == 0).count(), 0);
+        assert_eq!(offs.iter().filter(|m| m["gate"] != 0).count(), 2024);
+        let off1 = offs
+            .iter()
+            .find(|m| m["at"] == 1_409_859 && m["trk"] == 3 && m["inst"] == 0)
+            .unwrap();
+        let gate1 = off1["gate"].as_u64().unwrap();
+        assert!(gate1 > 0);
+        let gated: Vec<&&Value> = ons
+            .iter()
+            .filter(|m| {
+                m["gate"] == gate1 && m["at"] == 1_407_132 && m["trk"] == 3
+            })
+            .collect();
         assert_eq!(gated.len(), 1);
-        assert_eq!(gated[0]["at"], 1_407_132);
-        assert_eq!(gated[0]["trk"], 3);
-        let off1 = offs.iter().find(|m| m["gate"] == 1).unwrap();
-        assert_eq!(off1["at"], 1_409_859);
-        assert_eq!(off1["trk"], 3);
-        assert_eq!(off1["inst"], 0);
 
         // A dup cell repeats its attack every 2 ticks with 60% level each
         // time: 0.65625, 0.39375, 0.23625 on track 1 (inst 6, degree 48).
@@ -7500,11 +8265,12 @@ mod schedule_tests {
         assert_eq!(chord.len(), 3);
         let degs: Vec<f64> = chord.iter().map(|m| m["deg"].as_f64().unwrap()).collect();
         assert_eq!(degs, vec![36.0, 39.0, 43.0]);
-        assert!(chord.iter().all(|m| m["gate"] == 67 && m["inst"] == 3));
-        assert!(offs
+        let chord_gate = chord[0]["gate"].as_u64().unwrap();
+        assert!(chord_gate > 0);
+        assert!(chord
             .iter()
-            .any(|m| m["at"] == at && m["trk"] == 4 && m["gate"] == 0));
-        let end = offs.iter().find(|m| m["gate"] == 67).unwrap();
+            .all(|m| m["gate"] == chord_gate && m["inst"] == 3));
+        let end = offs.iter().find(|m| m["gate"] == chord_gate).unwrap();
         assert_eq!(end["at"], 2_827_899);
         assert_eq!(end["trk"], 4);
         assert_eq!(end["inst"], 3);
@@ -7754,16 +8520,25 @@ mod schedule_tests {
         assert_eq!(stages[0]["res"], 0.0);
         assert!((stages[0]["drive"].as_f64().unwrap() - 48.0 / 255.0).abs() < 1e-9);
         assert!(tfilt[0]["filt"]["gate"].is_null());
-        // Rows 8 and 9 (frames 32000, 36000): note-off and note-cut cells
-        // release the sounding voice.
+        // Each untagged note is released at the next attack's frame with its
+        // own token; note-off releases the sounding row-6 token, and note-cut
+        // clears it so the final release carries gate 0.
         let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
-        assert_eq!(offs.len(), 2);
-        assert_eq!(offs[0]["at"], 32_000);
-        assert_eq!(offs[0]["inst"], 1);
-        assert_eq!(offs[0]["gate"], 0);
-        assert_eq!(offs[1]["at"], 36_000);
-        assert_eq!(offs[1]["inst"], 1);
-        assert_eq!(offs[1]["gate"], 0);
+        assert_eq!(offs.len(), 4);
+        let tokens: Vec<u64> = ons.iter().map(|m| m["gate"].as_u64().unwrap()).collect();
+        assert!(tokens.iter().all(|g| *g > 0));
+        assert_eq!(offs[0]["at"], 8_000);
+        assert_eq!(offs[0]["inst"], 0);
+        assert_eq!(offs[0]["gate"], tokens[0]);
+        assert_eq!(offs[1]["at"], 24_000);
+        assert_eq!(offs[1]["inst"], 0);
+        assert_eq!(offs[1]["gate"], tokens[1]);
+        assert_eq!(offs[2]["at"], 32_000);
+        assert_eq!(offs[2]["inst"], 1);
+        assert_eq!(offs[2]["gate"], tokens[2]);
+        assert_eq!(offs[3]["at"], 36_000);
+        assert_eq!(offs[3]["inst"], 1);
+        assert_eq!(offs[3]["gate"], 0);
     }
 
     #[test]
@@ -7827,8 +8602,8 @@ mod schedule_tests {
     #[test]
     fn schedule_jump_break_and_track_routes_follow_the_order() {
         let mut p = demo();
-        p.add_track("Second");
         p.add_instrument("Second");
+        // Explicitly route the new lane to instrument 1 to test the override.
         p.json["tracks"][1]["inst"] = json!(1);
         let mk = || -> Value {
             json!({
@@ -8079,5 +8854,77 @@ mod schedule_tests {
         p.json["patterns"][0]["rows"][1][0]["vol"] = Value::Null;
         assert!(p.clear_track(0, 0));
         assert!(p.cell_fx_pair(0, 1, 0).is_none());
+    }
+
+    #[test]
+    fn keyboard_row_edits_shift_all_tracks_and_duplicate_cells() {
+        let cell = |note: f64| json!({ "note": note, "inst": 0, "vol": 48, "fx": null });
+        let row = |a: Value, b: Value| json!([a, b]);
+        let rows = || {
+            json!([
+                row(cell(36.0), cell(48.0)),
+                row(cell(37.0), blank_cell()),
+                row(cell(38.0), blank_cell()),
+                row(cell(39.0), cell(50.0)),
+            ])
+        };
+        let setup = |p: &mut Project| {
+            p.add_track("Second");
+            p.json["patterns"][0] = json!({ "name": "P0", "lines": 4, "rows": rows() });
+        };
+
+        let mut p = demo();
+        setup(&mut p);
+        // Inserting at the cursor pushes that track down; the last row falls off.
+        assert!(p.insert_row(0, 1, Some(0)));
+        assert_eq!(p.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(p.cell_note(0, 1, 0), None);
+        assert_eq!(p.cell_note(0, 2, 0), Some(37.0));
+        assert_eq!(p.cell_note(0, 3, 0), Some(38.0));
+        // The other track keeps its column.
+        assert_eq!(p.cell_note(0, 0, 1), Some(48.0));
+        assert_eq!(p.cell_note(0, 3, 1), Some(50.0));
+        // Deleting the cursor row pulls the rows below up.
+        assert!(p.delete_row(0, 1, Some(0)));
+        assert_eq!(p.cell_note(0, 1, 0), Some(37.0));
+        assert_eq!(p.cell_note(0, 2, 0), Some(38.0));
+        assert_eq!(p.cell_note(0, 3, 0), None);
+        assert_eq!(p.cell_note(0, 3, 1), Some(50.0));
+        // An empty tail is a no-op, so no undo snapshot is created for it.
+        assert!(!p.row_edit_changes(0, 3, Some(0)));
+        assert!(!p.delete_row(0, 3, Some(0)));
+
+        let mut q = demo();
+        setup(&mut q);
+        assert!(q.insert_row(0, 1, None));
+        assert_eq!(q.cell_note(0, 1, 0), None);
+        assert_eq!(q.cell_note(0, 1, 1), None);
+        assert_eq!(q.cell_note(0, 2, 0), Some(37.0));
+        assert_eq!(q.cell_note(0, 2, 1), None);
+        assert_eq!(q.cell_note(0, 3, 1), None);
+        assert!(q.delete_row(0, 1, None));
+        assert_eq!(q.cell_note(0, 1, 0), Some(37.0));
+        assert_eq!(q.cell_note(0, 2, 0), Some(38.0));
+        assert_eq!(q.cell_note(0, 3, 0), None);
+
+        let mut d = demo();
+        setup(&mut d);
+        assert_eq!(d.duplicate_cell(0, 0, 0, 2), Some(2));
+        assert_eq!(d.cell_note(0, 2, 0), Some(36.0));
+        assert_eq!(d.cell_inst(0, 2, 0), Some(0));
+        assert_eq!(d.cell_vol(0, 2, 0), Some(48));
+        assert_eq!(d.duplicate_cell(0, 1, 0, 1), Some(2));
+        assert_eq!(d.cell_note(0, 2, 0), Some(37.0));
+        assert_eq!(d.duplicate_cell(0, 3, 0, 1), None);
+        assert_eq!(d.duplicate_cell(0, 1, 1, 1), None);
+        // A cell with only gate/timing data still counts as content.
+        d.json["patterns"][0]["rows"][0][0] = json!({ "note": null, "inst": null, "vol": null, "fx": null, "len": 12 });
+        assert!(d.cell_has_content_at(0, 0, 0));
+        assert_eq!(d.duplicate_cell(0, 0, 0, 1), Some(1));
+        assert_eq!(
+            d.json["patterns"][0]["rows"][1][0]["len"].as_f64(),
+            Some(12.0)
+        );
+        assert!(!d.cell_has_content_at(0, 2, 1));
     }
 }

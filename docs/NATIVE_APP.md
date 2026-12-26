@@ -71,7 +71,12 @@ Escape closes it. `--open FILE` skips the start screen.
 - **Order / Pattern**: order slots with pattern colour bars and row counts, add
   / remove / move slot, new pattern, duplicate, row count and pattern name.
 - **Instruments**: list of instruments with source tag, add / duplicate /
-  remove, and live name edit. Selecting one drives the inspector.
+  remove, and live name edit. Selecting one drives the inspector. Adding or
+  duplicating an instrument also adds a track that starts on it and widens
+  every pattern, so the new track appears at once in Pattern, Piano Scroll and
+  the Mixer. Its cells still choose their own instrument column. Removing an
+  instrument remaps or clears its track default and route, like its pattern
+  cells.
 - **Pattern**: pattern picker, rows, New / Dup / Clear lane / row count buttons,
   and the tracker grid. Cells hold note, instrument, volume and FX; the
   selected field is highlighted. Clicking a cell selects row, track and field
@@ -113,52 +118,51 @@ Escape closes it. `--open FILE` skips the start screen.
   removes it; removing the last point drops the stored curve. Curves are stored
   on the pattern, so they save, duplicate and undo with it; shortening the
   pattern trims points past the new last row.
-- **Chord wheel**: `Cmd+K` (or the `Chord -` button in the Pattern toolbar)
-  opens a floating wheel of 17 chord shapes plus the in-scale chord and off.
-  Every shape is drawn as its Lissajous signature in the loaded tuning, with the
-  selected or hovered figure enlarged in the centre. The centre figure is live:
-  it reshapes into a new shape when the focus moves, and while the chord sounds
-  (hover audition) a bright trace head runs around the figure with a fading,
-  level-following glow; in silence the whole figure stays visible. The readout names the
-  chord, each voice in cents with the nearest just ratio, its mood sentence, and
-  whether the tuning can spell it (dashed slots cannot and write the nearest
-  degree). Click a shape to write the chord at the cursor, one voice per track,
-  using the Voice (inversion), Voicing (close / open), Tracks and Layout
-  (stacked / every other) controls. Arrow keys walk the ring and Enter picks.
-  Resting the pointer on a shape for 220 ms auditions it through `edo-host`
-  with the current writer voicing, on audition tracks 16–19 so it never
-  disturbs song tracks or mute/solo state; moving to another shape, the empty
-  slot, or off the ring releases the notes. Sample instruments send the same
-  zone and PaulStretch payload as a written note; the sample bank, chain and
-  modulation matrix are sent first if the host has not seen the project yet.
-  Arrow-key walking auditions the same way.
-- **Chord library**: the `Chord library…` button in the Order / Pattern card
-  or in the chord wheel opens a shelf of saved voicings and progressions, kept
-  outside the song in the app settings so it travels between projects and is
-  written as soon as the shelf changes. It saves named voicings from the
-  current wheel shape (or custom cents intervals) with their inversion, spread,
-  start and step, and custom voicings appear in the wheel and toolbar by name.
-  `Use` loads a saved voicing into the wheel and chord writer. The progression
-  draft adds voicings or suggestions ranked by common tones and root motion
-  (Common, Balanced or Stepwise), sets each step's root motion, and saves
-  named root motions and progressions. `Save progression` stores the draft;
-  saved progressions appear as chips in the Order / Pattern card and in the
-  library's My progressions list. `Add to order` (in the library or on a chip)
-  appends one copy of the current pattern per step to the order, writes each
-  step's chord at row 0 from the current root and accumulated motions, clears
-  the old chord there, writes polyphonic tracks as one chord cell (all of its
-  voices play back) and uses the saved track layout for monophonic tracks, and
-  is undone in one step by `Cmd+Z`. `Cmd+K` switches from the library back to the wheel; Escape closes
-  it.
-- **Spiral keyboard**: `Cmd+J`, the Pattern menu or the dialog button opens a
-  spiral of every degree of the tuning, one octave per lap and three laps (up
-  to 96 keys). Keys on the piano's black-key degrees are shorter and dark. The
-  cursor row's written notes stay lit. Resting on a key for 220 ms auditions
-  it through the cursor instrument; clicking a key or pressing Shift+Enter
-  writes it at the cursor, while `[` / `]` walk the spiral and `{` / `}` step
-  an octave. Arrow keys and tracker typing still edit the pattern behind the
+- **Chordomat**: `Cmd+K` or the signature icon button in the Pattern toolbar
+  opens the floating chord wheel. Every shape is drawn as its Lissajous
+  signature in the loaded tuning, with the selected or hovered figure enlarged
+  in the centre. The centre figure is live: it eases into a new shape when the
+  focus moves, and while the chord sounds it gains a slow, soft glow. It has no
+  trace head or dots. HOLD keeps the hovered or chosen chord sounding after the
+  pointer leaves, until HOLD is off or playback stops. See **Chordomat**
+  below for the shapes, readout, writer controls and audition behaviour.
+- **Chord library**: the `Chord library…` button in the Pattern card or
+  Chordomat opens the shelf of saved voicings, root motions and progressions,
+  kept outside the song in the app settings so it travels between projects.
+  Saved progressions also appear as chips in the Order / Pattern card. See
+  **Chord library and progressions** below for saving, suggestions and placing
+  a phrase in the order.
+- **Snail Keys**: `Cmd+J`, the Pattern menu or the spiral icon button in the
+  Pattern toolbar opens the spiral keyboard: a spiral of every degree of the
+  tuning, one octave per lap and three laps (up to 96 keys). Keys on the
+  piano's black-key degrees are shorter and dark. The cursor row's written
+  notes stay lit. Resting on a key for 220 ms auditions it through the cursor
+  instrument; with HOLD off, clicking a key or pressing Shift+Enter writes it
+  at the cursor, while `[` / `]` walk the spiral and `{` / `}` step an
+  octave.
+
+  HOLD builds a chord from held keys, up to four together. With HOLD on,
+  resting on a key past the dwell adds it to the held set; clicking a key or
+  pressing Shift+Enter toggles it in or out instead of writing immediately.
+  When two or more keys are held, the empty bottom-right space of the window
+  shows a chord card: the held set's Lissajous signature, its shape name and
+  mood when it matches a Chordomat shape (marked `≈` when near), or
+  `unclassified` with the real intervals when it matches none. Every voice
+  lists its interval above the lowest key and the nearest just ratio. Return
+  commits the held keys as one chord cell on the cursor track at the cursor
+  row: the lowest key goes in the note column, the other voices stack in that
+  track's pitch columns, the track's voice count rises to fit, and the cursor
+  advances one row. Pattern, Piano Roll and the piano scroll show the chord at
+  once. The held selection stays lit and sounding so it can be changed and
+  committed again; Return with no held keys writes the hovered key. A LENGTH
+  selector beside the readout is shared with Chordomat and sets the gate for
+  clicked single notes and for committed held chords; Auto keeps the tracker
+  rule, and the row choices write explicit ticks at the current speed, clamped
+  at the pattern end. Every note and every chord voice stays on the selected
+  track. Arrow keys and tracker typing still edit the pattern behind the
   window; REC writes whatever the hover rests on at the playhead while the
-  transport runs. `Cmd+J` or Escape closes it.
+  transport runs. `Cmd+J` or Escape closes it; closing with HOLD on leaves its
+  keys sounding, and HOLD off or Stop releases them.
 - **Euclidean generator**: `Cmd+E` or Pattern → Euclidean Generator… opens the
   Euclid tab of the shared rhythm window. Each line picks a track, pulses,
   steps, rotation, a note name or degree and a velocity; its preview shows the
@@ -170,8 +174,9 @@ Escape closes it. `--open FILE` skips the start screen.
   per line; lines, like the notation settings, are remembered in app settings.
   `Cmd+G` switches to the PolyMetatron tab, Arrow Left / Right switch tabs, and
   Escape, Cancel, X or a click outside the window closes it.
-- **PolyMetatron**: `Cmd+G` or Pattern → PolyMetatron… opens the seeded
-  six-voice generative minimal-techno tab. Seed (1–2147483646, with a dice
+- **PolyMetatron**: `Cmd+G`, Pattern → PolyMetatron… or its hexagon-and-pulse
+  icon button in the Pattern toolbar opens the seeded six-voice generative
+  minimal-techno tab. Seed (1–2147483646, with a dice
   button), bars 1–16, density 20–78%, evolution 0–100%, Generative intro,
   Breakbeats and Add to order drive a live preview of each voice's rhythm
   bars, pulses/length, clock division and the section summary (intro lead and
@@ -190,18 +195,12 @@ Escape closes it. `--open FILE` skips the start screen.
   window is modal: Escape, Close, X or a click outside closes it.
 - **Tuning editor menu**: Pattern → Tuning Editor… opens the same modal tuning
   editor as the card's Edit tuning… button, without scrolling the Tuning card.
-- **Piano Roll**: vertical roll with time running down and the tuning running
+- **Piano Scroll**: vertical scroll with time running down and the tuning running
   across, as in the tracker and the web app. Track chips pick the edited track;
   the keyboard strip previews a pitch; the gutter shows row numbers and the
-  chord each row spells. Bars come from the cells themselves: a note lasts to
-  the next event on its track, or to its explicit gate. Click empty grid to
-  write a note (drag on to set its gate); drag a bar to move it in time and
-  pitch; drag either time edge to resize the gate or move the head across rows;
-  Option-click below a head adds an attack; Shift-click or right-drag erases;
-  Cmd-click selects notes, then Delete erases and Option-Up/Down transposes
-  them. The wheel scrolls rows, Shift-wheel slides the pitch window, and
-  Cmd-wheel zooms rows around the pointer. The zoom slider sets row height;
-  playhead and cursor rows own matching bands.
+  chord each row spells. Bars come from the cells themselves and stacked bars
+  edit chords. Mouse gestures, keyboard actions and chord editing are described
+  in **Piano scroll and chord editing** below.
 - **Arranger**: order list with mini note-density dots, add / remove / move
   slot, Open in Pattern, LOOP SONG / PAT LOOP, and EDIT status. Clicking a slot
   opens its pattern.
@@ -260,9 +259,14 @@ Escape closes it. `--open FILE` skips the start screen.
     sets the window length (16–512 samples) and trace gain (0.5–8×), with the
     strongest spectral peak in Hz beside the readout. The Lissajous card draws
     the XY figure in five modes (Line, Dots, Glow, Rainbow, Beam) from the ink
-    chosen on a colour grid (hue across, brightness up), with the eight device
-    presets (Phosphor, Amber CRT, Ice, Neon, Ember, Rainbow, Dots, Beam), Scale,
-    Trail and Swap. Both device states are stored in the FX device JSON. The
+    chosen on a colour grid (hue across, brightness up) or from the Foreground
+    colour picker, on the theme screen or a chosen Background colour, with a
+    Reset button back to the colour grid and theme. Rainbow mode keeps its own
+    spectrum and disables the foreground picker. The eight device presets
+    (Phosphor, Amber CRT, Ice, Neon, Ember, Rainbow, Dots, Beam), Scale, Trail,
+    Swap and a Crosshair switch for the centre guide lines follow. The colours
+    and crosshair are saved with the device. Both device states are stored in
+    the FX device JSON. The
     display devices are saved with the song and ignored by the host's audio
     path. `+ Lissajous` and `+ Scope` add them; `+ Plugin...` opens the hosted
     plugin browser for effect inserts.
@@ -338,7 +342,7 @@ Escape closes it. `--open FILE` skips the start screen.
 - **Guide and Preferences** windows cover shortcuts, mouse use, playback,
   editing and views. Preferences holds the Language picker, session and editing
   options, and the Appearance theme picker: a grid of 13 palette cards (Default
-  plus the twelve Daruma palettes) that recolor cards, pattern grid, piano roll,
+  plus the twelve Daruma palettes) that recolor cards, pattern grid, piano scroll,
   meters and controls immediately.
 
 Other behaviour:
@@ -396,8 +400,9 @@ Other behaviour:
 - Live scope stream: the worker also asks the host for its scope stream
   (`{"t":"scope","on":true}`) whenever the socket opens, and decodes the
   host-analysed frames (`[wave i16][spec f32][xy i16]`, base64) into the newest
-  window plus a three-frame history for the trail look. The Oscilloscope and
-  Lissajous cards and the Sound card's vector figure read this shared window;
+  window plus a 36-frame history for the trail look (over a second at the
+  host's 35 ms scope interval). The Oscilloscope and Lissajous cards and the
+  Sound card's vector figure read this shared window;
   all DSP (trigger, FFT, stereo deflection) stays in `native/src/scope.rs`.
 - MIDI input: `edo-host` opens the machine's MIDI input ports and streams
   note and control-change events over the socket, tagged with the port name
@@ -491,11 +496,11 @@ On macOS the app installs a native menu bar that follows the desktop shell:
   (`Cmd+Backspace`) and Settings… (`Cmd+,`; the Preferences window). Cut,
   Copy, Paste, Select All and Undo / Redo act on the focused text field when
   one is active; otherwise Undo / Redo edit the song.
-- **View**: Pattern (`Cmd+1`), Piano Roll (`Cmd+2`), Arranger (`Cmd+3`), Mixer
+- **View**: Pattern (`Cmd+1`), Piano Scroll (`Cmd+2`), Arranger (`Cmd+3`), Mixer
   (`Cmd+4`), Studio (`Cmd+5`), Start Screen, and the Language submenu
   (English, Русский, 简体中文, Español, Français, العربية). Picking a language
   relabels the whole menu bar at once.
-- **Pattern**: Chord Wheel (`Cmd+K`), Chord Library…, Spiral Keyboard
+- **Pattern**: Chordomat (`Cmd+K`), Chord Library…, Snail Keys
   (`Cmd+J`), Euclidean Generator… (`Cmd+E`), PolyMetatron… (`Cmd+G`), Tuning
   Editor…, Scale Explorer…, New Pattern, Duplicate Pattern, Add to Order,
   Remove from Order, Transpose Down an Octave and Transpose Up an Octave.
@@ -525,19 +530,30 @@ the in-window toolbar and shortcuts remain.
 | Enter | Advance one row |
 | Backspace / Delete | Clear cell or the current field (FX included) |
 | `0` / `1` | Note cut / note off in the note field |
+| `Alt+Enter` / `Alt+Shift+Enter` | Insert an empty row at the cursor on the current track / all tracks |
+| `Alt+Backspace` / `Alt+Shift+Backspace` (or `Delete`) | Delete the cursor row on the current track / all tracks |
+| `Cmd+D` | Duplicate the cursor cell at the next edit step and follow the copy |
+| `Alt+Shift+Right` / `Alt+Shift+Left` | Add / remove a note column (voice) on the cursor track |
+| `Alt+Shift+M` / `Alt+Shift+S` | Mute / solo the cursor track |
+| `Alt+.` / `Alt+,` | Increase / decrease the edit step (0–16) |
+| `Alt+Shift+N` / `Alt+Shift+D` | New pattern / duplicate the current pattern |
+| `Alt+Shift+O` / `Alt+Shift+X` | Add the current pattern to the order / remove the selected order slot |
+| `Alt+PageUp` / `Alt+PageDown` | Previous / next order slot (wraps at both ends) |
 | `0-9`, `A-F` | Edit instrument / volume hex; in FX with an effect set, shift a value hex digit |
 | `0-9`, `A-F`, `G-V` in empty FX | Pick the FX command: 0–9, 10–15, 16–31 |
 | Space | Play / Stop |
-| Escape | Stop playback, or close Guide / Preferences / chord wheel / chord library / spiral keyboard / rhythm window / scale explorer |
+| Escape | Stop playback, or close Guide / Preferences / Chordomat / chord library / Snail Keys / rhythm window / scale explorer |
 | `Cmd+Z` / `Cmd+Shift+Z` / `Cmd+Y` | Undo / Redo |
 | `Cmd+S` / `Cmd+Shift+S` | Save / Save As |
 | `Cmd+O` | Open |
-| `Cmd+1` .. `Cmd+5` | Pattern, Piano Roll, Arranger, Mixer, Studio |
-| `Cmd+K` | Open or close the chord wheel (switches from the chord library to the wheel) |
-| `Cmd+J` | Open or close the spiral keyboard |
+| `Cmd+1` .. `Cmd+5` | Pattern, Piano Scroll, Arranger, Mixer, Studio |
+| `Cmd+K` | Open or close Chordomat (switches from the chord library to the wheel) |
+| `Cmd+J` | Open or close Snail Keys |
 | `Cmd+E` / `Cmd+G` | Open, switch or close the Euclid / PolyMetatron tab of the rhythm window |
-| `[` / `]`, `{` / `}` | Spiral keyboard open: walk one key / one octave |
-| `Shift+Enter` | Spiral keyboard open: write the hovered key at the cursor |
+| `[` / `]`, `{` / `}` | Snail Keys open: walk one key / one octave |
+| `Shift+Enter` | Snail Keys open: write the hovered key at the cursor; with HOLD on, toggle it in the held chord |
+| `Return` | Snail Keys open with HOLD on: commit the held keys as one chord cell and advance the row (the hovered key when none are held) |
+| `HOLD` switch | Chordomat or Snail Keys open: hold the chosen chord or rested-on/clicked key(s) until toggled off or Stop; in Snail Keys, clicks toggle held keys and Return commits the held chord |
 | `Cmd+N` | New project (asks before discarding unsaved edits) |
 | `Cmd+,` | Open Settings (Preferences) |
 | `Cmd+Backspace` | Clear the current track lane (note, instrument, volume and FX) |
@@ -550,6 +566,178 @@ the in-window toolbar and shortcuts remain.
 The shortcuts from `Cmd+N` onward, plus the Cut / Copy / Paste / Select All
 items, are delivered by the native menu bar on macOS. Edit → Settings… holds
 the same options as the Preferences window (macOS labels the item Settings…).
+
+Add these scroll keys when a scroll selection is active:
+
+| Keys | Action |
+| --- | --- |
+| `Delete` / `Backspace` | Erase the selected scroll notes |
+| `Option+Up` / `Option+Down` | Transpose the selected scroll notes one degree up / down |
+| `Shift+Option+Up` / `Shift+Option+Down` | Transpose the selected scroll notes one tuning period up / down |
+
+`Cmd-click` means `Ctrl-click` on Linux and Windows when the native app is not
+running under the macOS menu bar.
+
+## Piano scroll and chord editing
+
+The Piano Scroll (`Cmd+2`, or View → Piano Scroll) shows one pattern as a vertical
+roll. Time runs down and the tuning runs across. The top strip holds the track
+chips; below it the keyboard strip previews pitches. The left gutter shows row
+numbers and names the chord that the row spells across all tracks. The active
+track draws at full strength, and the other tracks stay faint behind it for
+context. A note is a bar from its row to its explicit gate, the next event on
+its track, or the pattern end. Cursor and playhead rows use tinted bands. The
+header shows the row count, note count and a row-height zoom slider. Hovering
+the grid shows the row, pitch name and cents in the gutter corner; hovering a
+bar outlines it; hovering an empty cell draws a dashed aim box.
+
+### Mouse controls
+
+| Action | Result |
+| --- | --- |
+| Click an empty cell | Write a note at that row and pitch when the button is released. Keep holding and drag down before release to give it an explicit gate length. |
+| Click an existing chord row on another pitch | Add that pitch as a new voice in the same cell. The bars stack and share the cell's one gate. |
+| Click a bar | Audition its pitch and place the cursor on the clicked row and track. A click does not write or erase the bar. |
+| Drag a bar | Move that voice to another row and pitch. A polyphonic destination cell with room takes the voice into its chord; a monophonic or full destination replaces its note. The moved voice keeps its source length as an explicit gate, clamped at the pattern end; a voice joining a chord shares that chord cell's timing. One undo step. |
+| Drag the top edge of a bar | Move the note head. It can change the micro-time inside the row or cross into another empty row, stopping after the previous event and before the next event. The tail stays fixed. One undo step. |
+| Drag the bottom edge of a bar | Set an explicit gate. The minimum is one tick; the head stays fixed. A short gate keeps a small grab reach below its tail. One undo step. |
+| `Option`-click below a bar's head | Add an attack on that bar's pitch at the clicked row. On a single note the earlier gate is trimmed to the new attack; on a chord the whole chord bar keeps its current end and the attack is added below it, so the other chord voices do not shorten. |
+| `Shift`-click, or press the right button and drag | Erase the bar voice or gate under the pointer. Right-drag paints the eraser across notes and gates; one drag is one undo step. |
+| `Cmd`-click a bar | Add or remove that note in the selection. Clicking empty grid clears the selection. A normal click on a bar or empty cell also clears it. |
+| `Delete` / `Backspace` | Erase the selected scroll notes in one undo step. |
+| `Option+Up` / `Option+Down` | Transpose the selected scroll notes one degree; add `Shift` for one tuning period. One undo step. |
+| Click a track chip | Make that track the edited track and clear the scroll selection. |
+| Click the keyboard strip | Preview that pitch through the cursor instrument; it does not write. |
+| Click the gutter | Move the cursor to that row. |
+| Wheel | Scroll rows. `Shift`+wheel slides the pitch window by octaves. `Cmd`+wheel zooms rows around the pointer. |
+
+If a cell holds a note outside the visible pitch window, the first click on
+that row scrolls the pitch window to show it instead of writing a hidden new
+voice. Clicking a bar whose start has micro-time still grabs the bar; clicking
+the row below an ordinary bar writes a new note instead of grabbing the tail.
+
+Leaving the Scroll tab, or changing the active track with the arrow keys, `Tab`
+or a chip, clears the selection and drops a half-finished drag; leaving the tab
+also stops a preview note. Playback follow and cursor focus wait while a mouse
+press or drag is held, so the grid does not move under the pointer. With no
+selection, `Delete` / `Backspace` in Edit mode erases the cursor cell and holds
+the note before it at its current end; an empty cell adds no undo step.
+
+Every scroll edit that adds, moves, resizes or removes events writes explicit
+gates where needed to keep the notes before it at their current ends. This
+includes monophonic tracks and full chords. Editing one note therefore does not
+change the length of a neighboring bar. The same rule covers drag move, head
+and tail resize, selection delete, right-drag erase, add note and an
+`Option`-click attack, including a note between the attacked bar and the new
+attack. A new note on the same pitch uses the normal next-event length and a
+same-pitch attack retriggers the single-note bar. A drawn gate snaps to whole
+ticks from the note's own start, a moved bar keeps its source length up to the
+pattern end, and a note with no explicit gate stops at the next event's own
+micro-timed or swung frame (including the first attack of a chord).
+
+### Chord editing in the scroll
+
+A chord cell stores one root note, extra voices in its `chord` list, and one
+gate for the whole cell. The scroll draws every voice as its own bar at the same
+start and end, so each voice can be clicked, auditioned, dragged, erased or
+transposed separately.
+
+- **Create a chord:** click an empty cell to set its root note, then click
+  another pitch in that same row. Each added pitch joins the cell's chord and
+  stacks another bar. Clicking a bar while `Cmd` is held selects that voice;
+  `Delete` removes only the selected voices.
+- **Voice limits:** adding more voices raises the track's voice count up to the
+  app's voice limit so the chord plays. A monophonic instrument can still store
+a chord cell, but only one note sounds until Mono is turned off in the
+  instrument inspector.
+- **Move a chord voice:** drag one stacked bar. Moving it to an empty row takes
+  that voice out of the chord and keeps its drawn length; the remaining voices
+  keep the original cell's event and end. Moving it onto another polyphonic
+  cell with room adds it to that cell's chord. Moving it onto a monophonic or
+  full cell replaces that cell's note and keeps the moved voice's length.
+- **Erase a chord voice:** `Shift`-click or right-drag one stacked bar. Only
+  that voice leaves the cell. When the last voice leaves, the event clears and
+  the note before it keeps its end.
+- **Resize and attack:** all voices in one chord cell share one start and one
+  gate. Dragging either edge resizes the whole chord cell. `Option`-click below
+  one chord voice adds a new attack below the chord and keeps the chord bar's
+  current end; it cannot cut only one voice of the chord.
+- **Transpose a selection:** `Cmd`-click the voices to change, then press
+  `Option+Up` or `Option+Down` (`Shift` for one tuning period). Voices keep
+  their places in the chord; if two voices land on the same pitch, the
+  duplicate is dropped.
+- **Read the chord name:** the gutter reads the notes on each row across all
+tracks and names the shape it recognizes, such as `maj`, `min`, `maj7`, `sus4`
+or `add9`. A `≈` before the name marks a shape that is close to the stored
+  chord in this tuning but not exact.
+
+### Chordomat
+
+`Cmd+K` opens Chordomat, the chord wheel. It has 17 built-in shapes plus the
+in-scale chord (`scl`) and an off slot. Each shape draws as a Lissajous figure
+in the current tuning. Hover or arrow-key focus enlarges the figure in the
+center and shows its intervals in cents, nearest just ratio, mood sentence and
+whether the loaded tuning can spell it exactly. Resting on a shape for 220 ms
+auditions it through `edo-host` with the current writer voicing, on audition
+tracks 16–19 so it does not disturb song tracks or mute/solo state; moving to
+another shape, the empty slot or off the ring releases the notes unless HOLD
+is on. HOLD latches the hovered shape, else the selected shape, and keeps it
+sounding after the pointer leaves, after a pick, or after the window closes;
+turning HOLD off or pressing Stop releases it. Sample instruments send the
+same zone and PaulStretch payload as a written note. Arrow keys walk the ring
+and audition the same way; `Enter` writes the focused shape; `Esc` closes the
+wheel without releasing a held chord.
+
+Clicking a shape writes the whole chord into one cell on the selected track at
+the cursor row:
+
+- **Voice:** root position, 1st, 2nd or 3rd inversion.
+- **Voicing:** close or open spread.
+- **Length:** Auto, 1/2 row, or 1, 2, 4, 8 or 16 rows. Auto keeps the tracker
+  rule (the note runs until the next event on its track); any other choice
+  writes an explicit gate in ticks at the current song speed, clamped at the
+  pattern end. The same Length selector appears in Snail Keys and is shared
+  with it.
+
+The chord's voices stack in that track's pitch columns, and the track's voice
+count rises to fit, up to eight voices. Chordomat never spreads voices across
+tracks: every voice stays on the selected track, and the other tracks are left
+alone. Old saved start-track and layout fields are ignored.
+
+A dashed shape cannot be spelled exactly in the current tuning; clicking it
+writes the nearest degree for each voice and the readout gives the error in
+cents. Writing keeps an occupied cell's existing instrument and is one undo
+step.
+
+### Chord library and progressions
+
+The **Chord library…** button in the Pattern card or Chordomat opens the
+saved voicings and progressions shelf. It is stored in app settings outside the
+song, so it travels between projects; changes save immediately.
+
+- **Save voicings:** name and save the current wheel shape with its inversion
+  and spread. **Custom voicing** takes cent intervals above
+  the root, lowest first (for example `0, 386.314, 701.955`), with optional
+  inversion and spread. Saved voicings stay in My voicings.
+- **Use a voicing:** `Use` loads a saved voicing into Chordomat's shape and
+  writer controls. `+ Step` adds a voicing to the progression draft.
+- **Build a progression:** add the current Chordomat chord or saved voicings, pick
+  each step's root motion from the shared motions or a saved one, reorder or
+  remove steps, and use the suggestions ranked by shared tones, root movement
+  and spellability. The suggestion style can favor balanced motion, common
+  tones or stepwise motion. Save useful root motions by name in My root
+  motions.
+- **Save and place progressions:** `Save progression` stores the draft. Saved
+  progressions appear in My progressions and as chips beside the Order list;
+  `Add to order` appends one copy of the current pattern per step to the song
+  order. Each copy writes its chord at row 0 from the current root and the
+  accumulated root motions, and writes the whole chord into one cell on the
+  selected track, replacing old chord voices there and raising the track's
+  voice count to fit. Each copy uses the shared Length (Auto clears any old
+  gate from the cell). Other tracks are left alone, and old saved start tracks
+  and layouts are ignored. The whole phrase is one undo step.
+- **Close and switch:** `Esc` closes the library; `Cmd+K` switches from the
+  library back to the chord wheel.
 
 ## Run
 

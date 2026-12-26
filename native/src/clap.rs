@@ -877,6 +877,9 @@ pub struct ClapInstance {
     pub renders: u64,
     /// The plugin's `clap.gui` extension while an editor is open.
     gui: Option<*const ClapPluginGui>,
+    /// Whether the open editor accepts `gui.set_size`. Fixed-size editors
+    /// must not get that call; ACE treats it as a host bug and aborts.
+    gui_resizable: bool,
     /// Whether it declares an audio input port, which is what an insert needs.
     has_input: bool,
     /// The dialect chosen for note port 0, from `clap.note-ports`.
@@ -1006,6 +1009,7 @@ impl ClapInstance {
             last_status: 0,
             renders: 0,
             gui: None,
+            gui_resizable: false,
             has_input,
             note_dialect,
             params,
@@ -1556,10 +1560,19 @@ impl ClapInstance {
             }
         }
         self.gui = Some(gui);
+        self.gui_resizable = unsafe {
+            (*gui)
+                .can_resize
+                .map(|can_resize| can_resize(self.plugin))
+                .unwrap_or(false)
+        };
         Ok((w, h))
     }
 
     pub fn resize_editor(&mut self, w: u32, h: u32) {
+        if !self.gui_resizable {
+            return;
+        }
         if let Some(gui) = self.gui {
             if let Some(set_size) = unsafe { (*gui).set_size } {
                 set_size(self.plugin, w, h);
@@ -1568,6 +1581,7 @@ impl ClapInstance {
     }
 
     pub fn detach_editor(&mut self) {
+        self.gui_resizable = false;
         let Some(gui) = self.gui.take() else { return };
         unsafe {
             if let Some(hide) = (*gui).hide {

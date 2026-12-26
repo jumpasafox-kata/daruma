@@ -1,27 +1,29 @@
 # Daruma mirrors and download hosts
 
-Canonical download and checksums: GitHub Releases at
-<https://github.com/jumpasafox-kata/daruma/releases>. Every mirror must hold files
-whose SHA-256 matches the GitHub Release `SHA256SUMS`. Label what each mirror
-has: an earlier build with a different `SHA256SUMS` is not interchangeable with
-the current release.
+Canonical download and checksums for the current 0.2.0 release: GitHub Releases
+at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.2.0>. Every 0.2.0
+mirror must hold files whose SHA-256 matches the 0.2.0 release `SHA256SUMS`.
+Earlier mirror builds are 0.1.0 copies with their own `SHA256SUMS`; do not mix
+them with the 0.2.0 files or call them 0.2.0.
 
-## Live now (2026-12-23)
+## Live now (2026-12-25)
 
 | Host | Contents | Status | Notes |
 | --- | --- | --- | --- |
-| GitHub Releases | 0.1.0: 8 files (6 builds + source + `SHA256SUMS`). 0.2.0: prepared, not yet published | Live, canonical | Public, no login; all 0.1.0 assets checked 2026-12-22. Global CDN. |
-| Yandex Disk | Earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live | Public folder; can show a captcha; different builds from GitHub. Not updated to 0.2.0. |
-| Gumroad | Earlier macOS DMG and 0.1.0 source archive; checksums on the listing | Live | Optional listing; macOS-only storefront copy. Not updated to 0.2.0. |
-| Gitee | China mirror; no Windows installer | Private | Public switch blocked until a phone number is bound; do not link. |
-| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/>. The repo copy links 0.2.0 downloads and goes live on the next `main` push; `v0.2.0` links return 404 until the release exists. |
-| itch.io | Planned page + 8 release files | Not created | Copy and cover are ready in `brand/dist/itch/` for 0.1.0. |
+| GitHub Releases | 0.2.0: 12 files (10 builds + source + `SHA256SUMS`), published 2026-12-24 on `v0.2.0`. 0.1.0: 8 files (6 builds + source + `SHA256SUMS`) on the earlier `v0.1.0` release | Live, canonical | Public, no login. The v0.2.0 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.2.0>; the 0.1.0 release stays online. All 0.1.0 assets were checked 2026-12-22. Global CDN. |
+| Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.2.0. |
+| Gumroad | Earlier 0.1.0 builds: macOS DMG and 0.1.0 source archive; checksums on the listing | Live (0.1.0) | Optional listing; macOS-only storefront copy. Still 0.1.0; not updated to 0.2.0. |
+| Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.2.0. |
+| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.2.0 and links the 0.2.0 downloads (8 download links checked 2026-12-25); labels the Yandex Disk and Gumroad mirrors as earlier 0.1.0 builds; no Catbox links. |
+| itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.2.0. |
 
-The 0.2.0 language update is prepared in the repo at version 0.2.0. When the
-`v0.2.0` GitHub Release is published, GitHub Releases becomes the only host for
-the 0.2.0 builds and `daruma-0.2.0-source.tar.gz`. Yandex Disk and Gumroad stay
-labeled as earlier 0.1.0 builds with their own checksums until new files are
-uploaded, checked against a matching `SHA256SUMS`, and recorded here.
+The 0.2.0 language update is published on GitHub Releases (`v0.2.0`, published
+2026-12-24, 12 assets including `daruma-0.2.0-source.tar.gz` and `SHA256SUMS`).
+GitHub Releases is the only host for the 0.2.0 builds and source archive.
+Yandex Disk, Gumroad and Gitee still hold earlier 0.1.0 builds with their own
+checksums, and the planned itch.io page is also for the 0.1.0 files. They stay
+labelled as 0.1.0 until new files are uploaded, checked against a matching
+`SHA256SUMS`, and recorded here.
 
 No live mirror is hosted or operated for Africa. GitHub Releases uses a global
 CDN, but it is not an Africa-local mirror.
@@ -52,19 +54,20 @@ Best fit when "the mirror is in Africa" must be true.
   Zone before upload: the origin type is Storage Zone (the new zone), the tier
   is Standard, and the Middle East & Africa pricing zone is on. The Origin and
   Pricing & Routing pages in the dashboard and `bunny api GET /pullzone/<id>`
-  show these. Upload the eight staged release assets with
+  show these. Upload the eight staged 0.1.0 release assets with
   `bunny storage files upload --zone <zone> --to <file> --checksum` (the direct
   HTTP API is `jh.storage.bunnycdn.com` with the storage zone password and a
   `Checksum` header). Download every file from the Pull Zone without login, run
   `shasum -a 256 -c SHA256SUMS`, then add the URL to the public docs and record
   the date, URL, files and checksum result here.
-- **Progress (2026-12-23):** The eight GitHub Release assets are staged in
-  `brand/dist/bunny/` (ignored) and pass `shasum -a 256 -c SHA256SUMS`. Bunny
-  CLI 0.25.0 is installed at `~/.local/bin/bunny`. No Bunny CLI login or storage
-  zones exist yet; account sign-up, email confirmation and the browser login
-  are the next step. Planned names: storage zone and Pull Zone `darumareleases`
-  (`darumareleases.b-cdn.net`); if that name is taken, use `darumareleasesza`
-  and record the real hostname here.
+- **Progress (2026-12-23):** The eight 0.1.0 GitHub Release assets were staged
+  in `brand/dist/bunny/` (ignored) and passed `shasum -a 256 -c SHA256SUMS`.
+  Bunny CLI 0.25.0 was installed at `~/.local/bin/bunny`. No Bunny CLI login or
+  storage zones exist yet; account sign-up, email confirmation and the browser
+  login are the next step. Planned names: storage zone and Pull Zone
+  `darumareleases` (`darumareleases.b-cdn.net`); if that name is taken, use
+  `darumareleasesza` and record the real hostname here. No 0.2.0 mirror files are
+  staged yet.
 - **Why it fits:** no new domain is required, the files are stored in Africa,
   and the African delivery list is strong.
 
@@ -87,31 +90,31 @@ Best fit when free hosting matters more than an African storage region.
 - **Public URL:** a custom domain on Cloudflare is recommended for a public
   mirror. The `r2.dev` endpoint is rate-limited and is for development.
 - **Setup:** Rose signs in to Cloudflare. Create an R2 bucket and a custom domain
-  (or use `r2.dev` for a test). Upload the eight release assets (seven build and
-  source files plus `SHA256SUMS`). Verify every download and checksum, then
-  record the URL here
-  before adding it to public copy.
+  (or use `r2.dev` for a test). Upload the eight 0.1.0 release assets (seven
+  build and source files plus `SHA256SUMS`). Verify every download and checksum,
+  then record the URL here before adding it to public copy.
 - **Check:** some Cloudflare accounts need a payment method to enable R2.
   Confirm at sign-up.
 
 ### Option C — Add itch.io as a download host
 
-The planned itch.io page can carry the same eight files. It is a storefront and
-download page, not an Africa-local mirror. Finish the page copy and uploads
+The planned itch.io page can carry the same eight 0.1.0 files. It is a storefront
+and download page, not an Africa-local mirror. Finish the page copy and uploads
 first; see `brand/dist/itch/README.md`.
 
 ## Rules for every mirror
 
 - Never publish a mirror URL before downloading every file without login and
   checking `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`).
-- Upload `SHA256SUMS` with the files. For earlier builds, label them clearly and
-  keep their own checksum file; do not mix them with current GitHub files.
+- Upload `SHA256SUMS` with the files. For earlier 0.1.0 builds, label them
+  clearly as 0.1.0 and keep their own checksum file; do not mix them with the
+  current 0.2.0 GitHub files.
 - Do not use anonymous paste sites or Catbox. Do not link Gitee until it is
   public and tested without login.
 - Add the URL to root `README.md`, `brand/site/index.html`,
   `brand/dist/github/RELEASE_NOTES.md`, `brand/dist/itch/description.html` and
   `brand/dist/gumroad/description.html` only after verification, and keep the
-  "earlier builds" wording accurate.
+  "earlier 0.1.0 builds" wording accurate.
 - Record the date, URL, file list and checksum result in this file after upload.
 
 ## Next step for Rose
@@ -119,6 +122,7 @@ first; see `brand/dist/itch/README.md`.
 Create the Bunny account at <https://dash.bunny.net/auth/register> (free trial,
 no payment card) and confirm the email. Then reply "account ready"; the next
 step is a fresh `bunny login`, then create the storage zone and Pull Zone,
-upload the eight staged files, verify every Pull Zone download against
+upload the eight staged 0.1.0 files, verify every Pull Zone download against
 `SHA256SUMS`, and record the URL here and in the public copy. Option B
-(Cloudflare R2) stays the fallback. No new mirror is live yet.
+(Cloudflare R2) stays the fallback. No new mirror is live yet; the 0.2.0 release
+is on GitHub Releases only.

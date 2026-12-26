@@ -124,8 +124,7 @@ impl NativeApp {
     /// regular Test Note timer releases the voice after 900 ms.
     pub(crate) fn preview_degree_once(&mut self, degree: f64, vel: f64) {
         self.stop_test_note();
-        self.stop_chord_audition();
-        self.stop_spiral_audition();
+        self.release_picker_holds();
         let inst = self.instrument;
         if inst >= self.project.instrument_count() {
             return;

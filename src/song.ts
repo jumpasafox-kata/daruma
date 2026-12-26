@@ -71,6 +71,9 @@ export interface Track {
   /** A note-route destination from the patch graph: when set, this track's
    *  notes play that instrument instead of the cell's instrument column. */
   inst?: number;
+  /** Editor hint for a track that starts on an instrument; cells still choose
+   *  their own instrument column. */
+  defaultInst?: number;
   /** 0..0.75 delay of every odd row, overriding the song's global swing. */
   swing?: number;
   /** How many notes this track sounds at once: 1 is a classic tracker track,

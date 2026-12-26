@@ -1182,9 +1182,10 @@ impl NativeApp {
                 Act::Notation(notation) => self.set_notation(notation),
                 Act::Column(notation) => self.toggle_notation_column(notation),
                 Act::ExploreScale => {
+                    self.drop_spiral_hold();
                     self.close_spiral();
                     self.close_rhythm();
-                    self.stop_chord_audition();
+                    self.drop_chord_hold();
                     self.chord_wheel.open = false;
                     self.chord_wheel.hover = -1;
                     self.chord_library.open = false;
@@ -1332,7 +1333,9 @@ impl NativeApp {
             {
                 self.chord_wheel.open = false;
                 self.chord_wheel.hover = -1;
-                self.stop_chord_audition();
+                if !self.chord_wheel.hold {
+                    self.stop_chord_audition();
+                }
                 self.chord_library.open = true;
             }
             ui.add_space(2.0);
@@ -1546,8 +1549,8 @@ impl NativeApp {
             ui.horizontal(|ui| {
                 if btn(ui, "+ New", false).on_hover_text("Add an oscillator instrument").clicked() {
                     self.push_undo();
-                    let idx = self.project.add_instrument("");
-                    self.instrument = idx;
+                    let (idx, track) = self.project.add_instrument("");
+                    self.focus_new_instrument(idx, track);
                     self.inst_tab = InstTab::Sound;
                     self.dirty = true;
                     self.status = format!("New instrument {}", self.project.instrument_name(idx));
@@ -1556,8 +1559,8 @@ impl NativeApp {
                     && count > 0
                 {
                     self.push_undo();
-                    if let Some(idx) = self.project.duplicate_instrument(self.instrument) {
-                        self.instrument = idx;
+                    if let Some((idx, track)) = self.project.duplicate_instrument(self.instrument) {
+                        self.focus_new_instrument(idx, track);
                         self.dirty = true;
                         self.status = format!("Duplicated -> {}", self.project.instrument_name(idx));
                     }
@@ -1666,8 +1669,8 @@ impl NativeApp {
                                 ("Space", "Play or stop the song / selected pattern loop"),
                                 ("Esc", "Stop playback"),
                                 ("- / =", "Octave down / up"),
-                                ("Cmd+1 ... Cmd+5", "Pattern, Piano Roll, Arranger, Mixer, Studio"),
-                                ("Cmd+K", "Open or close the chord wheel; click a Lissajous shape to write it at the cursor"),
+                                ("Cmd+1 ... Cmd+5", "Pattern, Piano Scroll, Arranger, Mixer, Studio"),
+                                ("Cmd+K", "Open or close Chordomat; click a Lissajous shape to write the whole chord on the selected track"),
                             ],
                         );
                         guide_section(
@@ -1685,8 +1688,23 @@ impl NativeApp {
                                 ("Cmd+Z / Cmd+Shift+Z", "Undo / redo"),
                                 ("Cmd+N / Cmd+S / Cmd+Shift+S / Cmd+O", "New project, Save, Save As and Open"),
                                 ("Cmd+Backspace / Cmd+,", "Clear the track lane (notes and FX) / open Settings"),
+                                ("Alt+Enter / Alt+Shift+Enter", "Insert an empty row on the cursor track / all tracks"),
+                                ("Alt+Backspace / Alt+Shift+Backspace", "Delete the cursor row on the cursor track / all tracks"),
+                                ("Cmd+D", "Duplicate the cursor cell at the next edit step and follow the copy"),
+                                ("Alt+Shift+Right / Left", "Add / remove a note column (voice) on the cursor track"),
+                                ("Alt+Shift+M / Alt+Shift+S", "Mute / solo the cursor track"),
+                                ("Alt+. / Alt+,", "Increase / decrease the edit step (0–16)"),
                                 ("Cut / Copy / Paste / Select All", "Edit text in the focused field from the Edit menu"),
                                 ("F1", "Open this guide"),
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "Patterns and order",
+                            &[
+                                ("Alt+Shift+N / Alt+Shift+D", "New pattern / duplicate the current pattern"),
+                                ("Alt+Shift+O / Alt+Shift+X", "Add the current pattern to the order / remove the selected order slot"),
+                                ("Alt+PageUp / Alt+PageDown", "Previous / next order slot (wraps at both ends)"),
                             ],
                         );
                         guide_section(
@@ -1695,7 +1713,7 @@ impl NativeApp {
                             &[
                                 ("First column / More note columns", "Tuning card: pick the spelling of the first note column and add columns read beside it; hover a note cell for its pitch, chord and cents"),
                                 ("Tuning Editor… / Scale Explorer…", "Pattern menu or Tuning card: author and save a tuning; list every degree with its ratio, 12-TET gap and maqam name"),
-                                ("Cmd+J / Spiral Keyboard", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, REC records at the playhead, arrows and typing still edit the pattern, Esc closes"),
+                                ("Cmd+J / Snail Keys", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, HOLD sustains rested-on or clicked keys (up to four), REC records at the playhead, arrows and typing still edit the pattern, Esc closes"),
                                 ("Cmd+E / Euclidean Generator…", "Euclid tab of the rhythm window: pulses over steps on each track line; Fill pattern replaces the notes on each line's track"),
                                 ("Cmd+G / PolyMetatron…", "PolyMetatron tab: seed, bars, density, evolution, generative intro, breakbeats and Add to order; Write pattern adds a new pattern"),
                             ],
@@ -1717,10 +1735,42 @@ impl NativeApp {
                         );
                         guide_section(
                             ui,
+                            "Piano scroll",
+                            &[
+                                ("Click empty cell", "Write a note; drag down before release to set its gate"),
+                                ("Click same-row other pitch", "Add a voice to that cell's chord; the bars stack and share one gate"),
+                                ("Click a bar", "Audition its pitch and place the cursor; it does not write or erase"),
+                                ("Drag a bar", "Move that note or chord voice in time and pitch; one undo step"),
+                                ("Drag bar top / bottom edge", "Move the head across rows or micro-time / resize the explicit gate; one undo step"),
+                                ("Option-click below a bar", "Add an attack on its pitch; on a chord the whole chord bar keeps its end"),
+                                ("Shift-click / right-drag", "Erase bars, chord voices or gates; one drag is one undo step"),
+                                ("Cmd-click bars", "Toggle a selection; click empty grid to clear it"),
+                                ("Delete / Backspace", "Erase the selected roll notes in one undo step"),
+                                ("Option-Up / Option-Down", "Transpose selected notes one degree; add Shift for one tuning period"),
+                                ("Track chips / keyboard / gutter", "Pick the edited track / preview a pitch / place the cursor row"),
+                                ("Wheel / Shift-wheel / Cmd-wheel", "Scroll rows / slide the pitch window an octave / zoom rows around the pointer"),
+                                ("Neighbour rule", "Adding, moving, resizing or erasing a note holds the notes before it at their current ends, including mono and full chords; a moved bar keeps its length up to the pattern end"),
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "Chords",
+                            &[
+                                ("Scroll chord cell", "Root note plus chord voices share one start and one gate; each voice draws as a stacked bar that can be selected, dragged, erased or transposed alone"),
+                                ("Scroll gutter", "Names the chord each row spells across all tracks; ≈ marks a near match in this tuning"),
+                                ("Voice limit", "Adding chord voices raises the track voice count; a mono instrument stores the chord but plays one note until Mono is off"),
+                                ("Chordomat (Cmd+K)", "17 shapes plus in-scale and off; hover reads intervals and mood, rest 220 ms to audition, HOLD keeps the chosen or hovered shape sounding"),
+                                ("Write with Chordomat", "Click a shape or press Enter to write the whole chord into one cell on the selected track, with its voices stacked in that track's pitch columns; Voice and Voicing set inversion and spread, and the track voice count rises to fit"),
+                                ("Chord library", "Save voicings (shape or custom cents), root motions and progressions; Use loads a voicing, Add to order copies the pattern per step with its chord on the selected track at row 0"),
+                                ("Progressions", "Build a draft with suggestions and root motions; Save progression stores it as a chip beside Order; Cmd+K switches library to wheel, Esc closes"),
+                            ],
+                        );
+                        guide_section(
+                            ui,
                             "Views and instrument editor",
                             &[
                                 ("Pattern", "Classic tracker grid with note, instrument, volume and FX columns"),
-                                ("Piano Roll", "Click an empty cell to write a note; click a note to remove it"),
+                                ("Piano Scroll", "Vertical scroll: click to write, drag to move or resize, Option-click attack, Shift/right-drag erase, Cmd-click selection; pitched bars stack as chords"),
                                 ("Arranger", "Order slots with a mini note-density map; click to select"),
                                 ("Mixer", "Master, track faders, sends, returns and VCA groups"),
                                 ("Studio", "Audio clip and lane editor, timing and routing summary"),
@@ -1870,7 +1920,7 @@ impl NativeApp {
                         if ui.add(egui::DragValue::new(&mut step).range(0..=16)).changed() {
                             self.step = step;
                         }
-                        ui.label(tr("Piano roll zoom"));
+                        ui.label(tr("Piano scroll zoom"));
                         ui.add(egui::Slider::new(&mut self.roll_zoom, 11.0..=38.0).show_value(false));
                     });
                     ui.add_space(8.0);
@@ -1987,7 +2037,7 @@ impl NativeApp {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(tr(
-                            "Each palette recolours the cards, pattern grid, piano roll, meters and controls. Light palettes use dark ink on paper-like surfaces.",
+                            "Each palette recolours the cards, pattern grid, piano scroll, meters and controls. Light palettes use dark ink on paper-like surfaces.",
                         ))
                         .size(10.5)
                         .color(pal().dim),

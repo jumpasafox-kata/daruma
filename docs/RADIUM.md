@@ -20,8 +20,8 @@ workstation needs.** The remaining gaps are architectural, not cosmetic.
 | --- | --- | --- |
 | Tuning | Any EDO, maqam, Scala, keyboard map or system tuning; root and period are song data | Microtonal support, but no comparable tuning editor or notation stack |
 | Notation | Names, hex, braille, I Ching, runic, ogham, Old Hungarian, Coptic, Gothic, Sargam, Jianpu and more, side by side | One note spelling |
-| Pitch tools | Spiral keyboard, chord wheel, Lissajous row signatures, chord-aware poly tracks | Piano roll and note tracks |
-| Piano roll | Vertical, tuning-wide, chord voices as stacked bars, track ghosts, multi-select erase/transpose | Piano roll with selection, group editing and drag-out lengths |
+| Pitch tools | Snail Keys spiral keyboard, Chordomat, Lissajous row signatures, chord-aware poly tracks | Piano roll and note tracks |
+| Piano Scroll | Vertical, tuning-wide, chord voices as stacked bars, track ghosts, multi-select erase/transpose | Piano roll with selection, group editing and drag-out lengths |
 | Modulation | Five sources, matrix routes to pitch, filter, sample window, vector shape and plugin parameters | LFO/automation on controls, note duplicator |
 | Mixer extras | Four VCAs, four return buses, post-fader sends, solo-safe | Modular mixer and mixer scenes |
 | Song context | Reference video, chord names, tuning readouts | Timeline, markers, audio recording |
@@ -40,7 +40,7 @@ workstation needs.** The remaining gaps are architectural, not cosmetic.
 | **Note duplicator** | Radium plays up to seven voices per note with transpose, level, start, length, pan and probability; Daruma has poly tracks and chords, not a per-note duplicator. |
 | **Scripting and hosts** | Radium embeds Pure Data and Faust and supports Python/Scheme scripting and CMN scores. Daruma has no scripting surface. |
 | **Plugin breadth** | Radium supports AU, LADSPA, LV2, VST and VST3; Daruma supports AU, CLAP, VST3 and LADSPA effects (no LV2 yet). |
-| **Roll editing breadth** | Radium rubber-erases, copies/cuts and moves a multi-note selection as a group. Daruma's roll derives length from the next event unless a gate is explicit, drags either time edge to resize, and supports multi-select erase/transpose, but not group drag or copied selections. |
+| **Scroll editing breadth** | Radium rubber-erases, copies/cuts and moves a multi-note selection as a group. Daruma's scroll derives length from the next event unless a gate is explicit, snaps drawn gates to ticks from the note head, keeps a moved bar's length up to the pattern end, drags either time edge to resize, and supports multi-select erase/transpose, but not group drag or copied selections. |
 
 ## Shared ground
 
@@ -50,6 +50,14 @@ microtonality, zooming and a keyboard-first editing model.
 
 ## Closed in this pass
 
+- **Keyboard editing**: the pattern grid now has row insert/delete on the
+  cursor track or all tracks, cell/block duplication, cut, note-column (voice)
+  add/remove, track mute/solo, whole-row/track selection and edit-step
+  shortcuts. Pattern and order editing also work from the keyboard: new pattern,
+  duplicate pattern, add to order, remove the selected order slot, and previous /
+  next order slot. The Renoise/Radium gap review and the Mac and PC keyboard maps
+  are in [KEYBOARD.md](KEYBOARD.md); the same key list is in `docs/KEYMAP.md` and
+  Guide → Keymap.
 - **Modular routing**: the patch graph now carries two kinds of free
   connection. Note edges send a track's notes to any instrument or to another
   track (which forwards to that track's instrument); several edges fan the
@@ -83,7 +91,7 @@ microtonality, zooming and a keyboard-first editing model.
   cells, each one undo step, in the block bar and on `Alt+Shift+R/I/G/H`.
   Invert uses one pitch axis for the whole selection; automation curves are a
   separate lane and are not transformed.
-- **Multi-note piano roll selection**: `⌘`-click adds/removes notes; `Del`
+- **Multi-note piano scroll selection**: `⌘`-click adds/removes notes; `Del`
   erases and `⌥↑/↓` transposes the selection (Shift transposes a period) as one
   undo step. Selected bars get a dashed ring.
 - The comparison is explicit in this document rather than encoded as a claim

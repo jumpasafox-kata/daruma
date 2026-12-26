@@ -392,7 +392,7 @@ impl NativeApp {
         let first = (self.octave as i64 * dpo).max(0);
         let name = format!("{} slices", self.project.sample_name(&sid));
         self.push_undo();
-        let new_inst = self.project.add_instrument(&name);
+        let (new_inst, new_track) = self.project.add_instrument(&name);
         let zones: Vec<Value> = spans
             .iter()
             .enumerate()
@@ -415,7 +415,7 @@ impl NativeApp {
             obj.remove("plugin");
             obj.remove("pluginState");
         }
-        self.instrument = new_inst;
+        self.focus_new_instrument(new_inst, new_track);
         self.inst_tab = InstTab::Sampler;
         self.sampler_zone = 0;
         self.sampler_sel_key = (usize::MAX, usize::MAX, String::new(), 0);
@@ -478,7 +478,7 @@ impl NativeApp {
     /// Audition one chosen zone at its root, even when muted or covered by
     /// another zone.
     pub(crate) fn preview_zone(&mut self, inst: usize, zi: usize) {
-        self.stop_chord_audition();
+        self.release_picker_holds();
         self.stop_roll_audition();
         self.stop_test_note();
         if !self.host_online {

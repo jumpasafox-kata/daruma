@@ -96,7 +96,7 @@ impl Tab {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Tab::Pattern => "Pattern",
-            Tab::Roll => "Piano Roll",
+            Tab::Roll => "Piano Scroll",
             Tab::Arranger => "Arranger",
             Tab::Mixer => "Mixer",
             Tab::Studio => "Studio",
@@ -181,6 +181,11 @@ impl HostMeters {
     }
 }
 
+/// How many earlier XY windows the trail keeps. At the host's ~35 ms scope
+/// interval this covers a little over a second, enough for the longest trail
+/// (0.92) to fade out instead of ending in a hard edge.
+pub(crate) const SCOPE_TRAIL_FRAMES: usize = 36;
+
 /// One analysed window from the host's scope stream: the triggered mono trace,
 /// the spectrum and the left/right pairs. Mirrors `native/src/scope.rs`.
 #[derive(Clone, Default)]
@@ -189,8 +194,8 @@ pub(crate) struct ScopeFrame {
     pub(crate) wave: Vec<f32>,
     pub(crate) spec: Vec<f32>,
     pub(crate) xy: Vec<f32>,
-    /// The left/right pairs of the last few windows, newest first, so the
-    /// Lissajous figure can leave a fading trail behind it.
+    /// The left/right pairs of the last `SCOPE_TRAIL_FRAMES` windows, newest
+    /// first, so the Lissajous figure can leave a fading trail behind it.
     pub(crate) past: Vec<Vec<f32>>,
 }
 
@@ -218,6 +223,19 @@ pub(crate) struct HostLink {
 }
 
 type HostSocket = tungstenite::WebSocket<TcpStream>;
+
+/// A song's sample bank travels as one text message per sample. Long WAV
+/// imports can be larger than tungstenite's defaults (16 MiB per frame, 64 MiB
+/// per message); match the host's generous limit on this local link.
+const MAX_WS_MESSAGE: usize = 1 << 30;
+
+fn host_ws_config() -> tungstenite::protocol::WebSocketConfig {
+    tungstenite::protocol::WebSocketConfig {
+        max_message_size: Some(MAX_WS_MESSAGE),
+        max_frame_size: Some(MAX_WS_MESSAGE),
+        ..Default::default()
+    }
+}
 
 /// Host ports tried in order, and how long to wait between reconnect tries.
 const HOST_PORTS: [u16; 2] = [8767, 8766];
@@ -306,10 +324,10 @@ fn absorb_scope(msg: &Value, stream: &Arc<Mutex<HostStream>>) -> bool {
     let Ok(mut st) = stream.lock() else {
         return false;
     };
-    let mut past = Vec::with_capacity(4);
+    let mut past = Vec::with_capacity(SCOPE_TRAIL_FRAMES);
     if let Some(old) = st.frame.take() {
         past.push(old.xy);
-        past.extend(old.past.into_iter().take(3));
+        past.extend(old.past.into_iter().take(SCOPE_TRAIL_FRAMES - 1));
     }
     st.frame = Some(ScopeFrame {
         sr,
@@ -712,8 +730,17 @@ fn connect_host_ports(ports: &[u16]) -> Result<tungstenite::WebSocket<TcpStream>
                 continue;
             }
         };
-        match tungstenite::client(&url, stream) {
-            Ok((ws, _)) => return Ok(ws),
+        // A wedged host still owns its listening port, so TCP connects while
+        // the WebSocket handshake never answers. Bound the handshake as well,
+        // or the worker stops trying and the app stays silent forever.
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(700)));
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(700)));
+        match tungstenite::client::client_with_config(&url, stream, Some(host_ws_config())) {
+            Ok((ws, _)) => {
+                let _ = ws.get_ref().set_read_timeout(None);
+                let _ = ws.get_ref().set_write_timeout(None);
+                return Ok(ws);
+            }
             Err(e) => last = e.to_string(),
         }
     }
@@ -1104,7 +1131,7 @@ impl NativeApp {
     }
 
     fn restore(&mut self, snap: Value) {
-        self.stop_chord_audition();
+        self.release_picker_holds();
         self.close_spiral();
         self.rhythm.open = false;
         self.scale_explorer.open = false;
@@ -1727,7 +1754,19 @@ impl NativeApp {
 
     // ----------------------------------------------------------- transport
 
+    /// Release both pickers' latches and turn their Hold switches off.
+    pub(crate) fn release_picker_holds(&mut self) {
+        self.chord_wheel.hold = false;
+        self.chord_wheel.held = None;
+        self.chord_wheel.pending = None;
+        self.stop_chord_audition();
+        self.spiral.hold = false;
+        self.spiral.held.clear();
+        self.stop_spiral_audition();
+    }
+
     pub(crate) fn stop(&mut self) {
+        self.release_picker_holds();
         let was_playing = self.playing;
         self.mod_params
             .stop(&self.host, &self.project, self.host_online);
@@ -2047,6 +2086,14 @@ impl NativeApp {
         }
     }
 
+    /// Focus a new instrument and the exact track that was added for it, so
+    /// the tracker, piano scroll and mixer show it at once.
+    pub(crate) fn focus_new_instrument(&mut self, inst: usize, track: usize) {
+        self.instrument = inst;
+        self.select_track(track, self.edit_field);
+        self.clamp_state();
+    }
+
     pub(crate) fn clear_current_field(&mut self) {
         if !self.edit_mode || self.project.pattern_count() == 0 {
             return;
@@ -2086,6 +2133,132 @@ impl NativeApp {
     pub(crate) fn set_edit_field(&mut self, field: Field) {
         self.edit_field = field;
         self.hex_first = false;
+    }
+
+    /// Insert or delete a row at the cursor from the keyboard. `all` shifts
+    /// every track's column; otherwise only the cursor track moves.
+    pub(crate) fn edit_row_key(&mut self, insert: bool, all: bool) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        let scope = if all { None } else { Some(t) };
+        if !self.project.row_edit_changes(p, r, scope) {
+            self.status = if insert {
+                "Insert row: nothing below to move".into()
+            } else {
+                "Delete row: the rows below are already empty".into()
+            };
+            return;
+        }
+        self.push_undo();
+        let changed = if insert {
+            self.project.insert_row(p, r, scope)
+        } else {
+            self.project.delete_row(p, r, scope)
+        };
+        if changed {
+            self.dirty = true;
+            self.hex_first = false;
+            let where_txt = if all {
+                "all tracks".to_string()
+            } else {
+                format!("track {}", t + 1)
+            };
+            self.status = if insert {
+                format!("Inserted empty row at row {r} on {where_txt}")
+            } else {
+                format!("Deleted row {r} on {where_txt}")
+            };
+        } else {
+            self.undo.pop();
+        }
+    }
+
+    /// Duplicate the cursor cell at the next edit step and follow the copy.
+    pub(crate) fn duplicate_current_cell(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
+        let lines = self.project.pattern_rows(p);
+        let step = self.step.max(1) as usize;
+        let target_row = r.saturating_add(step);
+        // Check before push_undo so a no-op never clears the redo stack.
+        if target_row >= lines {
+            self.status = "Duplicate: no room below the cursor row".into();
+            return;
+        }
+        if !self.project.cell_has_content_at(p, r, t) {
+            self.status = "Duplicate: the cell is empty".into();
+            return;
+        }
+        let replaced = self.project.cell_has_content_at(p, target_row, t);
+        self.push_undo();
+        if let Some(target) = self.project.duplicate_cell(p, r, t, step) {
+            self.cursor_row = target;
+            self.hex_first = false;
+            self.scroll_cursor = true;
+            self.dirty = true;
+            self.status = format!(
+                "Duplicated cell to row {target}{}",
+                if replaced { " (overwrites)" } else { "" }
+            );
+        } else {
+            self.undo.pop();
+            self.status = "Duplicate: the cell is empty".into();
+        }
+    }
+
+    /// Add or remove one note column (voice) on the cursor track.
+    pub(crate) fn change_note_columns(&mut self, delta: isize) {
+        let t = self.cursor_track;
+        if t >= self.project.track_count_song() {
+            return;
+        }
+        let before = self.project.track_voices(t);
+        let next = (before as isize + delta).clamp(1, crate::model::MAX_VOICES as isize) as usize;
+        if next == before {
+            self.status = format!("Track {:02}: already at {next} note column(s)", t + 1);
+            return;
+        }
+        self.push_undo();
+        if self.project.set_track_voices(t, next) {
+            self.host.send(vec![json!({"t": "trackvoices", "tr": t, "voices": next})]);
+            self.dirty = true;
+            self.status = format!("Track {:02}: {next} note column(s)", t + 1);
+        } else {
+            self.undo.pop();
+        }
+    }
+
+    /// Mute or solo the cursor track from the pattern grid.
+    pub(crate) fn toggle_track_mix(&mut self, mute: bool) {
+        let t = self.cursor_track;
+        if t >= self.project.track_count_song() {
+            return;
+        }
+        self.push_undo();
+        if mute {
+            let next = !self.project.track_mute(t);
+            self.project.set_track_mute(t, next);
+            self.status = format!("Track {:02}: {}", t + 1, if next { "muted" } else { "unmuted" });
+        } else {
+            let next = !self.project.track_solo(t);
+            self.project.set_track_solo(t, next);
+            self.status = format!("Track {:02}: {}", t + 1, if next { "solo on" } else { "solo off" });
+        }
+        self.broadcast_track_audible();
+        self.dirty = true;
+    }
+
+    /// Change the edit step from the keyboard; the toolbar field follows.
+    pub(crate) fn step_by(&mut self, delta: isize) {
+        let next = (self.step as isize + delta).clamp(0, 16) as i32;
+        if next != self.step {
+            self.step = next;
+            self.status = format!("Edit step {next}");
+        }
     }
 
     // ------------------------------------------------------------- keyboard
@@ -2168,23 +2341,22 @@ impl NativeApp {
                     egui::Key::Num3 => self.tab = Tab::Arranger,
                     egui::Key::Num4 => self.tab = Tab::Mixer,
                     egui::Key::Num5 => self.tab = Tab::Studio,
-                    egui::Key::K => {
-                        if self.chord_library.open {
-                            self.chord_library.open = false;
-                            self.chord_wheel.open = true;
-                        } else {
-                            self.chord_wheel.open = !self.chord_wheel.open;
-                        }
-                        if self.chord_wheel.open {
-                            self.close_spiral();
-                            self.rhythm.open = false;
-                            self.scale_explorer.open = false;
-                        }
-                        self.chord_wheel.hover = -1;
-                    }
+                    egui::Key::K => self.toggle_chord_wheel(),
                     egui::Key::J => self.toggle_spiral(),
                     egui::Key::E => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
                     egui::Key::G => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
+                    egui::Key::D => {
+                        let sheet_open = self.rhythm.open
+                            || self.chord_library.open
+                            || self.chord_wheel.open
+                            || self.spiral.open
+                            || self.scale_explorer.open
+                            || self.show_prefs
+                            || self.show_guide;
+                        if self.tab == Tab::Pattern && !sheet_open {
+                            self.duplicate_current_cell();
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -2218,6 +2390,17 @@ impl NativeApp {
                     egui::Key::ArrowLeft | egui::Key::ArrowUp => self.chord_wheel.step_hover(-1),
                     egui::Key::Enter => {
                         if let Some(pick) = self.chord_wheel.hover_id() {
+                            if self.chord_wheel.hold {
+                                if pick.is_some() {
+                                    let root = self.chord_root();
+                                    let slot = self.chord_wheel.hover;
+                                    self.send_chord_audition(slot, Instant::now(), root);
+                                } else {
+                                    self.chord_wheel.held = None;
+                                    self.chord_wheel.pending = None;
+                                    self.stop_chord_audition();
+                                }
+                            }
                             self.apply_chord_pick(pick);
                             self.chord_wheel.open = false;
                         }
@@ -2247,6 +2430,14 @@ impl NativeApp {
                     self.spiral_step_octave(1);
                     continue;
                 }
+                if key == egui::Key::Enter && self.spiral.hold {
+                    if mods.shift {
+                        self.spiral_toggle_hovered();
+                    } else {
+                        self.spiral_commit_held();
+                    }
+                    continue;
+                }
                 if key == egui::Key::Enter && mods.shift {
                     self.spiral_take_hovered();
                     continue;
@@ -2265,6 +2456,37 @@ impl NativeApp {
                 }
                 continue;
             }
+            // Pattern and order edits from the keyboard, in the pattern and
+            // arranger views only.
+            if mods.alt && mods.shift && matches!(self.tab, Tab::Pattern | Tab::Arranger) {
+                match key {
+                    egui::Key::N => {
+                        self.new_pattern();
+                        continue;
+                    }
+                    egui::Key::D => {
+                        self.duplicate_current_pattern();
+                        continue;
+                    }
+                    egui::Key::O => {
+                        self.add_current_to_order();
+                        continue;
+                    }
+                    egui::Key::X => {
+                        self.remove_selected_order();
+                        continue;
+                    }
+                    egui::Key::PageUp => {
+                        self.step_order_slot(-1);
+                        continue;
+                    }
+                    egui::Key::PageDown => {
+                        self.step_order_slot(1);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             if key == egui::Key::Escape {
                 if self.playing {
                     self.stop();
@@ -2281,6 +2503,47 @@ impl NativeApp {
             }
             if key == egui::Key::Equals {
                 self.octave = (self.octave + 1).clamp(0, 9);
+                continue;
+            }
+            let pattern_or_roll = matches!(self.tab, Tab::Pattern | Tab::Roll);
+            if pattern_or_roll && mods.alt && mods.shift {
+                match key {
+                    egui::Key::ArrowRight => {
+                        self.change_note_columns(1);
+                        continue;
+                    }
+                    egui::Key::ArrowLeft => {
+                        self.change_note_columns(-1);
+                        continue;
+                    }
+                    egui::Key::M => {
+                        self.toggle_track_mix(true);
+                        continue;
+                    }
+                    egui::Key::S => {
+                        self.toggle_track_mix(false);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if pattern_or_roll && mods.alt && key == egui::Key::Period {
+                self.step_by(1);
+                continue;
+            }
+            if pattern_or_roll && mods.alt && key == egui::Key::Comma {
+                self.step_by(-1);
+                continue;
+            }
+            if self.tab == Tab::Pattern && mods.alt && key == egui::Key::Enter {
+                self.edit_row_key(true, mods.shift);
+                continue;
+            }
+            if self.tab == Tab::Pattern
+                && mods.alt
+                && matches!(key, egui::Key::Backspace | egui::Key::Delete)
+            {
+                self.edit_row_key(false, mods.shift);
                 continue;
             }
             match self.tab {
@@ -2396,22 +2659,32 @@ impl NativeApp {
             ArrowDown => self.move_cursor_row(1),
             PageUp => self.move_cursor_row(-16),
             PageDown => self.move_cursor_row(16),
-            ArrowLeft => self.move_cursor_track(-1),
-            ArrowRight => self.move_cursor_track(1),
+            ArrowLeft | ArrowRight => {
+                let before = self.cursor_track;
+                self.move_cursor_track(if key == ArrowLeft { -1 } else { 1 });
+                if self.cursor_track != before {
+                    self.roll.clear_transient();
+                    let track = self.cursor_track;
+                    self.roll_editing_status(track);
+                }
+            }
             Tab => {
                 let delta = if shift { -1 } else { 1 };
                 let n = tracks as isize;
-                self.cursor_track = (self.cursor_track as isize + delta).rem_euclid(n) as usize;
+                let next = (self.cursor_track as isize + delta).rem_euclid(n) as usize;
+                if next != self.cursor_track {
+                    self.cursor_track = next;
+                    self.roll.clear_transient();
+                    let track = self.cursor_track;
+                    self.roll_editing_status(track);
+                }
                 self.hex_first = false;
             }
             Enter => self.advance_row(),
             Backspace | Delete => {
                 if self.edit_mode {
-                    let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
-                    self.push_undo();
-                    if self.project.remove_note_at(p, r, t, None) {
-                        self.dirty = true;
-                    }
+                    let (r, t) = (self.cursor_row, self.cursor_track);
+                    self.roll_erase_cell(r, t);
                 }
             }
             _ => {
@@ -2580,6 +2853,18 @@ impl NativeApp {
             self.edit_field = Field::Note;
             self.hex_first = false;
         }
+    }
+
+    /// Step through the song order, wrapping at both ends.
+    pub(crate) fn step_order_slot(&mut self, delta: isize) {
+        let len = self.project.order().len();
+        if len < 2 {
+            self.status = "Keep at least one order slot".into();
+            return;
+        }
+        let next = (self.selected_order as isize + delta).rem_euclid(len as isize) as usize;
+        self.select_order_slot(next);
+        self.status = format!("Order {}/{} · pattern {}", next + 1, len, self.pattern + 1);
     }
 
     pub(crate) fn send_chain(&self, inst: usize) {
@@ -2873,6 +3158,7 @@ impl eframe::App for NativeApp {
                 self.midi_devices.clear();
                 self.midi_voices.clear();
                 self.host_failed_chord_audition(ctx);
+                self.release_picker_holds();
                 self.close_spiral();
                 self.rhythm.open = false;
                 self.scale_explorer.open = false;
@@ -2886,6 +3172,10 @@ impl eframe::App for NativeApp {
         }
         self.pump_meters(ctx);
         self.pump_plugins(ctx);
+        // Playback follow switches pattern after handle_keys so a key press on
+        // the boundary frame acts on the pattern that was on screen, never on
+        // the new pattern through an old roll selection.
+        let mut follow_switch: Option<(usize, usize, usize, usize)> = None;
         if self.playing {
             let finished = self
                 .play_started
@@ -2897,18 +3187,22 @@ impl eframe::App for NativeApp {
                     self.stop();
                 }
             }
-            if self.follow {
+            let pointer_pressed = ctx.input(|i| {
+                i.pointer.button_pressed(egui::PointerButton::Primary)
+                    || i.pointer.button_pressed(egui::PointerButton::Secondary)
+            });
+            if self.follow && !self.roll_dragging() && !pointer_pressed {
                 if let Some((oi, row)) = self.playhead() {
                     let playing_pat = self.project.order().get(oi).copied();
                     if matches!(self.tab, Tab::Pattern | Tab::Roll) {
                         if let Some(pat) = playing_pat {
                             if pat != self.pattern && pat < self.project.pattern_count() {
-                                self.pattern = pat;
-                                self.selected_order = oi;
+                                follow_switch = Some((self.pattern, pat, oi, row));
                             }
                         }
                     }
-                    if matches!(self.tab, Tab::Pattern | Tab::Roll)
+                    if follow_switch.is_none()
+                        && matches!(self.tab, Tab::Pattern | Tab::Roll)
                         && self.project.order().get(oi).copied() == Some(self.pattern)
                     {
                         let rows = self.project.pattern_rows(self.pattern);
@@ -2920,7 +3214,18 @@ impl eframe::App for NativeApp {
             }
             ctx.request_repaint_after(Duration::from_millis(33));
         }
+        self.sync_roll_pattern();
         self.handle_keys(ctx);
+        if let Some((old_pat, pat, oi, row)) = follow_switch {
+            if self.playing
+                && self.follow
+                && matches!(self.tab, Tab::Pattern | Tab::Roll)
+                && self.pattern == old_pat
+                && pat < self.project.pattern_count()
+            {
+                self.follow_switch_pattern(pat, oi, row);
+            }
+        }
         // A pending Learn belongs to the Studio page; leaving it or opening an
         // overlay cancels the arm.
         if self.midi_learn_blocked() {
@@ -4066,6 +4371,18 @@ mod tests {
         assert_eq!(frame.past.len(), 1, "the previous window is kept");
         assert!((frame.past[0][0] - 0.25).abs() < 1e-6);
         assert!((frame.past[0][1] + 0.25).abs() < 1e-6);
+        // A long trail keeps a full second of history, capped so a long run
+        // cannot grow the shared stream without bound.
+        for i in 0..SCOPE_TRAIL_FRAMES + 4 {
+            let msg = json!({
+                "t": "scope", "sr": 48000, "n": 2, "bins": 1, "xy": 1,
+                "d": encode([0, 0], [i as i16, -(i as i16)])
+            });
+            assert!(absorb_host_text(&msg.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));
+        }
+        let frame = stream.lock().unwrap().frame.clone().expect("a decoded frame");
+        assert_eq!(frame.past.len(), SCOPE_TRAIL_FRAMES);
+        assert!((frame.past[0][0] - (SCOPE_TRAIL_FRAMES + 2) as f32 / 32768.0).abs() < 1e-6);
         // Truncated payloads and bad base64 must not replace the frame.
         let bad = json!({"t": "scope", "n": 2, "bins": 1, "xy": 1, "d": "AAAA"});
         assert!(!absorb_host_text(&bad.to_string(), &Arc::new(Mutex::new(HostMeters::default())), &stream, &inbox));

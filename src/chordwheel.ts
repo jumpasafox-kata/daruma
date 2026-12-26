@@ -18,10 +18,10 @@ import {
   chordSpelling,
   nearestJust,
   SCALE_CHORD_ID,
+  type ChordLength,
   type ChordShape,
   type ChordWrite,
 } from './chords';
-import { trackNum } from './song';
 import { noteName, type Tuning } from './tuning';
 
 const SIZE = 480;
@@ -34,6 +34,21 @@ const SLOT = 31;
  * overlap its neighbour: 2π·182 / (13 + 2) is 60 at this slot diameter of 58.
  */
 const SLOTS = CHORDS.length + 2;
+
+/** Choices for the shared note Length control in Chordomat and Snail Keys. */
+export const CHORD_LENGTH_OPTIONS: ReadonlyArray<{ value: ChordLength; label: string }> = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'half', label: '1/2 row' },
+  { value: '1', label: '1 row' },
+  { value: '2', label: '2 rows' },
+  { value: '4', label: '4 rows' },
+  { value: '8', label: '8 rows' },
+  { value: '16', label: '16 rows' },
+];
+
+export function chordLengthLabel(length: ChordLength | undefined): string {
+  return CHORD_LENGTH_OPTIONS.find((o) => o.value === (length ?? 'auto'))?.label ?? 'Auto';
+}
 
 /** A shape as it applies to one root: the wheel draws every slot at that root. */
 export interface ResolvedChord {
@@ -61,17 +76,21 @@ export class ChordWheel {
     writes: HTMLDivElement;
     tune: HTMLDivElement;
   };
-  /** The four writer controls, kept so their values can be synced on open. */
+  /** The two writer controls, kept so their values can be synced on open. */
   private writes!: {
     inversion: HTMLSelectElement;
     spread: HTMLSelectElement;
-    start: HTMLSelectElement;
-    layout: HTMLSelectElement;
+    length: HTMLSelectElement;
   };
   private slots: Slot[] = [];
   private foot!: HTMLDivElement;
   /** The record button: what the pointer rests on is written at the playhead. */
   private rec!: HTMLButtonElement;
+  /** The hold switch: keeps the chosen shape sounding after the pointer leaves. */
+  private holdBtn!: HTMLButtonElement;
+  private holdOn = false;
+  /** The shape id currently latched by Hold, or null. */
+  private heldId: string | null = null;
   private hover = -1;
   /** Dwell timer for the audition, and the slot already sounding. */
   private auditionTimer = 0;
@@ -111,9 +130,7 @@ export class ChordWheel {
     if (e.key === 'Enter' && this.hover >= 0) {
       const slot = this.slots[this.hover];
       if (!slot) return;
-      this.stopAudition();
-      this.onPick(slot.id);
-      this.close();
+      this.pickSlot(this.hover);
       e.preventDefault();
       e.stopPropagation();
     }
@@ -136,14 +153,12 @@ export class ChordWheel {
     private onPick: (id: string | null) => void,
     /** The shape an id stands for right now, and the root it would be built on. */
     private resolve: (id: string) => ResolvedChord | null,
-    /** How a click writes: inversion, spread, and the tracks it may take. */
+    /** How a click writes: inversion and spread on the selected track. */
     private opts: {
       write: () => ChordWrite;
       setWrite: (w: ChordWrite) => void;
-      /** How many tracks the song has, for the track picker. */
-      tracks: () => number;
       /** Sound a shape where the pointer rests, before it is picked. */
-      audition: (chord: ResolvedChord) => void;
+      audition: (chord: ResolvedChord, record: boolean) => void;
       auditionStop: () => void;
       /** A shape being dragged out of the ring: where it would land, or null. */
       dragOver: (chord: ResolvedChord | null, clientX: number, clientY: number) => void;
@@ -187,8 +202,8 @@ export class ChordWheel {
     tune.className = 'cw-tune';
 
     // How the next click writes the shape. The wheel chooses the chord; these
-    // choose the voicing and the tracks, which a shape cannot decide alone —
-    // root position on the tracks after the cursor was the only option before.
+    // choose the voicing. The chord always lands on the selected track, in one
+    // cell with its voices in stacked pitch columns.
     const writeBox = document.createElement('div');
     writeBox.className = 'cw-write';
     const inversion = this.field(
@@ -209,15 +224,12 @@ export class ChordWheel {
       ],
       (v) => this.setWrite({ spread: v === 'open' ? 'open' : 'close' }),
     );
-    const start = this.field('Tracks', [], (v) => this.setWrite({ start: v === '' ? null : Number(v) }));
-    const layout = this.field(
-      'Layout',
-      [
-        { value: '1', text: 'Stacked' },
-        { value: '2', text: 'Every other' },
-      ],
-      (v) => this.setWrite({ step: v === '2' ? 2 : 1 }),
+    const length = this.field(
+      'Length',
+      CHORD_LENGTH_OPTIONS.map((o) => ({ value: o.value, text: o.label })),
+      (v) => this.setWrite({ length: v as ChordLength }),
     );
+    length.classList.add('cw-length');
     const library = document.createElement('button');
     library.type = 'button';
     library.className = 'preset wide';
@@ -227,12 +239,11 @@ export class ChordWheel {
       e.stopPropagation();
       this.opts.openLibrary();
     };
-    writeBox.append(inversion, spread, start, layout, library);
+    writeBox.append(inversion, spread, length, library);
     this.writes = {
       inversion: inversion.querySelector('select')!,
       spread: spread.querySelector('select')!,
-      start: start.querySelector('select')!,
-      layout: layout.querySelector('select')!,
+      length: length.querySelector('select')!,
     };
 
     // The record switch sits beside the readout's caption: arming it turns the
@@ -251,7 +262,21 @@ export class ChordWheel {
       this.draw();
     };
     this.rec = rec;
-    head.append(root, rec);
+    // The hold switch sits beside rec: with it on, the shape being auditioned
+    // or picked keeps sounding until hold is turned off.
+    const holdBtn = document.createElement('button');
+    holdBtn.type = 'button';
+    holdBtn.className = 'cw-rec';
+    holdBtn.textContent = 'hold';
+    holdBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.setHold(!this.holdOn);
+    };
+    this.holdBtn = holdBtn;
+    const switches = document.createElement('div');
+    switches.className = 'cw-switches';
+    switches.append(holdBtn, rec);
+    head.append(root, switches);
 
     aside.append(head, name, cents, mood, text, writeBox, writes, tune);
     this.info = { root, name, cents, mood, text, writes, tune };
@@ -326,16 +351,14 @@ export class ChordWheel {
       if (!clicked || !press) return;
       const slot = this.slots[press.slot];
       if (!slot) return;
-      this.stopAudition();
-      this.onPick(slot.id);
-      this.close();
+      this.pickSlot(press.slot);
     };
 
     this.canvas.addEventListener('pointerup', (e) => settle(e, true));
     this.canvas.addEventListener('pointercancel', (e) => settle(e, false));
     this.canvas.addEventListener('pointerleave', () => {
       if (this.drag) return;
-      this.stopAudition();
+      this.auditionSlot(-1);
       if (this.hover !== -1) {
         this.hover = -1;
         this.draw();
@@ -351,22 +374,118 @@ export class ChordWheel {
   private auditionSlot(slot: number): void {
     window.clearTimeout(this.auditionTimer);
     if (slot === this.auditioned) return;
-    this.stopAudition();
     const id = this.slots[slot]?.id ?? null;
-    if (!id) return;
+    if (!id) {
+      // With Hold on the latched shape keeps sounding when the pointer leaves
+      // the ring or lands on the empty slot; it only stops when Hold is off.
+      if (!this.holdOn) this.stopAudition();
+      return;
+    }
+    // Without Hold a new dwell releases the old shape at once; with Hold the
+    // old shape stays sounding until the new dwell actually lands.
+    if (!this.holdOn) this.stopAudition();
     this.auditionTimer = window.setTimeout(() => {
       const resolved = this.resolve(id);
       if (!resolved) return;
-      this.auditioned = slot;
-      this.opts.audition(resolved);
+      this.startAudition(slot, resolved);
     }, 220);
+  }
+
+  /** Sound one resolved shape now, replacing whatever was sounding. */
+  private startAudition(slot: number, resolved: ResolvedChord, record = true): void {
+    this.stopAudition();
+    this.auditioned = slot;
+    if (this.holdOn) this.heldId = resolved.shape.id;
+    this.opts.audition(resolved, record);
   }
 
   private stopAudition(): void {
     window.clearTimeout(this.auditionTimer);
     if (this.auditioned < 0) return;
     this.auditioned = -1;
+    if (!this.holdOn) this.heldId = null;
     this.opts.auditionStop();
+  }
+
+  /** Release whatever is sounding, latched or not, and drop the held shape. */
+  private releaseSound(): void {
+    window.clearTimeout(this.auditionTimer);
+    this.heldId = null;
+    if (this.auditioned < 0) return;
+    this.auditioned = -1;
+    this.opts.auditionStop();
+  }
+
+  /** Arm or drop Hold. Arming latches the hovered shape, else the chosen one. */
+  private setHold(on: boolean): void {
+    this.holdOn = on;
+    this.heldId = null;
+    if (!on) {
+      this.releaseSound();
+      this.syncHold();
+      this.draw();
+      return;
+    }
+    this.syncHold();
+    let slot = this.hover >= 0 && this.slots[this.hover]?.id ? this.hover : -1;
+    if (slot < 0) {
+      const chosen = this.current()?.id ?? null;
+      if (chosen) slot = this.slots.findIndex((s) => s.id === chosen);
+    }
+    if (slot >= 0) {
+      const id = this.slots[slot]?.id ?? null;
+      const resolved = id ? this.resolve(id) : null;
+      if (resolved) {
+        if (this.auditioned === slot) {
+          // Already sounding: latch it without restarting the attack.
+          this.heldId = resolved.shape.id;
+        } else {
+          this.startAudition(slot, resolved, false);
+        }
+      } else if (this.auditioned >= 0) {
+        // Nothing to start from: latch the preview already sounding.
+        this.heldId = this.slots[this.auditioned]?.id ?? null;
+      }
+    } else if (this.auditioned >= 0) {
+      this.heldId = this.slots[this.auditioned]?.id ?? null;
+    }
+    this.draw();
+  }
+
+  /** Release any held sound and turn Hold off; Stop or the other picker calls this. */
+  hush(): void {
+    const had = this.holdOn || this.auditioned >= 0;
+    this.holdOn = false;
+    this.releaseSound();
+    this.syncHold();
+    if (had) this.draw();
+  }
+
+  /** Point the hold switch at the latch. */
+  private syncHold(): void {
+    this.holdBtn.classList.toggle('on', this.holdOn);
+    this.holdBtn.setAttribute('aria-pressed', this.holdOn ? 'true' : 'false');
+    this.holdBtn.title = this.holdOn
+      ? 'Holding the shape — click to release'
+      : 'Hold the shape you rest on: it keeps sounding after the pointer leaves until hold is off';
+  }
+
+  /** Pick one slot, keeping the shape sounding after the panel closes when Hold is on. */
+  private pickSlot(index: number): void {
+    const slot = this.slots[index];
+    if (!slot) return;
+    if (this.holdOn) {
+      if (slot.id) {
+        const resolved = this.resolve(slot.id);
+        if (resolved) this.startAudition(index, resolved, false);
+      } else {
+        this.releaseSound();
+      }
+    } else {
+      this.releaseSound();
+    }
+    this.onPick(slot.id);
+    this.close();
   }
 
   /** Lift the shape under the press out of the ring and hang it on the pointer. */
@@ -374,7 +493,7 @@ export class ChordWheel {
     const slot = this.slots[this.press?.slot ?? -1];
     const resolved = slot?.id ? this.resolve(slot.id) : null;
     if (!resolved) return;
-    this.stopAudition();
+    if (!this.holdOn) this.stopAudition();
     const ghost = document.createElement('div');
     ghost.className = 'cw-drag';
     const name = document.createElement('b');
@@ -430,23 +549,13 @@ export class ChordWheel {
     this.draw();
   }
 
-  /** Point the controls at what the writer is set to; rebuild the track list. */
-  private syncWrite(): void {
+  /** Point the controls at what the writer is set to. */
+  syncWrite(): void {
     const w = this.opts.write();
-    const { inversion, spread, start, layout } = this.writes;
+    const { inversion, spread, length } = this.writes;
     inversion.value = String(Math.max(0, Math.round(w.inversion)));
     spread.value = w.spread;
-    layout.value = String(w.step);
-    const count = Math.max(1, this.opts.tracks());
-    if (start.options.length !== count + 1) {
-      start.innerHTML = '';
-      start.add(new Option('From cursor', ''));
-      for (let i = 0; i < count; i++) start.add(new Option(`Track ${trackNum(i)}`, String(i)));
-    }
-    // A saved start on a track this song no longer has falls back to the cursor.
-    const wanted = w.start === null ? '' : String(w.start);
-    start.value = wanted;
-    if (start.value !== wanted) start.value = '';
+    length.value = w.length ?? 'auto';
   }
 
   mount(): void {
@@ -473,6 +582,7 @@ export class ChordWheel {
     this.hover = -1;
     this.syncWrite();
     this.syncRecord();
+    this.syncHold();
     this.draw();
   }
 
@@ -489,7 +599,11 @@ export class ChordWheel {
   close(): void {
     this.endDrag();
     this.press = null;
-    this.stopAudition();
+    window.clearTimeout(this.auditionTimer);
+    // Hold is a latch: closing the panel leaves its shape sounding so a chord
+    // can carry on while the wheel is out of the way. Without Hold, closing
+    // releases the preview as before.
+    if (!this.holdOn) this.releaseSound();
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
@@ -604,7 +718,7 @@ export class ChordWheel {
     const inversion = ['root position', '1st inversion', '2nd inversion', '3rd inversion'][
       Math.max(0, Math.min(3, Math.round(w.inversion)))
     ]!;
-    writes.textContent = `${count} voice${count === 1 ? '' : 's'} \u00b7 ${inversion} \u00b7 ${w.spread} \u00b7 ${w.start === null ? 'from the cursor' : `from track ${trackNum(w.start)}`}`;
+    writes.textContent = `${count} voice${count === 1 ? '' : 's'} \u00b7 ${inversion} \u00b7 ${w.spread} \u00b7 selected track`;
     // A voice that is not its interval is printed with the miss beside it; the
     // footnote says the shape cannot be spelled here rather than leaving the
     // intervals to look like the shape the name promises.
@@ -617,6 +731,7 @@ export class ChordWheel {
     const { ctx } = this;
     const t = this.tuning();
     const accent = this.css('--accent', '#f16a32');
+    const accent2 = this.css('--accent-2', '#e9a05f');
     const text = this.css('--text', '#ddd');
     const dim = this.css('--dim', '#888');
     const line = this.css('--line', '#333');
@@ -644,6 +759,7 @@ export class ChordWheel {
     this.slots.forEach((slot, i) => {
       const isSel = slot.id === selected;
       const isHover = i === this.hover;
+      const isHeld = this.holdOn && slot.id !== null && slot.id === this.heldId;
       const shape = slot.id ? (shapes.get(slot.id)?.shape ?? null) : null;
       const isBroken = slot.id !== null && unspellable.has(slot.id);
       ctx.beginPath();
@@ -655,6 +771,14 @@ export class ChordWheel {
       ctx.lineWidth = isSel ? 2 : 1;
       ctx.stroke();
       ctx.setLineDash([]);
+      if (isHeld) {
+        // A second ring marks the shape Hold is keeping sounding.
+        ctx.beginPath();
+        ctx.arc(slot.cx, slot.cy, SLOT + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = accent2;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
 
       if (shape) {
         const points = chordSignature(t, shapes.get(slot.id!)!.root, shape);
@@ -676,21 +800,22 @@ export class ChordWheel {
         ctx.fillText('—', slot.cx, slot.cy - 3);
       }
 
-      ctx.fillStyle = isSel ? panel : isHover ? text : dim;
+      ctx.fillStyle = isSel ? panel : isHover ? text : isHeld ? accent2 : dim;
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(slot.label, slot.cx, slot.cy + 17);
     });
 
-    // Centre: the figure of the shape under the pointer, or of the chosen one.
-    const focusId = this.slots[this.hover]?.id ?? selected;
+    // Centre: the figure of the shape under the pointer, else the held shape,
+    // else the chosen one.
+    const focusId = this.slots[this.hover]?.id ?? (this.holdOn ? this.heldId : null) ?? selected;
     const focus = focusId ? (shapes.get(focusId)?.shape ?? null) : null;
     const fixed = [...CHORDS.map((c) => c.id)].filter((id) => broken(id)).length;
     const canScale = shapes.get(SCALE_CHORD_ID) !== null;
     this.foot.textContent =
       fixed === 0
-        ? 'click a shape to write it at the cursor, or drag one onto a pattern row — ⌘Z undoes it'
+        ? 'click a shape to write it on the selected track, or drag one onto a pattern row — ⌘Z undoes it'
         : `${fixed} of ${CHORDS.length} shapes cannot be spelled in ${t.name} at this root — dashed ones write the nearest degree${canScale ? '; scl is built from the scale' : ''} — a drag still places one on any row`;
     if (focus) {
       const points = chordSignature(t, shapes.get(focusId!)!.root, focus);

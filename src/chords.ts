@@ -540,6 +540,55 @@ export function rowSignature(
   return figure(ratios, samples);
 }
 
+/** What Snail Keys says about a held set of keys: its drawn figure, the shape
+ *  it spells when it spells one, and every interval as the tuning plays it. */
+export interface HeldChordReadout {
+  /** Lowest first, deduplicated degrees. */
+  notes: number[];
+  /** The matching Chordomat shape, or null when the keys are unclassified. */
+  shape: ChordShape | null;
+  /** The shape's short name, or `unclassified`. */
+  name: string;
+  /** Every voice inside the spelling tolerance of the matched shape. */
+  exact: boolean;
+  /** Largest miss from the matched shape, 0 when unclassified. */
+  worst: number;
+  signature: Array<[number, number]>;
+  /** Each held key's interval above the lowest key, with its nearest just ratio. */
+  intervals: Array<{ cents: number; just: JustRatio }>;
+}
+
+export function heldChordReadout(
+  t: Tuning,
+  degrees: readonly number[],
+  samples = 96,
+): HeldChordReadout | null {
+  const notes = [
+    ...new Set(
+      degrees.filter((d) => Number.isFinite(d) && d >= 0).map((d) => Math.round(d * 1e9) / 1e9),
+    ),
+  ].sort((a, b) => a - b);
+  if (notes.length < 2) return null;
+  const signature = rowSignature(t, notes, samples);
+  if (!signature) return null;
+  const hit = rowChord(t, notes);
+  const shape = hit ? chordById(hit.id) : null;
+  const base = centsOf(t, notes[0]!);
+  const intervals = notes.map((degree) => {
+    const cents = centsOf(t, degree) - base;
+    return { cents, just: nearestJust(cents) };
+  });
+  return {
+    notes,
+    shape,
+    name: shape?.name ?? 'unclassified',
+    exact: shape ? Boolean(hit?.exact) : false,
+    worst: hit?.worst ?? 0,
+    signature,
+    intervals,
+  };
+}
+
 /**
  * How a shape is written, as opposed to what it is: which voice sits lowest,
  * whether the chord is stacked close or opened out, and where the writer may put
@@ -549,17 +598,55 @@ export function rowSignature(
  */
 export type ChordSpread = 'close' | 'open';
 
+/** The gate written with a committed note or chord, in pattern rows. */
+export type ChordLength = 'auto' | 'half' | '1' | '2' | '4' | '8' | '16';
+
+export const CHORD_LENGTHS: readonly ChordLength[] = [
+  'auto',
+  'half',
+  '1',
+  '2',
+  '4',
+  '8',
+  '16',
+];
+
 export interface ChordWrite {
   /** Which voice sits lowest: 0 is root position, 1 the first inversion. */
   inversion: number;
   spread: ChordSpread;
-  /** Track the chord starts on; null starts at the cursor's track. */
+  /** The note length committed by Chordomat and Snail Keys. `auto` keeps the
+   *  tracker rule (until the next event on the track); the rest are rows. */
+  length: ChordLength;
+  /** Saved-voicing compatibility fields. The chord writer now always uses the
+   *  selected track and stacks every voice in one cell, so it ignores these. */
   start: number | null;
-  /** 1 stacks the voices on neighbouring tracks, 2 leaves a track between. */
   step: 1 | 2;
 }
 
-export const DEFAULT_WRITE: ChordWrite = { inversion: 0, spread: 'close', start: null, step: 1 };
+export const DEFAULT_WRITE: ChordWrite = {
+  inversion: 0,
+  spread: 'close',
+  length: 'auto',
+  start: null,
+  step: 1,
+};
+
+/** Accept an unknown stored length, falling back to Auto. */
+export function normaliseChordLength(value: unknown): ChordLength {
+  return CHORD_LENGTHS.includes(value as ChordLength) ? (value as ChordLength) : 'auto';
+}
+
+/**
+ * The explicit gate in ticks for a chosen note length. `auto` returns
+ * undefined: the tracker rule lets the note run to the next event on its track.
+ */
+export function noteLengthTicks(length: ChordLength | undefined, speed: number): number | undefined {
+  if (!length || length === 'auto') return undefined;
+  const rows = length === 'half' ? 0.5 : Number(length);
+  if (!Number.isFinite(rows) || rows <= 0) return undefined;
+  return Math.max(1, Math.round(rows * Math.max(1, speed)));
+}
 
 /**
  * The shape's voices in cents with the inversion and spread applied, ascending.
@@ -596,50 +683,16 @@ export function voicedCents(t: Tuning, root: number, shape: ChordShape, write: C
 }
 
 /**
- * Write a chord into one row of a pattern, one voice per track, in the order
- * `tracks` gives them: the first track takes the lowest voice. Every cell is
- * replaced, because picking a chord is an explicit edit and skipping occupied
- * cells is why a chord over a busy row could do nothing at all. Returns how many
- * voices were written.
- */
-export function writeChordTracks(
-  row: Array<{ note: number | null; inst: number | null; chord?: number[]; voiceSpan?: number }>,
-  tracks: readonly number[],
-  root: number,
-  shape: ChordShape,
-  t: Tuning,
-  inst: number,
-  write: ChordWrite,
-): number {
-  const degrees = voiceDegrees(t, root, voicedCents(t, root, shape, write));
-  let written = 0;
-  for (let i = 0; i < tracks.length && i < degrees.length; i++) {
-    const cell = row[tracks[i]!];
-    if (!cell) continue;
-    cell.note = degrees[i]!;
-    // A chord writer replaces the whole voicing. Leaving an old cell.chord in
-    // place would sound the new root with the previous chord's extra voices.
-    cell.chord = undefined;
-    cell.voiceSpan = undefined;
-    if (cell.inst === null) cell.inst = inst;
-    written++;
-  }
-  const first = tracks[0] === undefined ? undefined : row[tracks[0]];
-  if (first && written > 0) {
-    const last = tracks[Math.min(written, tracks.length) - 1]!;
-    first.voiceSpan = last - tracks[0]! + 1;
-  }
-  return written;
-}
-
-/**
- * Write a chord into one cell of one track: the root in `note`, the rest of the
- * voices in `chord`, sliced to the track's voice count. This is what a
- * polyphonic track wants — the chord lives on the track it was written on and
- * the tracks after it stay free.
+ * Write a whole chord into one cell of one track: the root in `note`, the rest
+ * of the voices in `chord`, capped at `voices`. The chord lives on the selected
+ * track in stacked pitch columns, and every other track stays untouched. The
+ * caller raises the track's voice count to fit.
+ *
+ * `len` is the explicit gate in ticks. Omitted means Auto: the old gate is
+ * removed so the tracker rule (until the next event on the track) applies.
  */
 export function writeChordCell(
-  row: Array<{ note: number | null; chord?: number[]; voiceSpan?: number; inst: number | null }>,
+  row: Array<{ note: number | null; chord?: number[]; voiceSpan?: number; len?: number; inst: number | null }>,
   track: number,
   root: number,
   shape: ChordShape,
@@ -647,6 +700,7 @@ export function writeChordCell(
   inst: number,
   write: ChordWrite,
   voices: number,
+  len?: number,
 ): number {
   const cell = row[track];
   if (!cell) return 0;
@@ -655,6 +709,39 @@ export function writeChordCell(
   cell.note = degrees[0]!;
   cell.chord = keep > 1 ? degrees.slice(1, keep) : undefined;
   cell.voiceSpan = undefined;
+  if (len === undefined) delete cell.len;
+  else cell.len = Math.max(1, Math.round(len));
+  if (cell.inst === null) cell.inst = inst;
+  return keep;
+}
+
+/**
+ * Write a held set of Snail Keys degrees into one cell of one track: the
+ * lowest key in `note`, the rest in `chord`, capped at `voices`. The keys keep
+ * their own pitch order and voicing — no inversion or spread is applied. The
+ * cell keeps its instrument when it already has one, and its chord is replaced.
+ * `len` sets the explicit gate in ticks; omitted removes the old gate (Auto).
+ */
+export function writeChordDegrees(
+  row: Array<{ note: number | null; chord?: number[]; voiceSpan?: number; len?: number; inst: number | null }>,
+  track: number,
+  degrees: readonly number[],
+  inst: number,
+  voices: number,
+  len?: number,
+): number {
+  const cell = row[track];
+  if (!cell) return 0;
+  const notes = [
+    ...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0)),
+  ].sort((a, b) => a - b);
+  if (notes.length === 0) return 0;
+  const keep = Math.max(1, Math.min(voices, notes.length));
+  cell.note = notes[0]!;
+  cell.chord = keep > 1 ? notes.slice(1, keep) : undefined;
+  cell.voiceSpan = undefined;
+  if (len === undefined) delete cell.len;
+  else cell.len = Math.max(1, Math.round(len));
   if (cell.inst === null) cell.inst = inst;
   return keep;
 }
@@ -737,9 +824,9 @@ function figure(ratios: readonly number[], samples: number): Array<[number, numb
  * without touching a cell: 0·4·7 is a major triad in 12-EDO and root, fourth,
  * fifth on a seven-note scale. This is that change, found after the fact.
  *
- * A chord is read as a run of neighbouring tracks holding notes, which is how
- * `writeChordTracks` lays one down; a single note has no intervals to keep and is
- * skipped, and so is any voice more than `SPELL_TOLERANCE_CENTS` from what it was.
+ * A chord is read as a run of neighbouring tracks holding notes, as older songs
+ * laid them out; a single note has no intervals to keep and is skipped, and so
+ * is any voice more than `SPELL_TOLERANCE_CENTS` from what it was.
  */
 export interface RowDrift {
   row: number;

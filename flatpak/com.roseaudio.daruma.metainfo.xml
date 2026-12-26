@@ -31,6 +31,16 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-25">
+      <description>
+        <p>
+          Adds keyboard-first tracker editing with Mac and PC key maps,
+          Chordomat and Snail Keys chord writing with shared note Length and
+          HOLD, Piano Scroll chord editing, and Lissajous colour and crosshair
+          controls.
+        </p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-23">
       <description>
         <p>

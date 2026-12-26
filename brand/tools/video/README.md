@@ -46,7 +46,7 @@ A full `all` run takes about four minutes on an Apple silicon Mac.
 | # | Slug | Length | What it teaches | Music bed |
 | --- | --- | --- | --- | --- |
 | 01 | `hear-the-tuning` | 23.4 s | Daruma opens on a 31-EDO song, Harmonics. Press Space. 31 equal steps, 38.71 cents each. Switch to 53-EDO. | `audio/ep1.flac` |
-| 02 | `chord-wheel` | 26.8 s | Open the Chord wheel (⌘K), hover a shape, walk the ring, write a chord (shown in the Roll), same shape in 31-EDO and 12-EDO. | `audio/ep2.flac` |
+| 02 | `chord-wheel` | 26.8 s | Open Chordomat (⌘K), hover a shape, walk the ring, write a chord (shown in Piano Scroll), same shape in 31-EDO and 12-EDO. | `audio/ep2.flac` |
 | 03 | `spiral-keyboard` | 23.0 s | Open the Spiral (⌘J), walk the keys with `[` and `]`, jump an octave with `{` and `}`, click to write. | `audio/ep3.flac` |
 | 04 | `techno-01` | 22.4 s | Techno 01: four patterns (A Intro, B Groove, C Drop, D Break), the Arranger order (28 slots, 112 bars), and the guide's one edit. | `audio/ep4.flac` |
 
@@ -116,7 +116,7 @@ in the vertical format and 900 px in the horizontal format.
    `bun add -d playwright-core` (or set `NODE_PATH`), and `DARUMA_CHROME=/path/to/Chrome`
    if the browser is not in `~/Library/Caches/ms-playwright/chromium-*`.
 4. Run `bun brand/tools/video/capture.mjs`. It replays the same clicks and keys an
-   artist uses: welcome sheet, chord cursor and Chord wheel (maj, min, 12-EDO), Roll,
+   artist uses: welcome sheet, chord cursor and Chordomat (maj, min, 12-EDO), Piano Scroll,
    Spiral walk and octave jump, Techno 01 with the guide open and the Arranger in
    focus, then records the 31-EDO and 53-EDO playback frames and the Spiral-walk
    frames (panel boxes `CLIP_MAIN` and `CLIP_SPIRAL` at the top of the file). Old

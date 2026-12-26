@@ -959,7 +959,7 @@ fn build_menu_with(
     let view_roll = MenuItem::with_id(
         handle,
         "view-roll",
-        l("Piano Roll"),
+        l("Piano Scroll"),
         true,
         Some("CmdOrCtrl+3"),
     )?;
@@ -1008,14 +1008,14 @@ fn build_menu_with(
     let chord = MenuItem::with_id(
         handle,
         "pattern-chord",
-        l("Chord Wheel"),
+        l("Chordomat"),
         true,
         Some("CmdOrCtrl+K"),
     )?;
     let spiral = MenuItem::with_id(
         handle,
         "pattern-spiral",
-        l("Spiral Keyboard"),
+        l("Snail Keys"),
         true,
         Some("CmdOrCtrl+J"),
     )?;

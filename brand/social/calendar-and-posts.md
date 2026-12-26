@@ -13,7 +13,7 @@ GitHub Releases.
 Rotate these so the feed does not become a list of download links.
 
 1. **Hear the tuning.** Short clips of the 31-EDO demo, a maqam, and different EDOs. Lead with sound.
-2. **One feature, one clip.** Spiral keyboard, chord wheel, pattern tracker, automation, plugin hosting, stems export.
+2. **One feature, one clip.** Spiral keyboard, Chordomat, pattern tracker, automation, plugin hosting, stems export.
 3. **Learn by taking one apart.** Techno 01, four tutorials, importing a Scala `.scl` file, writing without a MIDI controller.
 4. **Open source and build log.** GPL-3.0-or-later, source archive, Windows and Linux builds, the Rose + Buffy (AI) story, release notes.
 5. **Culture and questions.** What is an EDO? What is a maqam? The one-eyed daruma rule. Audience tuning requests.
@@ -33,7 +33,7 @@ Record clips in batches. Record several vertical clips in one sitting, then post
 
 - Finish account setup, bios, and links. Make sure the release page links to GitHub Releases.
 - Record the 20-second 31-EDO clip and the 60-second trailer.
-- Take clean screenshots: pattern grid, piano roll, chord wheel, spiral keyboard, plugin browser, export sheet.
+- Take clean screenshots: pattern grid, Piano Scroll, Chordomat, spiral keyboard, plugin browser, export sheet.
 - Prepare the launch thread, carousel, and Discord welcome.
 - Ask a friend to open the GitHub Release in a private browser window on a phone and check that every asset downloads without login.
 
@@ -46,13 +46,13 @@ Launch-day times (UTC): 14:00 YouTube trailer + Short; 14:05 X/Bluesky/Mastodon 
 | 1 | YouTube | 60-second trailer + one Short | Screen recordings of the 31-EDO demo; use the script below |
 | 1 | X, Bluesky, Mastodon | Five-post launch thread; pin it on X | 3 short clips as replies |
 | 1 | TikTok | "This is 31-EDO techno" (20 s) | 31-EDO demo capture |
-| 1 | Instagram | Launch Reel + six-slide carousel; launch card pinned | `launch-card-1080x1350.png`, chord wheel and tracker screenshots |
+| 1 | Instagram | Launch Reel + six-slide carousel; launch card pinned | `launch-card-1080x1350.png`, Chordomat and tracker screenshots |
 | 1 | Discord | Announcement and welcome message | Server icon and banner |
 | 2 | TikTok, Reels, Shorts | "What is 31-EDO?" (25 s) | Piano keys or spiral keyboard + 31-EDO audio |
 | 2 | X, Bluesky, Mastodon | One text post on why the tuning matters; reply to launch questions | Text only |
 | 2 | Reddit | Post to r/microtonal only after reading its rules; use the draft below. Reply to every comment. | Link and screenshots, no spam |
-| 3 | TikTok, Reels, Shorts | "A chord wheel where every chord is a Lissajous figure" | Chord wheel screen capture |
-| 3 | Instagram | Carousel: three views of one tuning | Pattern, piano roll, spiral screenshots |
+| 3 | TikTok, Reels, Shorts | "A Chordomat where every chord is a Lissajous figure" | Chordomat screen capture |
+| 3 | Instagram | Carousel: three views of one tuning | Pattern, Piano Scroll, spiral screenshots |
 | 4 | TikTok, Reels, Shorts | "Type a beat with only your computer keyboard" | Tracker grid capture |
 | 4 | X, Bluesky, Mastodon | Short thread: what a tracker is; use the three reasons below | Text + 15 s clip |
 | 5 | YouTube | Long video: Techno 01, part 1 (overview and first loop) | Screen recording of the tutorial |
@@ -82,11 +82,11 @@ Launch-day times (UTC): 14:00 YouTube trailer + Short; 14:05 X/Bluesky/Mastodon 
 | --- | --- | --- | --- |
 | 15 | TikTok, Reels, Shorts | "Same melody in 12-EDO and 31-EDO" | Two recordings, same notes |
 | 15 | X, Bluesky, Mastodon | Plugin hosting post: CLAP, plus AU/VST3 on macOS | Plugin browser clip |
-| 16 | Instagram | Reel: chord wheel chord shapes | Screen capture |
+| 16 | Instagram | Reel: Chordomat chord shapes | Screen capture |
 | 17 | TikTok, Reels, Shorts | "A 31-EDO techno loop in 30 seconds" | 31-EDO demo |
 | 18 | X, Bluesky, Mastodon | Open-source post: GPL-3.0-or-later, source archive, no paywall | Launch card + GitHub Releases link |
 | 19 | YouTube | Long video: 31-EDO demo song breakdown | Arrangement screen capture |
-| 20 | TikTok, Reels, Shorts | "Three ways to write a note in Daruma" | Spiral, chord wheel, computer keyboard |
+| 20 | TikTok, Reels, Shorts | "Three ways to write a note in Daruma" | Spiral, Chordomat, computer keyboard |
 | 20 | Instagram | Carousel: install steps for the unsigned macOS build | Screenshots of the read me and helper |
 | 21 | All | Ask for feedback: "What stopped you today?" | Text + Discord invite |
 
@@ -109,7 +109,7 @@ Use these in the Day 4 thread. Keep each reason to one short post.
 
 1. **Every note is a number on a grid.** You can see and edit exact scale degrees in the pattern.
 2. **Short patterns become a full song.** Use the order list, blocks, and automation to arrange the track.
-3. **Tuning is built in.** The pattern grid reads the same degrees as the piano roll, chord wheel, and spiral keyboard.
+3. **Tuning is built in.** The pattern grid reads the same degrees as the Piano Scroll, Chordomat, and spiral keyboard.
 
 ## Launch copy
 
@@ -118,14 +118,14 @@ Use these in the Day 4 thread. Keep each reason to one short post.
 Post as a thread. Attach a clip to posts 2, 3, and 4. Link only in the last post.
 
 1. `Daruma 0.1.0 is out. A free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, or a Scala scale. macOS, Windows + Linux. GPL-3.0-or-later.`
-2. `The tuning is the instrument. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.`
+2. `The tuning is the instrument. The pattern grid, Piano Scroll, Chordomat, and spiral keyboard all read the same scale degrees.`
 3. `A tracker at heart. Patterns, order, automation, clips, and blocks share one song. Type with your keyboard or play a MIDI controller.`
 4. `Built-in drums, bass, plucks, pads, bells, and samples. Host CLAP plugins; AU and VST3 on macOS. Export .drmi, MIDI, WAV, and stems.`
 5. `Free and open source under GPL-3.0-or-later. Made by Rose and Buffy (AI). All builds — macOS, Windows and Linux — plus source and checksums: https://github.com/jumpasafox-kata/daruma/releases`
 
 ### Single-post version for Bluesky or Mastodon
 
-`Daruma 0.1.0 is out: a free, open-source microtonal tracker sequencer with any-EDO tuning. 31-EDO, maqam, Scala .scl, chord wheel, spiral keyboard, CLAP hosting, WAV/stems. macOS, Windows and Linux + source: https://github.com/jumpasafox-kata/daruma/releases. GPL-3.0-or-later. Rose + Buffy (AI).`
+`Daruma 0.1.0 is out: a free, open-source microtonal tracker sequencer with any-EDO tuning. 31-EDO, maqam, Scala .scl, Chordomat, spiral keyboard, CLAP hosting, WAV/stems. macOS, Windows and Linux + source: https://github.com/jumpasafox-kata/daruma/releases. GPL-3.0-or-later. Rose + Buffy (AI).`
 
 ### TikTok, Reels, and Shorts caption
 
@@ -141,14 +141,14 @@ Slide 1: `launch-card-1080x1350.png` (the dark card with the one-eyed doll).
 | Slide | On-image text | Image |
 | --- | --- | --- |
 | 2 | The tuning is the instrument. Any EDO. Maqam. Scala `.scl`. Keyboard maps. | Screenshot of the 31-EDO demo in the pattern grid |
-| 3 | See every interval. Chord shapes are drawn in the loaded tuning. | Chord wheel screenshot |
-| 4 | One song, every view. Pattern grid, piano roll, chord wheel, spiral keyboard. | Split screenshot or two-screen collage |
+| 3 | See every interval. Chord shapes are drawn in the loaded tuning. | Chordomat screenshot |
+| 4 | One song, every view. Pattern grid, Piano Scroll, Chordomat, spiral keyboard. | Split screenshot or two-screen collage |
 | 5 | Finish the track. Built-in synth, samples, FX, plugins, WAV and stems. | Plugin browser or export sheet |
 | 6 | Free. Open source. GPL-3.0-or-later. macOS, Windows and Linux. Link in bio. | `brand/dist/gumroad/thumbnail-1024.png` or a clean screenshot |
 
 Caption:
 
-`Daruma 0.1.0 is out. A free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, or a Scala scale. Pattern grid, piano roll, chord wheel, and spiral keyboard all read the same tuning. Free under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source are on GitHub Releases. The macOS DMG and source archive are also on Gumroad. The macOS and Windows builds are unsigned; read the install notes before you open them. Links in bio. Made by Rose and Buffy (AI). #microtonal #xenharmonic #tracker #musicproduction #opensource`
+`Daruma 0.1.0 is out. A free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, or a Scala scale. Pattern grid, Piano Scroll, Chordomat, and spiral keyboard all read the same tuning. Free under GPL-3.0-or-later. All builds — macOS, Windows and Linux — plus source are on GitHub Releases. The macOS DMG and source archive are also on Gumroad. The macOS and Windows builds are unsigned; read the install notes before you open them. Links in bio. Made by Rose and Buffy (AI). #microtonal #xenharmonic #tracker #musicproduction #opensource`
 
 ### YouTube trailer script (45–60 seconds)
 
@@ -158,8 +158,8 @@ No camera or microphone is needed. Use screen recordings and on-screen text, wit
 | --- | --- | --- |
 | 0:00–0:04 | 31-EDO demo playing | This is 31-EDO techno. |
 | 0:04–0:09 | Pattern grid on screen | Daruma is a microtonal tracker sequencer. |
-| 0:09–0:14 | Chord wheel and spiral keyboard | Any EDO. A maqam. A Scala scale. Keyboard maps. |
-| 0:14–0:20 | Piano roll and spiral keyboard | Every view reads the same tuning. |
+| 0:09–0:14 | Chordomat and spiral keyboard | Any EDO. A maqam. A Scala scale. Keyboard maps. |
+| 0:14–0:20 | Piano Scroll and spiral keyboard | Every view reads the same tuning. |
 | 0:20–0:27 | Built-in instruments and effect chain | Drums, bass, plucks, pads, bells, and samples. |
 | 0:27–0:34 | Pattern, order, automation, and block editor | One song. Every view. |
 | 0:34–0:40 | Export sheet | Export .drmi, MIDI, WAV, and stems. |
@@ -173,7 +173,7 @@ Pin this comment: `Daruma 0.1.0 is free and open source (GPL-3.0-or-later). All 
 YouTube description template:
 
 ```text
-Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.
+Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning. Write in 31-EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, Piano Scroll, Chordomat, and spiral keyboard all read the same scale degrees.
 
 In this video: [what the viewer will learn]
 
@@ -244,7 +244,7 @@ Title:
 Body:
 
 ```text
-I'm Rose. I made Daruma with Buffy, an AI coding agent. Daruma is a tracker sequencer built around tuning: any EDO, a maqam, a Scala .scl file, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.
+I'm Rose. I made Daruma with Buffy, an AI coding agent. Daruma is a tracker sequencer built around tuning: any EDO, a maqam, a Scala .scl file, or a keyboard map. The pattern grid, Piano Scroll, Chordomat, and spiral keyboard all read the same scale degrees.
 
 What is in 0.1.0:
 - A 31-EDO demo and four tutorials, including Techno 01
@@ -303,13 +303,13 @@ Use one hook per clip. Show the sound or the screen within the first 2 seconds.
 
 1. "This is 31-EDO techno. It sounds like this."
 2. "12-EDO pianos are missing notes. Here is 31-EDO."
-3. "A chord wheel where every chord is a Lissajous figure."
+3. "A Chordomat where every chord is a Lissajous figure."
 4. "The spiral keyboard turns one octave into one turn."
 5. "Import a Scala .scl file into a tracker."
 6. "Write a beat with only your computer keyboard."
 7. "What is a maqam? Hear it in 20 seconds."
 8. "Same melody, three tunings: 12, 19, and 31 EDO."
-9. "One tuning, every view: pattern grid, piano roll, chord wheel, spiral."
+9. "One tuning, every view: pattern grid, Piano Scroll, Chordomat, spiral."
 10. "Plugin hosting in a tracker? Here is CLAP."
 11. "Export stems without leaving the tracker."
 12. "Techno 01: from a four-bar loop to 112 bars."

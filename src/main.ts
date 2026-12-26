@@ -45,6 +45,7 @@ import {
   PAD_MIN_HZ,
   LISSAJOUS_PRESETS,
   lissajousFields,
+  hexColour,
   KEY_MASTER,
   KEY_NONE,
   KEY_RETURN_BASE,
@@ -78,6 +79,9 @@ import {
 import {
   chordById,
   DEFAULT_WRITE,
+  heldChordReadout,
+  normaliseChordLength,
+  noteLengthTicks,
   rowDrifts,
   scaleChord,
   SCALE_CHORD_ID,
@@ -108,7 +112,7 @@ import {
   type KnobSpec,
   type VoiceFigure,
 } from './graphs';
-import { ChordWheel } from './chordwheel';
+import { ChordWheel, chordLengthLabel } from './chordwheel';
 import { SpiralKeyboard } from './spiral';
 import {
   demo31,
@@ -122,7 +126,14 @@ import {
 import { History } from './history';
 import { kbmSummary, kbmText, noteToDegree, parseKbm, withKbm } from './kbm';
 import { MidiHub } from './midi';
-import { NOTE_KEYS, PatternView, relocateEvent, type PatternHost } from './pattern';
+import {
+  NOTE_KEYS,
+  PatternView,
+  pinHolds,
+  relocateEvent,
+  startResizeHolds,
+  type PatternHost,
+} from './pattern';
 import { PianoRoll, type PianoRollHost } from './pianoroll';
 import { Arranger } from './arranger';
 import { Studio, type StudioHost } from './studio';
@@ -130,7 +141,7 @@ import { CpuPanel } from './cpupanel';
 import { adoptFrozenLane, chooseFreezeLane, exclusiveTrackInstruments, frozenTrackForClip, rowsForSeconds } from './freeze';
 import { printScore } from './score';
 import { comboMatches, loadKeymap, type LearnedControl } from './learn';
-import { rowSeconds } from './timing';
+import { cellStartTicks, rowSeconds } from './timing';
 import { settleTake, takeNoteLine, type MidiTakeNote } from './miditake';
 import { VideoSync, videoClock } from './video';
 import {
@@ -140,9 +151,10 @@ import {
   gainOf,
   paintColourGrid,
   spanOf,
+  traceColour,
   type ScopeScales,
 } from './scopes';
-import { applyTheme, currentThemeId, initTheme, themeGroups, themes } from './theme';
+import { applyTheme, currentThemeId, initTheme, scopeColors, themeGroups, themes } from './theme';
 import {
   MAX_RETURN,
   MAX_VCA,
@@ -324,7 +336,7 @@ const tuningEditor = new TuningEditor({
 });
 let view: PatternView;
 let arranger: Arranger;
-/** The vertical piano roll: another reading of the same pattern cells. */
+/** The vertical piano scroll: another reading of the same pattern cells. */
 let roll: PianoRoll;
 let studio: Studio;
 /** The Load panel: per-track estimate, master headroom and freeze buttons. */
@@ -341,8 +353,9 @@ let playClockAt = 0;
  *  and the state the pad writes. One scope card is the norm, so one set here. */
 const scopeScales: ScopeScales = { span: 512, gain: 1 };
 let scopes: Scopes | null = null;
-/** The lissajous card's figure, rebuilt with its card. */
-let liss: Lissajous | null = null;
+/** The Lissajous cards' figures, rebuilt with their cards. Every card in the
+ *  chain gets its own figure, fed from the same scope frames. */
+const lissFigures: Lissajous[] = [];
 /** The vector figure's own screen, rebuilt with the instrument editor. */
 let vectorScope: Lissajous | null = null;
 let voiceFace: VoiceFigure | null = null;
@@ -362,6 +375,7 @@ interface ScopeWindow {
   el: HTMLElement;
   liss: Lissajous;
   sync: () => void;
+  syncTools: () => void;
 }
 
 /**
@@ -370,6 +384,42 @@ interface ScopeWindow {
  * chain being re-rendered — the card is rebuilt on every edit, the window is not.
  */
 const scopeWindows = new Map<FxDevice, ScopeWindow>();
+
+interface LissajousControlState {
+  fg: string;
+  bg: string;
+  crosshair: boolean;
+  mode: number;
+}
+
+/** The card's colour and crosshair controls, so a detached window can update them. */
+const lissajousCardSync = new WeakMap<FxDevice, (look: LissajousControlState) => void>();
+
+/** True when Rainbow mode draws its own spectrum and ignores the foreground colour. */
+const LISSAJOUS_RAINBOW_MODE = 3;
+const RAINBOW_NOTE = 'Rainbow mode uses its own spectrum';
+
+/** Push a device's colours and crosshair to its open card and detached window. */
+function refreshLissajousControls(dev: FxDevice): void {
+  const fields = lissajousFields(dev);
+  const look: LissajousControlState = {
+    fg: fields.fg ?? traceColour(fields.hue, fields.level),
+    bg: fields.bg ?? hexColour(scopeColors().bg) ?? '#151515',
+    crosshair: fields.crosshair,
+    mode: fields.mode,
+  };
+  lissajousCardSync.get(dev)?.(look);
+  scopeWindows.get(dev)?.syncTools();
+}
+
+/** Return the Lissajous ink to its colour grid and its screen to the theme. */
+function resetLissajousColours(dev: FxDevice): void {
+  delete dev.fg;
+  delete dev.bg;
+  commit('lissajous colour', true);
+  refreshLissajousControls(dev);
+  if (chainOf(state.song.instruments[state.instrument]).includes(dev)) renderInstrumentEditor();
+}
 
 /**
  * Pull a figure out of the rack into a window of its own. That window resizes,
@@ -410,7 +460,69 @@ function openScopeWindow(dev: FxDevice): void {
   el.style.left = `${Math.max(12, Math.min(window.innerWidth - w - 12, (window.innerWidth - w) / 2 + step))}px`;
   el.style.top = `${Math.max(12, Math.min(window.innerHeight - h - 12, (window.innerHeight - h) / 2 + step))}px`;
 
-  const figure = new Lissajous(canvas, () => ({ ...lissajousFields(dev), on: dev.on }));
+  const figure = new Lissajous(canvas, () => ({
+    ...lissajousFields(dev),
+    on: dev.on && dev.active !== false,
+  }));
+  const tools = div('sw-tools');
+  const initial = lissajousFields(dev);
+  const fgControl = colourRow(
+    tools,
+    'Foreground',
+    initial.fg ?? traceColour(initial.hue, initial.level),
+    (hex) => {
+      dev.fg = hex;
+      figure.draw(true);
+      refreshLissajousControls(dev);
+      commit('lissajous foreground', true);
+    },
+  );
+  const bgControl = colourRow(
+    tools,
+    'Background',
+    initial.bg ?? hexColour(scopeColors().bg) ?? '#151515',
+    (hex) => {
+      dev.bg = hex;
+      figure.draw(true);
+      refreshLissajousControls(dev);
+      commit('lissajous background', true);
+    },
+  );
+  const crossWrap = document.createElement('label');
+  crossWrap.className = 'sw-toggle';
+  const crossBox = document.createElement('input');
+  crossBox.type = 'checkbox';
+  const crossName = document.createElement('span');
+  crossName.textContent = 'Crosshair';
+  crossWrap.append(crossBox, crossName);
+  crossBox.onchange = () => {
+    dev.crosshair = crossBox.checked;
+    figure.draw(true);
+    refreshLissajousControls(dev);
+    commit('lissajous crosshair');
+  };
+  tools.appendChild(crossWrap);
+  const resetTools = button('Reset', 'dev-btn');
+  resetTools.title = 'Reset colours to the colour grid and theme';
+  resetTools.onclick = () => resetLissajousColours(dev);
+  tools.appendChild(resetTools);
+  el.insertBefore(tools, body);
+  let lastRainbow: boolean | null = null;
+  const syncTools = (): void => {
+    const look = lissajousFields(dev);
+    const fg = look.fg ?? traceColour(look.hue, look.level);
+    const bg = look.bg ?? hexColour(scopeColors().bg) ?? '#151515';
+    setColourControl(fgControl, fg);
+    setColourControl(bgControl, bg);
+    const rainbow = look.mode === LISSAJOUS_RAINBOW_MODE;
+    if (lastRainbow !== rainbow) {
+      lastRainbow = rainbow;
+      fgControl.input.disabled = rainbow;
+      fgControl.input.title = rainbow ? RAINBOW_NOTE : '';
+      fgControl.row.classList.toggle('sw-disabled', rainbow);
+    }
+    if (crossBox.checked !== look.crosshair) crossBox.checked = look.crosshair;
+  };
   const controls = trafficLights({
     labels: {
       close: 'Close Lissajous window',
@@ -437,7 +549,8 @@ function openScopeWindow(dev: FxDevice): void {
   });
   controls.el.classList.add('sw-lights');
   head.prepend(controls.el);
-  scopeWindows.set(dev, { dev, el, liss: figure, sync: controls.sync });
+  scopeWindows.set(dev, { dev, el, liss: figure, sync: controls.sync, syncTools });
+  syncTools();
 
   // Dragging is ours; resizing is the browser's own corner handle (CSS resize),
   // so only the move is written here. Any button in the head is a control, not
@@ -534,6 +647,12 @@ const host: PatternHost = {
     refreshSpiral?.();
     cpuPanel?.render();
   },
+  onTrackVoices(track: number, voices: number) {
+    // A chord write raised one track's voice count: tell the engine and the
+    // mixer strip now, before the next pattern redraw.
+    nativeEngine.setTrackVoices(track, voices);
+    renderMixer();
+  },
   onCursor() {
     if (!playAt && document.body.classList.contains('arranger')) {
       videoSync?.showAt(state.orderIndex, view.cursor.row);
@@ -552,6 +671,13 @@ const host: PatternHost = {
   },
   onStatus(msg: string) {
     setStatus(msg);
+  },
+  setStep(step: number) {
+    const next = Math.max(0, Math.min(16, Math.round(step)));
+    if (state.step === next) return;
+    state.step = next;
+    const input = document.getElementById('in-step') as HTMLInputElement | null;
+    if (input) input.value = String(next);
   },
 };
 
@@ -2256,16 +2382,10 @@ function ordinal(n: number): string {
   return ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
 }
 
-/** `1st inversion · open · tracks 3–5`, for the status line after a write. */
-function writeSummary(w: ChordWrite, tracks: readonly number[]): string {
+/** `1st inversion · open · 4 rows length`, for the status line after a write. */
+function writeSummary(w: ChordWrite): string {
   const inv = w.inversion === 0 ? 'root position' : `${ordinal(w.inversion)} inversion`;
-  const where =
-    tracks.length === 0
-      ? 'no track'
-      : w.step === 1 && tracks.length > 2
-        ? `tracks ${trackNum(tracks[0]!)}–${trackNum(tracks[tracks.length - 1]!)}`
-        : `tracks ${tracks.map(trackNum).join(', ')}`;
-  return `${inv} · ${w.spread} · ${where}`;
+  return `${inv} · ${w.spread} · length ${chordLengthLabel(w.length)}`;
 }
 
 /**
@@ -2772,6 +2892,17 @@ function cardSection(parent: HTMLElement, text: string): void {
   parent.appendChild(head);
 }
 
+interface ColourControl {
+  row: HTMLElement;
+  input: HTMLInputElement;
+  readout: HTMLElement;
+}
+
+function setColourControl(control: ColourControl, hex: string): void {
+  if (control.input.value !== hex) control.input.value = hex;
+  if (control.readout.textContent !== hex) control.readout.textContent = hex;
+}
+
 let checkRowSeq = 0;
 /** A labelled checkbox row. The label is linked, so clicking the text toggles it. */
 function checkRow(
@@ -2780,7 +2911,7 @@ function checkRow(
   checked: boolean,
   onchange: (on: boolean) => void,
   title?: string,
-): void {
+): HTMLInputElement {
   const row = div('param check-row');
   const l = document.createElement('label');
   l.textContent = label;
@@ -2793,6 +2924,37 @@ function checkRow(
   box.onchange = () => onchange(box.checked);
   row.append(l, box);
   parent.appendChild(row);
+  return box;
+}
+
+/** A labelled colour picker with its hex value beside it. */
+function colourRow(
+  parent: HTMLElement,
+  label: string,
+  value: string,
+  onInput: (hex: string) => void,
+): ColourControl {
+  const row = div('liss-colour');
+  const l = document.createElement('label');
+  l.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'color';
+  const initial = hexColour(value) ?? '#000000';
+  input.value = initial;
+  input.id = `param-colour-${++checkRowSeq}`;
+  l.htmlFor = input.id;
+  const readout = document.createElement('span');
+  readout.className = 'val';
+  readout.dataset.noI18n = '';
+  readout.textContent = initial;
+  input.oninput = () => {
+    const hex = hexColour(input.value) ?? '#000000';
+    readout.textContent = hex;
+    onInput(hex);
+  };
+  row.append(l, input, readout);
+  parent.appendChild(row);
+  return { row, input, readout };
 }
 
 /**
@@ -4524,7 +4686,7 @@ function unfreezeTrack(index: number): void {
  * the writer is set to — so what is heard is what a click would write, not the
  * shape in some other inversion.
  */
-function auditionChord(shape: ChordShape, root: number): void {
+function auditionChord(shape: ChordShape, root: number, record: boolean): void {
   const t = state.song.tuning;
   const inst = state.song.instruments[state.instrument];
   if (!inst) return;
@@ -4542,7 +4704,34 @@ function auditionChord(shape: ChordShape, root: number): void {
     inst,
     0.85,
   );
-  if (recordHover) recordHoveredChord(shape, root);
+  if (record && recordHover) recordHoveredChord(shape, root);
+}
+
+/**
+ * Sound a held set of keys together on the audition voices — Snail Keys' Hold
+ * latch, up to four degrees at once, so resting on or clicking another key
+ * adds it to the group instead of releasing the keys already held. The set is
+ * also the chord Selection that Return writes to the pattern at the cursor.
+ */
+function auditionHeldNotes(degrees: number[], fresh: number | null): void {
+  if (degrees.length === 0) {
+    engine.chordOff(state.instrument);
+    return;
+  }
+  const t = state.song.tuning;
+  const inst = state.song.instruments[state.instrument];
+  if (!inst) return;
+  if (inst.plugin && !nativeEngine.connected) {
+    setStatus(`${inst.name} is a plugin — the audio host is not connected`);
+    return;
+  }
+  engine.chordOn(
+    degrees.map((d) => hzOf(t, d)),
+    state.instrument,
+    inst,
+    0.85,
+  );
+  if (fresh !== null && recordHover) recordHoveredNote(fresh);
 }
 
 /**
@@ -4553,6 +4742,9 @@ function auditionChord(shape: ChordShape, root: number): void {
  * nothing is written and the cursor is left where it is.
  */
 let recordHover = false;
+
+/** Release both pickers' Hold latches; set once the pickers exist. */
+let hushPickers: () => void = () => {};
 
 function setRecordHover(on: boolean): void {
   recordHover = on;
@@ -4576,7 +4768,8 @@ function recordHoveredChord(shape: ChordShape, root: number): void {
 function recordHoveredNote(degree: number): void {
   const row = view.playingRow;
   if (row === null) return;
-  if (!view.recordNoteAt(row, degree)) return;
+  const len = noteLengthTicks(state.chordWrite.length, state.song.speed) ?? null;
+  if (!view.recordNoteAt(row, degree, len)) return;
   setStatus(`Recorded ${noteLabel(state.song.tuning, degree, state.notation)} · row ${row} · ⌘Z to undo`);
 }
 
@@ -5214,10 +5407,10 @@ function renderInstrumentEditor(): void {
   // canvases.
   padPaints.clear();
   gatePaints.clear();
-  // The lissajous card's figure lives and dies with the card: its observer would
-  // otherwise keep watching a canvas that is no longer in the page.
-  liss?.dispose();
-  liss = null;
+  // The Lissajous cards' figures live and die with the cards: their observers
+  // would otherwise keep watching canvases that are no longer in the page.
+  for (const figure of lissFigures) figure.dispose();
+  lissFigures.length = 0;
   vectorScope?.dispose();
   vectorScope = null;
   voiceFace?.dispose();
@@ -5720,6 +5913,8 @@ function renderInstrumentEditor(): void {
       // a colour grid, whose presets set colour and drawing mode at once, and
       // whose screen keeps what it drew for as long as the trail lasts.
       const fields = lissajousFields(dev);
+      const fgValue = fields.fg ?? traceColour(fields.hue, fields.level);
+      const bgValue = fields.bg ?? hexColour(scopeColors().bg) ?? '#151515';
       const card = deviceCard(
         'Lissajous',
         dev.active === false ? 'inactive' : LISSAJOUS_MODES[fields.mode]?.toLowerCase() ?? 'line',
@@ -5737,15 +5932,20 @@ function renderInstrumentEditor(): void {
       detach.onclick = () => openScopeWindow(dev);
       const cardHead = card.card.firstElementChild;
       cardHead?.insertBefore(detach, cardHead.querySelector('.dev-btn'));
-      const pic = { ...fields, on: dev.on };
+      // A deactivated device keeps its screen but drops its trace, like its
+      // Oscilloscope sibling.
       const screen = div('scope scope-lissa');
       const screenCanvas = document.createElement('canvas');
       screen.appendChild(screenCanvas);
       card.body.appendChild(screen);
-      liss = new Lissajous(screenCanvas, () => pic);
+      const figure = new Lissajous(screenCanvas, () => ({
+        ...lissajousFields(dev),
+        on: dev.active !== false && dev.on,
+      }));
+      lissFigures.push(figure);
 
       // The colour grid: hue across, brightness up, and the handle where this
-      // device's ink sits. Dragged, it is the device's whole palette.
+      // device's ink sits. Dragged, its ink follows the handle.
       const grid = div('scope-pad colour-grid');
       const gridCanvas = document.createElement('canvas');
       grid.appendChild(gridCanvas);
@@ -5758,10 +5958,10 @@ function renderInstrumentEditor(): void {
         const level = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
         dev.hue = hue;
         dev.level = level;
-        pic.hue = hue;
-        pic.level = level;
-        paintColourGrid(gridCanvas, pic);
-        liss?.draw(true);
+        dev.fg = traceColour(hue, level);
+        paintColourGrid(gridCanvas, lissajousFields(dev));
+        figure.draw(true);
+        refreshLissajousControls(dev);
         // A hand-picked colour is no longer a preset: the first select in the
         // card is the Preset one, and it says so straight away.
         const presetSelect = card.body.querySelector('select');
@@ -5786,13 +5986,39 @@ function renderInstrumentEditor(): void {
         });
       }
 
+      // Direct colours for the trace and the screen, separate from the colour
+      // grid. Both are saved with the device and the detached window follows.
+      const colours = div('liss-colours');
+      const foreground = colourRow(colours, 'Foreground', fgValue, (hex) => {
+        dev.fg = hex;
+        figure.draw(true);
+        refreshLissajousControls(dev);
+        const presetSelect = card.body.querySelector('select');
+        if (presetSelect) presetSelect.value = 'custom';
+        commit('lissajous foreground', true);
+      });
+      const background = colourRow(colours, 'Background', bgValue, (hex) => {
+        dev.bg = hex;
+        figure.draw(true);
+        refreshLissajousControls(dev);
+        commit('lissajous background', true);
+      });
+      const reset = button('↺', 'dev-btn');
+      reset.classList.add('liss-reset');
+      reset.title = 'Reset colours to the colour grid and theme';
+      reset.setAttribute('aria-label', reset.title);
+      reset.onclick = () => resetLissajousColours(dev);
+      colours.appendChild(reset);
+      card.body.appendChild(colours);
+
       // A preset is a colour and a mode together, as on the device. Once the
       // colour is dragged off one, it reads Custom.
       const presetAt = LISSAJOUS_PRESETS.findIndex(
         (p) =>
           Math.abs(fields.hue - p.values.hue) < 0.003 &&
           Math.abs(fields.level - p.values.level) < 0.003 &&
-          fields.mode === p.values.drawMode,
+          fields.mode === p.values.drawMode &&
+          fgValue === traceColour(p.values.hue, p.values.level),
       );
       selectRow(
         card.body,
@@ -5804,9 +6030,11 @@ function renderInstrumentEditor(): void {
           if (!p) return;
           dev.hue = p.values.hue;
           dev.level = p.values.level;
+          dev.fg = traceColour(p.values.hue, p.values.level);
           dev.drawMode = p.values.drawMode;
           dev.trail = p.values.trail;
           commit('lissajous preset');
+          refreshLissajousControls(dev);
           renderInstrumentEditor();
         },
       );
@@ -5817,40 +6045,59 @@ function renderInstrumentEditor(): void {
         String(fields.mode),
         (v) => {
           dev.drawMode = Number(v);
-          pic.mode = Number(v);
           commit('lissajous mode');
+          refreshLissajousControls(dev);
           renderInstrumentEditor();
         },
       );
       const shape = div('param-pair');
       slider(shape, 'Scale', fields.scale, 0.3, 2.4, 0.01, (v) => `${v.toFixed(2)}×`, (v) => {
         dev.scale = v;
-        pic.scale = v;
         commit('lissajous scale', true);
       });
       slider(shape, 'Trail', fields.trail, 0, 0.92, 0.01, (v) => (v < 0.02 ? 'off' : `${Math.round(v * 100)}%`), (v) => {
         dev.trail = v;
-        pic.trail = v;
         commit('lissajous trail', true);
       });
       card.body.appendChild(shape);
       const switches = div('param-inline');
+      switches.classList.add('liss-switches');
       checkRow(switches, 'Swap', fields.swap, (on) => {
         dev.swapXY = on;
-        pic.swap = on;
+        figure.draw(true);
         commit('lissajous swap');
+      });
+      const crosshairBox = checkRow(switches, 'Crosshair', fields.crosshair, (on) => {
+        dev.crosshair = on;
+        figure.draw(true);
+        refreshLissajousControls(dev);
+        commit('lissajous crosshair');
       });
       checkRow(switches, 'On', dev.on, (on) => {
         dev.on = on;
-        pic.on = on;
+        figure.draw(true);
         commit('lissajous on');
       });
       card.body.appendChild(switches);
+      let cardRainbow: boolean | null = null;
+      lissajousCardSync.set(dev, (look) => {
+        setColourControl(foreground, look.fg);
+        const rainbow = look.mode === LISSAJOUS_RAINBOW_MODE;
+        if (cardRainbow !== rainbow) {
+          cardRainbow = rainbow;
+          foreground.input.disabled = rainbow;
+          foreground.input.title = rainbow ? RAINBOW_NOTE : '';
+          foreground.row.classList.toggle('sw-disabled', rainbow);
+        }
+        setColourControl(background, look.bg);
+        if (crosshairBox.checked !== look.crosshair) crosshairBox.checked = look.crosshair;
+      });
       box.appendChild(card.card);
       // The grid has no width until its card is in the page, so it is painted
       // once the card is, and again on every drag.
-      paintColourGrid(gridCanvas, pic);
-      liss?.draw(true);
+      refreshLissajousControls(dev);
+      paintColourGrid(gridCanvas, lissajousFields(dev));
+      figure.draw(true);
       return;
     }
 
@@ -6919,8 +7166,20 @@ function selectOrder(order: number): void {
   updateStatusLine();
 }
 
+/** Step through the song order, wrapping at both ends. */
+function stepOrderSlot(delta: number): void {
+  const len = state.song.order.length;
+  if (len < 2) {
+    setStatus('Keep at least one order slot');
+    return;
+  }
+  const next = (state.orderIndex + delta + len) % len;
+  selectOrder(next);
+  setStatus(`Order ${next + 1}/${len} · pattern ${String(state.patternIndex + 1).padStart(2, '0')}`);
+}
+
 /**
- * The three readings of one song: the pattern editor, the vertical piano roll,
+ * The three readings of one song: the pattern editor, the vertical piano scroll,
  * or the linear arranger. Switching keeps the transport, the selection and the
  * song untouched; only the canvas in the centre changes. The roll is not a
  * second editor with its own notes — it edits the same cells the grid draws.
@@ -6961,7 +7220,7 @@ function setViewMode(mode: 'pattern' | 'arranger' | 'roll'): void {
     roll.show();
     ($('roll-canvas') as HTMLCanvasElement).focus({ preventScroll: true });
     setStatus(
-      'Piano roll — click writes, drag sets the gate · drag a bar moves · edges resize · ⌥click adds an attack · ⇧/right-drag erases · ⌘click selects',
+      'Piano scroll — click writes, drag sets the gate · drag a bar moves · edges resize · ⌥click adds an attack · ⇧/right-drag erases · ⌘click selects',
     );
   } else {
     arranger.hide();
@@ -7209,12 +7468,23 @@ function addProgressionToOrder(progression: SavedProgression): boolean {
     startTrack: view.cursor.track,
     instrument: state.instrument,
     chordWrite: state.chordWrite,
+    speed: state.song.speed,
     trackVoices: state.song.tracks.map((track) => trackVoices(track)),
   });
   const skipped = result.skipped;
   if (result.patterns.length === 0) {
     setStatus(`Progression ${progression.name}: no step fits this tuning or these tracks`);
     return false;
+  }
+  // Every step lands on the selected track, so raise its voice count to fit
+  // the largest chord written and let the engine and mixer follow.
+  const targetTrack = Math.max(0, Math.min(state.song.tracks.length - 1, view.cursor.track));
+  const target = state.song.tracks[targetTrack];
+  let raisedVoices = false;
+  if (target && result.voices > trackVoices(target)) {
+    target.voices = Math.min(MAX_VOICES, result.voices);
+    nativeEngine.setTrackVoices(targetTrack, trackVoices(target));
+    raisedVoices = true;
   }
   const created = result.patterns.map((pattern) => {
     const index = state.song.patterns.length;
@@ -7227,6 +7497,7 @@ function addProgressionToOrder(progression: SavedProgression): boolean {
   view.setPattern(state.patternIndex);
   syncPatternSelect();
   renderOrder();
+  if (raisedVoices) renderMixer();
   renderSongInfo();
   updateStatusLine();
   engine.sendSongState(state.song);
@@ -7234,7 +7505,7 @@ function addProgressionToOrder(progression: SavedProgression): boolean {
   commit('progression to order');
   cpuPanel?.render();
   setStatus(
-    `Progression ${progression.name} → ${created.length} order slot${created.length === 1 ? '' : 's'}` +
+    `Progression ${progression.name} → ${created.length} order slot${created.length === 1 ? '' : 's'} · track ${trackNum(targetTrack)}` +
       (skipped > 0 ? ` · ${skipped} step${skipped === 1 ? '' : 's'} could not be placed` : ''),
   );
   return true;
@@ -7266,7 +7537,7 @@ function bindProgressionDrop(): void {
 const TUTORIAL_VIEW_LABEL: Record<TutorialView, string> = {
   pattern: 'Pattern',
   arranger: 'Arranger',
-  roll: 'Roll',
+  roll: 'Scroll',
   studio: 'Studio',
   mixer: 'Mixer',
 };
@@ -8017,6 +8288,7 @@ function stopPlayback(): void {
   // gone the engine is already stopped, so `onStop` never fires. `handleStop`
   // only writes the stopped state, so running it over a stop that did fire is a
   // no-op rather than a second transition.
+  hushPickers();
   engine.stop();
   handleStop();
 }
@@ -9445,6 +9717,7 @@ function normaliseSong(raw: unknown, liveBank?: Record<string, SampleData>): Son
       // what every classic tracker is.
       voices: trackVoices(tr),
       inst: Number.isInteger(tr.inst) ? Math.max(0, tr.inst as number) : undefined,
+      defaultInst: Number.isInteger(tr.defaultInst) ? Math.max(0, tr.defaultInst as number) : undefined,
       swing: Number.isFinite(tr.swing) ? Math.max(0, Math.min(0.75, tr.swing as number)) : undefined,
       gain: Number.isFinite(tr.gain) ? tr.gain : 0.85,
       pan: Number.isFinite(tr.pan) ? tr.pan : 0.5,
@@ -9554,6 +9827,9 @@ function normaliseSong(raw: unknown, liveBank?: Record<string, SampleData>): Son
   song.tracks.forEach((track) => {
     if (track.inst !== undefined) {
       track.inst = Math.max(0, Math.min(song.instruments.length - 1, Math.round(track.inst)));
+    }
+    if (track.defaultInst !== undefined) {
+      track.defaultInst = Math.max(0, Math.min(song.instruments.length - 1, Math.round(track.defaultInst)));
     }
   });
   song.order = song.order.map((v) => Math.max(0, Math.min(song.patterns.length - 1, v | 0)));
@@ -10241,6 +10517,7 @@ function handleMeters({ peaks, master }: MeterState): void {
  * and "Stopped" is not always the true one.
  */
 function clearTransport(): void {
+  hushPickers();
   videoSync?.stop();
   restorePluginModParams();
   stopPluginMod();
@@ -10879,7 +11156,7 @@ function init(): void {
   const canvas = $('pattern-canvas') as HTMLCanvasElement;
   view = new PatternView(canvas, $('track-heads'), host);
 
-  // The piano roll reads and writes the same rows the grid does. It has no
+  // The piano scroll reads and writes the same rows the grid does. It has no
   // song of its own: time down the page, the tuning across, and note lengths
   // read from the next event on each track, which is how a tracker sounds.
   const rollHost: PianoRollHost = {
@@ -10905,25 +11182,37 @@ function init(): void {
       const pat = state.song.patterns[state.patternIndex];
       const cell = pat?.rows[row]?.[track];
       if (!pat || !cell || (cell.note === null && !(cell.chord && cell.chord.length))) return false;
+      const speed = Math.max(1, state.song.speed);
+      const nextAt = atTicks > 0 ? Math.max(0, Math.min(speed - 1, Math.round(atTicks))) : 0;
+      const relocating = atRow !== undefined && atRow !== row;
+      // Moving a note's head changes where the previous event ends. Hold that
+      // neighbour at its current end first; a tail resize leaves the head and
+      // every neighbour alone.
+      const movesHead = relocating || nextAt !== cellStartTicks(cell, speed);
+      const restore = movesHead
+        ? pinHolds(pat, startResizeHolds(pat, row, track, relocating ? atRow! : row, state.song))
+        : () => {};
       // A head dragged to another row has to become an event there; the
       // tracker has no negative micro-time. `relocateEvent` owns the row
       // ordering and destination-emptiness rules, so the pointer planner and
       // the write cannot disagree.
       let dest = cell;
-      if (atRow !== undefined && atRow !== row) {
-        const moved = relocateEvent(pat, row, track, atRow);
-        if (!moved) return false;
+      if (relocating) {
+        const moved = relocateEvent(pat, row, track, atRow!);
+        if (!moved) {
+          restore();
+          return false;
+        }
         dest = moved;
       }
-      const speed = Math.max(1, state.song.speed);
-      dest.at = atTicks > 0 ? Math.max(0, Math.min(speed - 1, Math.round(atTicks))) : undefined;
+      dest.at = nextAt > 0 ? nextAt : undefined;
       dest.len = lenTicks === null ? undefined : Math.max(1, Math.round(lenTicks));
       commit('resize', true);
       // The event is on another row now. Keep the editor's cursor with it when
       // the cursor was on the event being resized, so the pitch/Studio panels
       // do not immediately point at the empty source row.
-      if (atRow !== undefined && atRow !== row && view.cursor.row === row) {
-        view.placeCursor(atRow, track);
+      if (relocating && view.cursor.row === row) {
+        view.placeCursor(atRow!, track);
       }
       view.draw();
       return true;
@@ -11223,8 +11512,8 @@ function init(): void {
   );
   nativeEngine.onScope = (f) => {
     scopes?.push(f);
-    liss?.push(f);
-            vectorScope?.push(f);
+    for (const figure of lissFigures) figure.push(f);
+    vectorScope?.push(f);
     for (const win of scopeWindows.values()) win.liss.push(f);
   };
   // The pad sets both scales at once: across is the time base, up and down is
@@ -11269,9 +11558,12 @@ function init(): void {
   const scopeLoop = (): void => {
     // Frames arrive from the host through its scope stream; this only paints.
     scopes?.draw();
-    liss?.draw();
-            vectorScope?.draw();
-    for (const win of scopeWindows.values()) win.liss.draw();
+    for (const figure of lissFigures) figure.draw();
+    vectorScope?.draw();
+    for (const win of scopeWindows.values()) {
+      win.syncTools();
+      win.liss.draw();
+    }
     requestAnimationFrame(scopeLoop);
   };
   requestAnimationFrame(scopeLoop);
@@ -11306,11 +11598,9 @@ function init(): void {
       const shape = resolveSavedChord(state.song.tuning, view.chordRoot(), saved);
       if (!shape) return false;
       state.chord = shape;
-      const next = writeFor(saved, state.chordWrite);
-      if (next.start !== null) {
-        next.start = Math.max(0, Math.min(state.song.tracks.length - 1, next.start));
-      }
-      state.chordWrite = next;
+      // Keep the saved voicing's inversion and spread. Its start track is an
+      // old field the writer ignores: chords go on the selected track now.
+      state.chordWrite = writeFor(saved, state.chordWrite);
       try {
         localStorage.setItem('edo.chord', shape.id);
         localStorage.setItem('edo.chordwrite', JSON.stringify(state.chordWrite));
@@ -11349,9 +11639,10 @@ function init(): void {
       if (!state.chord) setStatus('Chord off');
       else if (res.written === 0) setStatus(`Chord: ${state.chord.name} — no track to write it into here`);
       else {
+        const track = res.tracks[0] ?? view.cursor.track;
         const short = res.voices - res.written;
         setStatus(
-          `Chord: ${state.chord.name} (${state.chord.mood.label}) · ${writeSummary(state.chordWrite, res.tracks)} · row ${view.cursor.row}${short > 0 ? ` · ${short} voice${short === 1 ? '' : 's'} not written — no free track or voice` : ''} · ⌘Z to undo`,
+          `Chord: ${state.chord.name} (${state.chord.mood.label}) · ${writeSummary(state.chordWrite)} · track ${trackNum(track)} · ${res.written} voice${res.written === 1 ? '' : 's'} · row ${view.cursor.row}${short > 0 ? ` · ${short} voice${short === 1 ? '' : 's'} not written — track holds at most ${MAX_VOICES}` : ''} · ⌘Z to undo`,
         );
       }
     },
@@ -11366,15 +11657,15 @@ function init(): void {
           // Storage may be unavailable; the writer still uses the new settings.
         }
         syncChordButton();
+        spiralRef?.syncWrite();
       },
-      tracks: () => state.song.tracks.length,
       record: () => recordHover,
       setRecord: setRecordHover,
       openLibrary: () => {
         chordWheel.close();
         chordLibrary.open();
       },
-      audition: (chord) => auditionChord(chord.shape, chord.root),
+      audition: (chord, record) => auditionChord(chord.shape, chord.root, record),
       auditionStop: () => engine.chordOff(state.instrument),
       // A shape dragged out of the ring is shown where it would land, then
       // written there on release: the wheel places chords anywhere in the song,
@@ -11402,11 +11693,10 @@ function init(): void {
           setStatus(`Chord ${chord.shape.name}: no track to write it into here`);
           return true;
         }
-        const last = res.tracks[res.tracks.length - 1]!;
-        const span = res.tracks.length > 1 ? `tracks ${res.tracks[0]! + 1}–${last + 1}` : `track ${last + 1}`;
+        const track = res.tracks[0] ?? res.track;
         const short = res.voices - res.written;
         setStatus(
-          `Chord ${chord.shape.name} → row ${res.row}, ${span}${short > 0 ? ` · ${short} voice${short === 1 ? '' : 's'} had no track` : ''} · ⌘Z to undo`,
+          `Chord ${chord.shape.name} → row ${res.row}, track ${trackNum(track)}, ${res.written} voice${res.written === 1 ? '' : 's'}${short > 0 ? ` · ${short} voice${short === 1 ? '' : 's'} not written — track holds at most ${MAX_VOICES}` : ''} · ⌘Z to undo`,
         );
         return true;
       },
@@ -11415,12 +11705,15 @@ function init(): void {
   chordWheel.mount();
   $('btn-chord-library').onclick = () => chordLibrary.open();
   function syncChordButton(): void {
-    chordBtn.textContent = state.chord ? `Chord ${state.chord.name}` : 'Chord —';
+    const label = chordBtn.querySelector<HTMLElement>('.tb-label');
+    const text = state.chord ? `Chord ${state.chord.name}` : 'Chordomat';
+    if (label) label.textContent = text;
+    else chordBtn.textContent = text;
     chordBtn.classList.toggle('on', Boolean(state.chord));
-    const how = `${state.chordWrite.inversion ? `${ordinal(state.chordWrite.inversion)} inversion` : 'root position'} · ${state.chordWrite.spread} · ${state.chordWrite.step === 2 ? 'every other track' : 'stacked tracks'}${state.chordWrite.start === null ? ' from the cursor' : ` from track ${state.chordWrite.start + 1}`}`;
+    const how = `${state.chordWrite.inversion ? `${ordinal(state.chordWrite.inversion)} inversion` : 'root position'} · ${state.chordWrite.spread} · length ${chordLengthLabel(state.chordWrite.length)}`;
     chordBtn.title = state.chord
-      ? `Chord ${state.chord.name} — writes ${how}; typed notes fill it into the tracks after them`
-      : 'Chord wheel — every shape drawn as its Lissajous signature; picking one writes it, and the wheel sets inversion, voicing and tracks';
+      ? `Chord ${state.chord.name} — writes ${how} on the selected track, with every voice in stacked pitch columns; typed notes fill it into the selected track (⌘K)`
+      : 'Chordomat (⌘K) — every shape drawn as its Lissajous signature; picking one writes the whole chord on the selected track, and the wheel sets inversion, voicing and note length';
   }
   try {
     const saved = localStorage.getItem('edo.chord');
@@ -11432,7 +11725,13 @@ function init(): void {
   // remembered per machine and never written into a project file.
   try {
     const savedWrite = JSON.parse(localStorage.getItem('edo.chordwrite') ?? 'null') as Partial<ChordWrite> | null;
-    if (savedWrite) state.chordWrite = { ...DEFAULT_WRITE, ...savedWrite };
+    if (savedWrite) {
+      state.chordWrite = {
+        ...DEFAULT_WRITE,
+        ...savedWrite,
+        length: normaliseChordLength(savedWrite.length),
+      };
+    }
   } catch {
     state.chordWrite = { ...DEFAULT_WRITE };
   }
@@ -11453,7 +11752,11 @@ function init(): void {
    *  0,0 is worse than no wheel. */
   const toolAnchor = (btn: HTMLElement): HTMLElement =>
     btn.getClientRects().length > 0 ? btn : $('pattern-toolbar');
-  const toggleChordWheel = (): void => chordWheel.toggle(toolAnchor(chordBtn));
+  let spiralRef: SpiralKeyboard | null = null;
+  const toggleChordWheel = (): void => {
+    if (!chordWheel.isOpen) spiralRef?.hush();
+    chordWheel.toggle(toolAnchor(chordBtn));
+  };
   let toggleSpiralKeyboard: (() => void) | null = null;
   chordBtn.onclick = (e) => {
     e.stopPropagation();
@@ -11462,28 +11765,78 @@ function init(): void {
   // The spiral keyboard: the tuning as a keyboard that does not run off the
   // edge, one key per degree with an octave to a turn. It is the note picker
   // beside the wheel's chord picker and rests and clicks exactly the same way.
+  const spiralBtn = $('btn-spiral');
   const spiral = new SpiralKeyboard(
     () => state.song.tuning,
     () => view.chordRoot(),
     {
       audition: (degree) => auditionNote(degree),
-      auditionStop: () => engine.noteOff(state.instrument),
+      auditionHeld: (degrees, fresh) => auditionHeldNotes(degrees, fresh),
+      auditionStop: () => engine.chordOff(state.instrument),
       record: () => recordHover,
       setRecord: setRecordHover,
       notes: () => view.rowNotes(),
+      length: () => state.chordWrite.length,
+      setLength: (length) => {
+        state.chordWrite = { ...state.chordWrite, length };
+        try {
+          localStorage.setItem('edo.chordwrite', JSON.stringify(state.chordWrite));
+        } catch {
+          // Storage may be unavailable; the writer still uses the new length.
+        }
+        syncChordButton();
+        chordWheel.syncWrite();
+        spiralRef?.syncWrite();
+      },
       write: (degree) => {
         const row = view.cursor.row;
         const t = state.song.tuning;
-        view.insertNote(degree);
+        const len = noteLengthTicks(state.chordWrite.length, state.song.speed) ?? null;
+        view.insertNote(degree, len);
         setStatus(`Note ${noteLabel(t, degree, state.notation)} \u2192 row ${row} \u00b7 \u2318Z to undo`);
+        return true;
+      },
+      onOpen: (open) => spiralBtn.classList.toggle('on', open),
+      writeChord: (degrees) => {
+        const row = view.cursor.row;
+        const res = view.writeHeldChord(degrees);
+        if (res.written === 0) {
+          setStatus('No track to write the held chord into here');
+          return false;
+        }
+        const track = res.tracks[0] ?? view.cursor.track;
+        const t = state.song.tuning;
+        if (res.written === 1) {
+          const degree = [...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0))].sort(
+            (a, b) => a - b,
+          )[0];
+          setStatus(
+            `Note ${degree === undefined ? 'held key' : noteLabel(t, degree, state.notation)} \u2192 row ${row} \u00b7 \u2318Z to undo`,
+          );
+          return true;
+        }
+        const readout = heldChordReadout(t, degrees);
+        const name = readout?.shape
+          ? `${readout.exact ? '' : '\u2248'}${readout.name} (${readout.shape.mood.label})`
+          : 'held chord';
+        setStatus(
+          `Chord ${name} \u00b7 ${res.written} voice${res.written === 1 ? '' : 's'} \u00b7 track ${trackNum(track)} \u00b7 row ${row} \u00b7 \u2318Z to undo`,
+        );
         return true;
       },
     },
   );
   spiral.mount();
+  spiralRef = spiral;
+  hushPickers = () => {
+    chordWheel.hush();
+    spiral.hush();
+  };
   refreshSpiral = () => spiral.refresh();
-  const spiralBtn = $('btn-spiral');
-  toggleSpiralKeyboard = () => spiral.toggle(toolAnchor(spiralBtn));
+  toggleSpiralKeyboard = () => {
+    if (!spiral.isOpen) chordWheel.hush();
+    spiral.toggle(toolAnchor(spiralBtn));
+  };
   spiralBtn.onclick = (e) => {
     e.stopPropagation();
     toggleSpiralKeyboard?.();
@@ -11619,7 +11972,7 @@ function init(): void {
   languageSel.onchange = () => setLocale(languageSel.value as Locale);
 
   const versionEl = document.getElementById('prefs-version');
-  if (versionEl) versionEl.textContent = translate(`Version ${__APP_VERSION__} — Language update`);
+  if (versionEl) versionEl.textContent = translate(`Version ${__APP_VERSION__} — Editing update`);
 
   const themeSel = $('in-theme') as HTMLSelectElement;
   for (const { label, match } of themeGroups()) {
@@ -11993,7 +12346,7 @@ function init(): void {
     saveEuclid();
     renderEuclid();
   };
-  $('btn-generate').onclick = () => openGenerative();
+  $('btn-generate').onclick = () => toggleRhythmTab('gen');
   $('btn-gen-close').onclick = () => closeRhythm();
   $('btn-gen-cancel').onclick = () => closeRhythm();
   $('btn-gen-write').onclick = () => writeGenerative();
@@ -12231,6 +12584,13 @@ function init(): void {
     },
   });
   $('btn-workflow').onclick = () => guide.show();
+  const openKeymaps = document.getElementById('btn-open-keymaps');
+  if (openKeymaps) {
+    openKeymaps.onclick = () => {
+      $('help-modal').classList.add('hidden');
+      guide.show('keymap');
+    };
+  }
   $('btn-prefs-close').onclick = () => closePreferences();
   $('prefs-modal').addEventListener('mousedown', (e) => {
     if (e.target === $('prefs-modal')) closePreferences();
@@ -12624,12 +12984,49 @@ function init(): void {
       setTrackerFocus(!document.body.classList.contains('tracker-focus'));
       return;
     }
-    // Radium's piano-roll key, in the same place: Alt+P opens the roll, and
+    // Radium's piano-scroll key, in the same place: Alt+P opens the scroll, and
     // Alt+P again returns to the grid. ⌘3 is the same switch for the menu bar.
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyP') {
       e.preventDefault();
       setViewMode(document.body.classList.contains('roll') ? 'pattern' : 'roll');
       return;
+    }
+    // Pattern and order edits from the keyboard. They work in the pattern and
+    // arranger views, not in the piano scroll, and use the physical code so
+    // macOS Option+Shift letters still fire.
+    if (e.altKey && e.shiftKey && !mod && !document.body.classList.contains('roll')) {
+      const patternCode = e.code;
+      if (patternCode === 'KeyN' || /^[nN]$/.test(e.key)) {
+        e.preventDefault();
+        newPattern();
+        return;
+      }
+      if (patternCode === 'KeyD' || /^[dD]$/.test(e.key)) {
+        e.preventDefault();
+        duplicatePattern();
+        return;
+      }
+      if (patternCode === 'KeyO' || /^[oO]$/.test(e.key)) {
+        e.preventDefault();
+        $('btn-order-add').click();
+        return;
+      }
+      if (patternCode === 'KeyX' || /^[xX]$/.test(e.key)) {
+        e.preventDefault();
+        if (state.song.order.length <= 1) setStatus('Keep at least one order slot');
+        else $('btn-order-del').click();
+        return;
+      }
+      if (patternCode === 'PageUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        stepOrderSlot(-1);
+        return;
+      }
+      if (patternCode === 'PageDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        stepOrderSlot(1);
+        return;
+      }
     }
     if (e.key === ' ') {
       e.preventDefault();
@@ -12649,7 +13046,7 @@ function init(): void {
       return;
     }
     // The pattern view owns note and navigation keys only while it is the
-    // visible surface. The arranger and the piano roll have their own canvases;
+    // visible surface. The arranger and the piano scroll have their own canvases;
     // letting the hidden grid take them would edit a surface nobody can see.
     if (
       !document.body.classList.contains('arranger') &&

@@ -1,6 +1,7 @@
-//! The chord wheel: every shape drawn as its Lissajous signature in the
-//! loaded tuning. Cmd+K opens and closes it, and clicking a shape writes the
-//! chord at the tracker cursor, one voice per track.
+//! Chordomat: every shape drawn as its Lissajous signature in the loaded
+//! tuning. Cmd+K opens and closes it, and clicking a shape writes the whole
+//! chord into one cell of the selected track, with its voices stacked in that
+//! track's pitch columns.
 
 use super::*;
 use super::chordfigure::{
@@ -41,6 +42,137 @@ impl ChordShape {
             self.steps.iter().map(|s| s * period).collect()
         }
     }
+}
+
+const NEAR_TOLERANCE_CENTS: f64 = 60.0;
+const TIE_CENTS: f64 = 12.0;
+
+fn pitch_classes(cents: &[f64], period: f64) -> Vec<f64> {
+    let period = period.max(1.0);
+    let mut out: Vec<f64> = Vec::new();
+    for c in cents {
+        let v = c.rem_euclid(period);
+        let near = out.iter().any(|o| {
+            let d = (o - v).abs();
+            d < 6.0 || period - d < 6.0
+        });
+        if !near {
+            out.push(v);
+        }
+    }
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+fn cents_apart(a: &[f64], b: &[f64], period: f64, circular: bool) -> f64 {
+    if a.len() != b.len() {
+        return f64::INFINITY;
+    }
+    let mut worst = 0.0_f64;
+    for i in 0..a.len() {
+        let mut d = (a[i] - b[i]).abs();
+        if circular {
+            d = d.min(period - d);
+        }
+        if d > worst {
+            worst = d;
+        }
+    }
+    worst
+}
+
+fn class_distance(row: &[f64], shape: &[f64], period: f64) -> f64 {
+    if row.len() != shape.len() {
+        return f64::INFINITY;
+    }
+    let mut best = f64::INFINITY;
+    for &root in row {
+        let mut anchored: Vec<f64> = row
+            .iter()
+            .map(|c| (c - root).rem_euclid(period))
+            .collect();
+        anchored.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        best = best.min(cents_apart(&anchored, shape, period, true));
+    }
+    best
+}
+
+fn shape_cents(shape: &ChordShape, period: f64) -> Vec<f64> {
+    if !shape.cents.is_empty() {
+        shape.cents.iter().copied().collect()
+    } else if shape.steps.is_empty() {
+        vec![0.0]
+    } else {
+        shape.steps.iter().map(|s| s * period).collect()
+    }
+}
+
+/// The chord shape a set of notes spells, read exactly as the web roll's
+/// `rowChord` does: the voiced intervals first, then the pitch classes with the
+/// bass as root, then with any chord tone as root (inversions and open
+/// voicings). Returns the matched shape and the worst voice miss in cents.
+pub(crate) fn row_chord_shape(project: &Project, degrees: &[f64]) -> Option<(ChordShape, f64)> {
+    let mut notes: Vec<f64> = degrees
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .collect();
+    notes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    notes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if notes.len() < 2 {
+        return None;
+    }
+    let period = project.tuning_period_cents().max(1.0);
+    let base = project.degree_to_cents(notes[0]);
+    let intervals: Vec<f64> = notes
+        .iter()
+        .map(|d| project.degree_to_cents(*d) - base)
+        .collect();
+    let classes = pitch_classes(&intervals, period);
+    struct Hit {
+        idx: usize,
+        worst: f64,
+    }
+    let mut as_voiced: Option<Hit> = None;
+    let mut from_bass: Option<Hit> = None;
+    let mut from_tone: Option<Hit> = None;
+    let take = |best: &mut Option<Hit>, idx: usize, worst: f64| {
+        let limit = best.as_ref().map_or(f64::INFINITY, |h| h.worst) - TIE_CENTS;
+        if worst <= NEAR_TOLERANCE_CENTS && worst < limit {
+            *best = Some(Hit { idx, worst });
+        }
+    };
+    for (idx, shape) in chords().iter().enumerate() {
+        let want = shape_cents(shape, period);
+        let want_classes = pitch_classes(&want, period);
+        take(
+            &mut as_voiced,
+            idx,
+            cents_apart(&intervals, &want, period, false),
+        );
+        take(
+            &mut from_bass,
+            idx,
+            cents_apart(&classes, &want_classes, period, true),
+        );
+        take(
+            &mut from_tone,
+            idx,
+            class_distance(&classes, &want_classes, period),
+        );
+    }
+    let hit = as_voiced.or(from_bass).or(from_tone)?;
+    chords()
+        .get(hit.idx)
+        .cloned()
+        .map(|shape| (shape, hit.worst))
+}
+
+/// What chord a row or held set spells, as the shape name and whether every
+/// voice is exact.
+pub(crate) fn row_chord_label(project: &Project, degrees: &[f64]) -> Option<(String, bool)> {
+    let (shape, worst) = row_chord_shape(project, degrees)?;
+    Some((shape.name, worst <= SPELL_TOLERANCE_CENTS))
 }
 
 fn shape(
@@ -236,17 +368,16 @@ pub(crate) fn chord_ratios(project: &Project, root: f64, shape: &ChordShape) -> 
         .collect()
 }
 
-/// The Lissajous signature of a chord: the root's phase against the mean of
-/// all its voices over two root cycles, normalised so every figure fills its
-/// box. Two shapes with different intervals draw visibly different figures.
-pub(crate) fn chord_signature(project: &Project, root: f64, shape: &ChordShape, samples: usize) -> Vec<[f32; 2]> {
-    let ratios = chord_ratios(project, root, shape);
+/// Draw the root's phase against the mean of all voice ratios over two root
+/// cycles, normalised so every figure fills its box. Two sets with different
+/// intervals draw visibly different figures.
+pub(crate) fn signature_from_ratios(ratios: &[f64], samples: usize) -> Vec<[f32; 2]> {
     let n = ratios.len().max(1) as f64;
     let mut raw: Vec<[f32; 2]> = Vec::with_capacity(samples + 1);
     for i in 0..=samples {
         let u = (i as f64 / samples as f64) * 2.0;
         let mut y = 0.0;
-        for r in &ratios {
+        for r in ratios {
             y += (2.0 * std::f64::consts::PI * r * u).sin();
         }
         raw.push([
@@ -262,10 +393,139 @@ pub(crate) fn chord_signature(project: &Project, root: f64, shape: &ChordShape, 
     raw
 }
 
+pub(crate) fn chord_signature(project: &Project, root: f64, shape: &ChordShape, samples: usize) -> Vec<[f32; 2]> {
+    signature_from_ratios(&chord_ratios(project, root, shape), samples)
+}
+
+/// What Snail Keys shows for held keys: the Lissajous figure drawn from the
+/// held pitches, the shape they spell when they spell one, and every interval
+/// measured from the lowest held key.
+pub(crate) struct HeldChordInfo {
+    pub notes: Vec<f64>,
+    pub shape: Option<ChordShape>,
+    pub name: String,
+    pub exact: bool,
+    pub worst: f64,
+    pub signature: Vec<[f32; 2]>,
+    pub intervals: Vec<(f64, JustRatio)>,
+}
+
+pub(crate) fn held_chord_info(
+    project: &Project,
+    degrees: &[f64],
+    samples: usize,
+) -> Option<HeldChordInfo> {
+    let mut notes: Vec<f64> = degrees
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .collect();
+    notes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    notes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if notes.len() < 2 {
+        return None;
+    }
+    let base = project.degree_to_cents(notes[0]);
+    let ratios: Vec<f64> = notes
+        .iter()
+        .map(|d| 2f64.powf((project.degree_to_cents(*d) - base) / 1200.0))
+        .collect();
+    let signature = signature_from_ratios(&ratios, samples);
+    let matched = row_chord_shape(project, &notes);
+    let intervals = notes
+        .iter()
+        .map(|d| {
+            let cents = project.degree_to_cents(*d) - base;
+            (cents, nearest_just(cents))
+        })
+        .collect();
+    Some(match matched {
+        Some((shape, worst)) => HeldChordInfo {
+            notes,
+            name: shape.name.clone(),
+            exact: worst <= SPELL_TOLERANCE_CENTS,
+            shape: Some(shape),
+            worst,
+            signature,
+            intervals,
+        },
+        None => HeldChordInfo {
+            notes,
+            name: "unclassified".to_string(),
+            exact: false,
+            shape: None,
+            worst: 0.0,
+            signature,
+            intervals,
+        },
+    })
+}
+
+/// The gate committed with a note or chord, in pattern rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoteLength {
+    Auto,
+    Half,
+    One,
+    Two,
+    Four,
+    Eight,
+    Sixteen,
+}
+
+impl Default for NoteLength {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+impl NoteLength {
+    pub const ALL: [NoteLength; 7] = [
+        NoteLength::Auto,
+        NoteLength::Half,
+        NoteLength::One,
+        NoteLength::Two,
+        NoteLength::Four,
+        NoteLength::Eight,
+        NoteLength::Sixteen,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NoteLength::Auto => "Auto",
+            NoteLength::Half => "1/2 row",
+            NoteLength::One => "1 row",
+            NoteLength::Two => "2 rows",
+            NoteLength::Four => "4 rows",
+            NoteLength::Eight => "8 rows",
+            NoteLength::Sixteen => "16 rows",
+        }
+    }
+
+    /// Explicit gate ticks for the current speed and rows left in the pattern.
+    /// Auto returns None: the tracker rule lets the note run to the next event.
+    pub fn ticks(self, speed: f64, rows_left: usize) -> Option<i64> {
+        let rows = match self {
+            NoteLength::Auto => return None,
+            NoteLength::Half => 0.5,
+            NoteLength::One => 1.0,
+            NoteLength::Two => 2.0,
+            NoteLength::Four => 4.0,
+            NoteLength::Eight => 8.0,
+            NoteLength::Sixteen => 16.0,
+        };
+        let speed = speed.max(1.0);
+        let raw = (rows * speed).round().max(1.0) as i64;
+        let room = (rows_left.max(1) as f64 * speed).round().max(1.0) as i64;
+        Some(raw.min(room))
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ChordWrite {
     pub inversion: i32,
     pub open_spread: bool,
+    pub length: NoteLength,
     pub start: Option<usize>,
     pub step: usize,
 }
@@ -360,6 +620,12 @@ pub(crate) struct ChordWheel {
     pub write: ChordWrite,
     pointer_pos: Option<egui::Pos2>,
     pub audition: Option<ChordAudition>,
+    /// Hold switch: the chosen shape keeps sounding after the pointer leaves.
+    pub hold: bool,
+    /// The slot latched by Hold, or `None`.
+    pub held: Option<i32>,
+    /// A hovered slot waiting out its dwell before it replaces the audition.
+    pub(crate) pending: Option<(i32, Instant)>,
     /// Live centre figure for the hovered or selected chord.
     pub live: LiveChordFigure,
 }
@@ -370,9 +636,18 @@ impl Default for ChordWheel {
             open: false,
             hover: -1,
             selected: None,
-            write: ChordWrite { inversion: 0, open_spread: false, start: None, step: 1 },
+            write: ChordWrite {
+                inversion: 0,
+                open_spread: false,
+                length: NoteLength::Auto,
+                start: None,
+                step: 1,
+            },
             pointer_pos: None,
             audition: None,
+            hold: false,
+            held: None,
+            pending: None,
             live: LiveChordFigure::default(),
         }
     }
@@ -449,6 +724,25 @@ pub(super) fn paint_figure(
 }
 
 impl NativeApp {
+    /// Cmd+K and the Pattern toolbar's Chordomat button: open, close or switch
+    /// to the wheel from the chord library, closing the other centre windows.
+    pub(crate) fn toggle_chord_wheel(&mut self) {
+        if self.chord_library.open {
+            self.chord_library.open = false;
+            self.chord_wheel.open = true;
+        } else {
+            self.chord_wheel.open = !self.chord_wheel.open;
+        }
+        if self.chord_wheel.open {
+            self.drop_spiral_hold();
+            self.close_spiral();
+            self.close_rhythm();
+            self.scale_explorer.open = false;
+            self.chord_library.open = false;
+        }
+        self.chord_wheel.hover = -1;
+    }
+
     /// The degree a chord picked at the cursor is built on: the note under the
     /// cursor, or the current octave's root when that cell is empty.
     pub(crate) fn chord_root(&self) -> f64 {
@@ -465,6 +759,8 @@ impl NativeApp {
 
     /// Stop the chord-wheel audition and release its notes on the host.
     pub(crate) fn stop_chord_audition(&mut self) {
+        self.chord_wheel.pending = None;
+        self.chord_wheel.held = None;
         if let Some(a) = self.chord_wheel.audition.take() {
             if a.started && a.voices > 0 {
                 self.host
@@ -473,62 +769,19 @@ impl NativeApp {
         }
     }
 
-    /// Follow the hovered slot: a new shape releases the old audition and starts
-    /// the dwell timer; after 220 ms the chord sounds; leaving the ring or
-    /// landing on the empty slot releases it. Repaints are scheduled for the
-    /// dwell so the note starts even when the pointer then rests still.
-    fn update_chord_audition(&mut self, ctx: &egui::Context, hover: i32, root: f64) {
+    /// Sound one slot now, replacing whatever was sounding. With Hold on the
+    /// slot becomes the latched shape.
+    pub(crate) fn send_chord_audition(&mut self, slot: i32, since: Instant, root: f64) -> bool {
         let list = slots();
-        let id = if hover >= 0 {
-            list.get(hover as usize).and_then(|s| s.id)
-        } else {
-            None
+        let Some(id) = list.get(slot.max(0) as usize).and_then(|s| s.id) else {
+            return false;
         };
-        let Some(id) = id else {
-            self.stop_chord_audition();
-            return;
-        };
-        let same = self
-            .chord_wheel
-            .audition
-            .as_ref()
-            .filter(|a| a.slot == hover)
-            .map(|a| (a.since, a.started));
-        let since = if let Some((since, started)) = same {
-            if started {
-                return;
-            }
-            since
-        } else {
-            // Do not start a dwell on a slot that has no chord to sound.
-            if self.chord_audition_degrees(id, root).is_none() {
-                self.stop_chord_audition();
-                return;
-            }
-            self.stop_chord_audition();
-            self.chord_wheel.audition = Some(ChordAudition {
-                slot: hover,
-                since: Instant::now(),
-                started: false,
-                inst: self.instrument,
-                voices: 0,
-            });
-            ctx.request_repaint_after(AUDITION_DWELL);
-            return;
-        };
-        let remaining = AUDITION_DWELL.saturating_sub(since.elapsed());
-        if remaining > Duration::ZERO {
-            ctx.request_repaint_after(remaining);
-            return;
-        }
         let Some(degrees) = self.chord_audition_degrees(id, root) else {
-            self.chord_wheel.audition = None;
-            return;
+            return false;
         };
         let inst = self.instrument;
         if inst >= self.project.instrument_count() {
-            self.chord_wheel.audition = None;
-            return;
+            return false;
         }
         let mut msgs = Vec::new();
         self.append_samples(&mut msgs);
@@ -545,21 +798,138 @@ impl NativeApp {
             .project
             .audition_note_messages(inst, &degrees, AUDITION_VELOCITY);
         let voices = voice_msgs.len();
-        msgs.extend(voice_msgs);
         if voices == 0 {
-            self.chord_wheel.audition = None;
-            return;
+            return false;
         }
+        msgs.extend(voice_msgs);
         // Chord voices share the four audition tracks with Test Note.
         self.stop_test_note();
+        self.stop_chord_audition();
         self.host.send(msgs);
         self.chord_wheel.audition = Some(ChordAudition {
-            slot: hover,
+            slot,
             since,
             started: true,
             inst,
             voices,
         });
+        if self.chord_wheel.hold {
+            self.chord_wheel.held = Some(slot);
+        }
+        true
+    }
+
+    /// Turn Hold on and latch the hovered shape, else the selected shape, else
+    /// whatever preview is sounding.
+    pub(crate) fn arm_chord_hold(&mut self, root: f64) {
+        self.chord_wheel.hold = true;
+        self.chord_wheel.pending = None;
+        let list = slots();
+        let mut slot = if self.chord_wheel.hover >= 0 {
+            self.chord_wheel.hover
+        } else {
+            -1
+        };
+        let hover_ok = list
+            .get(slot.max(0) as usize)
+            .and_then(|s| s.id)
+            .and_then(|id| self.chord_audition_degrees(id, root))
+            .is_some();
+        if slot < 0 || !hover_ok {
+            slot = self
+                .chord_wheel
+                .selected
+                .as_deref()
+                .and_then(|id| list.iter().position(|s| s.id == Some(id)))
+                .map(|i| i as i32)
+                .unwrap_or(-1);
+        }
+        if slot >= 0 {
+            let already = self
+                .chord_wheel
+                .audition
+                .as_ref()
+                .is_some_and(|a| a.started && a.slot == slot);
+            if already {
+                self.chord_wheel.held = Some(slot);
+            } else if !self.send_chord_audition(slot, Instant::now(), root) {
+                self.chord_wheel.held = None;
+            }
+        } else if let Some(a) = self.chord_wheel.audition.as_ref().filter(|a| a.started) {
+            self.chord_wheel.held = Some(a.slot);
+        }
+        self.status = "Hold on — the chosen chord keeps sounding; click HOLD off or press Stop to release".into();
+    }
+
+    /// Turn Hold off and release the latched chord.
+    pub(crate) fn drop_chord_hold(&mut self) {
+        let was = self.chord_wheel.hold;
+        self.chord_wheel.hold = false;
+        self.chord_wheel.held = None;
+        self.chord_wheel.pending = None;
+        self.stop_chord_audition();
+        if was {
+            self.status = "Hold off — the picker auditions only while you rest on a shape".into();
+        }
+    }
+
+    /// Follow the hovered slot: a new shape waits out the dwell; after 220 ms
+    /// the chord sounds; leaving the ring or landing on the empty slot releases
+    /// it unless Hold is on, where the latched shape keeps sounding. Repaints
+    /// are scheduled for the dwell so the note starts even when the pointer
+    /// then rests still.
+    fn update_chord_audition(&mut self, ctx: &egui::Context, hover: i32, root: f64) {
+        let list = slots();
+        let id = if hover >= 0 {
+            list.get(hover as usize).and_then(|s| s.id)
+        } else {
+            None
+        };
+        let Some(id) = id else {
+            self.chord_wheel.pending = None;
+            if !self.chord_wheel.hold {
+                self.stop_chord_audition();
+            }
+            return;
+        };
+        let sounding = self
+            .chord_wheel
+            .audition
+            .as_ref()
+            .is_some_and(|a| a.started && a.slot == hover);
+        if sounding {
+            self.chord_wheel.pending = None;
+            return;
+        }
+        // Do not start a dwell on a slot that has no chord to sound. With Hold
+        // on, the shape already held keeps sounding; without it, release it.
+        if self.chord_audition_degrees(id, root).is_none() {
+            self.chord_wheel.pending = None;
+            if !self.chord_wheel.hold {
+                self.stop_chord_audition();
+            }
+            return;
+        }
+        let since = match self.chord_wheel.pending {
+            Some((slot, since)) if slot == hover => since,
+            _ => {
+                if !self.chord_wheel.hold {
+                    self.stop_chord_audition();
+                }
+                let now = Instant::now();
+                self.chord_wheel.pending = Some((hover, now));
+                now
+            }
+        };
+        let remaining = AUDITION_DWELL.saturating_sub(since.elapsed());
+        if remaining > Duration::ZERO {
+            ctx.request_repaint_after(remaining);
+            return;
+        }
+        // The dwell is over: replace whatever was sounding with this shape.
+        if !self.send_chord_audition(hover, since, root) {
+            self.chord_wheel.pending = None;
+        }
     }
 
     /// A dropped host link may have dropped the audition note-on job. Put a
@@ -608,71 +978,66 @@ impl NativeApp {
         if tracks == 0 || rows == 0 {
             return;
         }
-        let start = self
+        // The whole chord goes into one cell of the selected track, with its
+        // voices stacked in that track's pitch columns. set_chord_cell raises
+        // the track's voice count to fit and leaves the tracks after it alone.
+        let track = self.cursor_track.min(tracks - 1);
+        let row = self.cursor_row;
+        let len = self
             .chord_wheel
             .write
-            .start
-            .unwrap_or(self.cursor_track)
-            .min(tracks - 1);
-        let step = self.chord_wheel.write.step();
-        let row = self.cursor_row;
+            .length
+            .ticks(self.project.speed(), rows.saturating_sub(row));
         self.push_undo();
-        let mut written = 0usize;
-        let mut last_track = start;
-        for (i, deg) in degrees.iter().enumerate() {
-            let tr = start + i * step;
-            if tr >= tracks {
-                break;
-            }
-            let prev_inst = self.project.cell_inst(self.pattern, row, tr);
-            if self.project.set_note(self.pattern, row, tr, *deg, self.instrument as u64) {
-                // Like the HTML writer, keep the instrument an occupied cell already had.
-                if let Some(inst) = prev_inst {
-                    self.project.set_cell_inst(self.pattern, row, tr, Some(inst));
-                }
-                written += 1;
-                last_track = tr;
-            }
-        }
+        let written = self.project.set_chord_cell(
+            self.pattern,
+            row,
+            track,
+            &degrees,
+            self.instrument as u64,
+            len,
+        );
         if written == 0 {
             self.undo.pop();
-            self.status = format!("Chord: {} - no track to write it into here", shape.name);
+            self.status = format!("Chord: {} - no cell to write here", shape.name);
             return;
         }
         self.dirty = true;
         self.chord_wheel.selected = Some(shape.id.clone());
-        let span = if written > 1 {
-            format!("tracks {:02X}-{:02X}", start, last_track)
-        } else {
-            format!("track {:02X}", last_track)
-        };
         let short = degrees.len().saturating_sub(written);
         self.status = format!(
-            "Chord: {} ({}) · {} · row {:02X}{} · Cmd+Z to undo",
+            "Chord: {} ({}) · track {:02X} · {} voice{} · row {:02X} · length {}{} · Cmd+Z to undo",
             shape.name,
             shape.mood_label,
-            span,
+            track,
+            written,
+            if written == 1 { "" } else { "s" },
             row,
+            self.chord_wheel.write.length.label(),
             if short > 0 { format!(" · {short} voice(s) not written") } else { String::new() }
         );
     }
 
     pub(crate) fn chord_wheel_window(&mut self, ctx: &egui::Context) {
         if !self.chord_wheel.open {
-            self.stop_chord_audition();
+            self.chord_wheel.pending = None;
+            // Hold is a latch: a closed wheel keeps its chord sounding until
+            // Hold is turned off or the transport stops.
+            if !self.chord_wheel.hold {
+                self.stop_chord_audition();
+            }
             self.chord_wheel.pointer_pos = None;
             self.chord_wheel.live.clear();
             return;
         }
         let root = self.chord_root();
-        let tracks = self.project.track_count(self.pattern).max(1);
         let mut open = true;
         let mut open_library = false;
+        let mut hold_toggled = false;
         let mut pick: Option<Option<&'static str>> = None;
         let mut live_active = false;
         let now = Instant::now();
-        let root_hz = self.project.degree_to_hz(root);
-        egui::Window::new("Chord wheel")
+        egui::Window::new("Chordomat")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -739,12 +1104,22 @@ impl NativeApp {
                     }
                     let hover = self.chord_wheel.hover;
                     // The live figure follows the wheel's own audition for the
-                    // slot under the pointer. Old tails and other instrument
-                    // audio do not wake it; the audition's instrument drives
-                    // the head glow.
+                    // slot under the pointer. Old audio tails and other
+                    // instrument audio do not wake it; the audition's
+                    // instrument drives the glow brightness.
+                    let held_slot = if self.chord_wheel.hold {
+                        self.chord_wheel.held.unwrap_or(-1)
+                    } else {
+                        -1
+                    };
+                    let live_slot = if hover >= 0 && list[hover as usize].id.is_some() {
+                        hover
+                    } else {
+                        held_slot
+                    };
                     let auditioning = audition_sounding(
                         self.host_online,
-                        hover,
+                        live_slot,
                         self.chord_wheel
                             .audition
                             .as_ref()
@@ -767,6 +1142,8 @@ impl NativeApp {
                     for (i, slot) in list.iter().enumerate() {
                         let is_sel = slot.id.is_some() && slot.id == selected.as_deref();
                         let is_hover = i as i32 == hover;
+                        let is_held = self.chord_wheel.hold
+                            && self.chord_wheel.held == Some(i as i32);
                         let shape = slot.id.and_then(resolved);
                         let broken = shape.as_ref().is_some_and(&is_broken);
                         let c = egui::pos2(rect.left() + slot.cx, rect.top() + slot.cy);
@@ -809,6 +1186,14 @@ impl NativeApp {
                                 ),
                             );
                         }
+                        if is_held {
+                            // A second ring marks the shape Hold is keeping sounding.
+                            p.circle_stroke(
+                                c,
+                                SLOT + 4.0,
+                                Stroke::new(2.0_f32, pal().accent_2),
+                            );
+                        }
                         if let Some(shape) = &shape {
                             let pts = chord_signature(&self.project, root, shape, SIGNATURE_SAMPLES);
                             paint_figure(
@@ -847,19 +1232,27 @@ impl NativeApp {
                                 pal().panel
                             } else if is_hover {
                                 pal().bright
+                            } else if is_held {
+                                pal().accent_2
                             } else {
                                 pal().dim
                             },
                         );
                     }
 
-                    // Focus: the hovered shape, or the selected one. The centre
-                    // figure is live: it reshapes when the focus changes and
-                    // traces itself while the chord sounds.
-                    let focus_id = if hover >= 0 {
-                        list[hover as usize].id.or(selected.as_deref())
+                    // Focus: the hovered shape, else the held shape while the
+                    // pointer is away, else the selected one. The centre figure
+                    // eases into a new shape when the focus changes and glows
+                    // softly while the chord sounds.
+                    let held_id = if self.chord_wheel.hold && held_slot >= 0 {
+                        list.get(held_slot as usize).and_then(|s| s.id)
                     } else {
-                        selected.as_deref()
+                        None
+                    };
+                    let focus_id = if hover >= 0 {
+                        list[hover as usize].id.or(held_id).or(selected.as_deref())
+                    } else {
+                        held_id.or(selected.as_deref())
                     };
                     let focus_shape = focus_id.and_then(resolved);
                     let target = focus_shape
@@ -870,12 +1263,11 @@ impl NativeApp {
                         target,
                         auditioning,
                         level,
-                        root_hz,
                     );
                     let center = egui::pos2(rect.left() + CENTER, rect.top() + CENTER);
                     if let Some(shape) = &focus_shape {
                         // A dark well and hairline make the centre read as a
-                        // scope screen, so the live trace has a frame.
+                        // scope screen, so the soft glow has a frame.
                         p.circle_filled(center, 82.0, pal().well);
                         p.circle_stroke(center, 82.0, Stroke::new(1.0_f32, pal().line));
                         paint_live_figure(
@@ -885,7 +1277,6 @@ impl NativeApp {
                             center.y,
                             68.0,
                             pal().accent,
-                            pal().bright,
                             is_broken(shape),
                         );
                     } else {
@@ -905,15 +1296,38 @@ impl NativeApp {
                         |ui| {
                             ui.set_width(258.0);
                             let chosen = focus_id.is_some() && focus_id == selected.as_deref();
+                            let held_focus = focus_id.is_some()
+                                && focus_id == held_id
+                                && !(hover >= 0 && list[hover as usize].id == focus_id);
                             let caption = match focus_id {
                                 Some(_) => format!(
                                     "{} · root {}",
-                                    if chosen { "chosen shape" } else { "under the pointer" },
+                                    if chosen {
+                                        "chosen shape"
+                                    } else if held_focus {
+                                        "held shape"
+                                    } else {
+                                        "under the pointer"
+                                    },
                                     degree_name(&self.project, root.round() as i64)
                                 ),
                                 None => String::new(),
                             };
-                            ui.label(RichText::new(caption.to_uppercase()).size(9.5).color(pal().dim_2).extra_letter_spacing(1.0));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(caption.to_uppercase()).size(9.5).color(pal().dim_2).extra_letter_spacing(1.0));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if pill_button(ui, "HOLD", self.chord_wheel.hold, pal().accent)
+                                        .on_hover_text(if self.chord_wheel.hold {
+                                            "Holding the chosen shape — click to release"
+                                        } else {
+                                            "Hold the chosen or hovered shape: it keeps sounding until Hold is off"
+                                        })
+                                        .clicked()
+                                    {
+                                        hold_toggled = true;
+                                    }
+                                });
+                            });
                             ui.add_space(2.0);
                             if let Some(shape) = &focus_shape {
                                 ui.label(RichText::new(&shape.name).size(25.0).color(pal().bright));
@@ -942,18 +1356,13 @@ impl NativeApp {
                                 let w = &self.chord_wheel.write;
                                 let inv = ["root position", "1st inversion", "2nd inversion", "3rd inversion"]
                                     [w.inversion.clamp(0, 3) as usize];
-                                let from = match w.start {
-                                    None => "from the cursor".to_string(),
-                                    Some(i) => format!("from track {:02X}", i),
-                                };
                                 ui.label(
                                     RichText::new(format!(
-                                        "{} voice{} · {} · {} · {}",
+                                        "{} voice{} · {} · {} · selected track",
                                         voices.len(),
                                         if voices.len() == 1 { "" } else { "s" },
                                         inv,
-                                        if w.open_spread { "open" } else { "close" },
-                                        from
+                                        if w.open_spread { "open" } else { "close" }
                                     ))
                                     .size(10.5)
                                     .color(pal().dim),
@@ -1013,43 +1422,20 @@ impl NativeApp {
                                     self.chord_wheel.write.open_spread = open_s;
                                 });
                                 ui.vertical(|ui| {
-                                    ui.label(RichText::new("TRACKS").size(9.0).color(pal().dim_2).extra_letter_spacing(1.0));
-                                    let mut start = self.chord_wheel.write.start;
-                                    let label = match start {
-                                        None => "From cursor".to_string(),
-                                        Some(i) => format!("Track {:02X}", i),
-                                    };
-                                    egui::ComboBox::from_id_salt("cw_start")
-                                        .selected_text(label)
+                                    ui.label(RichText::new("LENGTH").size(9.0).color(pal().dim_2).extra_letter_spacing(1.0));
+                                    let mut length = self.chord_wheel.write.length;
+                                    egui::ComboBox::from_id_salt("cw_length")
+                                        .selected_text(length.label())
                                         .width(110.0)
                                         .show_ui(ui, |ui| {
-                                            if ui.selectable_label(start.is_none(), "From cursor").clicked() {
-                                                start = None;
-                                            }
-                                            for i in 0..tracks {
-                                                if ui.selectable_label(start == Some(i), format!("Track {:02X}", i)).clicked() {
-                                                    start = Some(i);
+                                            for choice in NoteLength::ALL {
+                                                if ui.selectable_label(length == choice, choice.label()).clicked() {
+                                                    length = choice;
                                                 }
                                             }
                                         });
-                                    self.chord_wheel.write.start = start;
+                                    self.chord_wheel.write.length = length;
                                 });
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("LAYOUT").size(9.0).color(pal().dim_2).extra_letter_spacing(1.0));
-                                let mut step = self.chord_wheel.write.step();
-                                egui::ComboBox::from_id_salt("cw_layout")
-                                    .selected_text(if step == 2 { "Every other" } else { "Stacked" })
-                                    .width(120.0)
-                                    .show_ui(ui, |ui| {
-                                        if ui.selectable_label(step == 1, "Stacked").clicked() {
-                                            step = 1;
-                                        }
-                                        if ui.selectable_label(step == 2, "Every other").clicked() {
-                                            step = 2;
-                                        }
-                                    });
-                                self.chord_wheel.write.step = step;
                             });
                             ui.add_space(6.0);
                             if btn(ui, "Chord library…", false)
@@ -1074,10 +1460,10 @@ impl NativeApp {
                     })
                     .count();
                 let foot = if fixed_broken == 0 {
-                    "Rest on a shape to hear it · Click a shape to write it at the cursor · Cmd+Z undoes it · Esc closes".to_string()
+                    "Rest on a shape to hear it · Click a shape to write the whole chord on the selected track · HOLD keeps the chosen shape sounding · Cmd+Z undoes it · Esc closes".to_string()
                 } else {
                     format!(
-                        "{} of {} shapes cannot be spelled in {} at this root - dashed ones write the nearest degree{} · Rest on a shape to hear it · Click to write it at the cursor",
+                        "{} of {} shapes cannot be spelled in {} at this root - dashed ones write the nearest degree{} · Rest on a shape to hear it · Click to write it on the selected track · HOLD keeps it sounding",
                         fixed_broken,
                         chords().len(),
                         self.project.tuning_name(),
@@ -1088,9 +1474,19 @@ impl NativeApp {
                     ui.label(RichText::new(foot).size(10.0).color(pal().dim_2));
                 });
             });
+        if hold_toggled {
+            if self.chord_wheel.hold {
+                self.drop_chord_hold();
+            } else {
+                self.arm_chord_hold(root);
+            }
+        }
         if open_library {
             self.chord_wheel.open = false;
-            self.stop_chord_audition();
+            self.chord_wheel.pending = None;
+            if !self.chord_wheel.hold {
+                self.stop_chord_audition();
+            }
             self.chord_library.open = true;
             self.chord_library.note.clear();
             return;
@@ -1098,11 +1494,27 @@ impl NativeApp {
         if !open {
             self.chord_wheel.open = false;
         }
-        if pick.is_none() && self.chord_wheel.open {
-            let hover = self.chord_wheel.hover;
-            self.update_chord_audition(ctx, hover, root);
-        }
-        if pick.is_some() || !self.chord_wheel.open {
+        if self.chord_wheel.open {
+            if let Some(pick) = pick {
+                if self.chord_wheel.hold {
+                    if pick.is_some() {
+                        // Picking with Hold on latches the picked shape so it
+                        // carries on after the wheel closes.
+                        let slot = self.chord_wheel.hover;
+                        self.send_chord_audition(slot, Instant::now(), root);
+                    } else {
+                        self.chord_wheel.held = None;
+                        self.chord_wheel.pending = None;
+                        self.stop_chord_audition();
+                    }
+                } else {
+                    self.stop_chord_audition();
+                }
+            } else {
+                let hover = self.chord_wheel.hover;
+                self.update_chord_audition(ctx, hover, root);
+            }
+        } else if !self.chord_wheel.hold {
             self.stop_chord_audition();
         }
         if self.chord_wheel.open
@@ -1242,6 +1654,71 @@ mod tests {
         assert_eq!((just.n, just.d), (5, 4));
         let neutral = nearest_just(350.0);
         assert_eq!((neutral.n, neutral.d), (11, 9));
+    }
+
+    #[test]
+    fn note_lengths_map_rows_to_clamped_gate_ticks() {
+        assert_eq!(NoteLength::ALL.len(), 7);
+        assert_eq!(NoteLength::default(), NoteLength::Auto);
+        assert_eq!(NoteLength::Auto.label(), "Auto");
+        assert_eq!(NoteLength::Half.label(), "1/2 row");
+        assert_eq!(NoteLength::Auto.ticks(6.0, 32), None);
+        assert_eq!(NoteLength::Half.ticks(6.0, 32), Some(3));
+        assert_eq!(NoteLength::One.ticks(6.0, 32), Some(6));
+        assert_eq!(NoteLength::Two.ticks(6.0, 32), Some(12));
+        assert_eq!(NoteLength::Four.ticks(6.0, 32), Some(24));
+        assert_eq!(NoteLength::Eight.ticks(6.0, 32), Some(48));
+        assert_eq!(NoteLength::Sixteen.ticks(6.0, 32), Some(96));
+        // A gate never runs past the end of the pattern or below one tick.
+        assert_eq!(NoteLength::Sixteen.ticks(6.0, 4), Some(24));
+        assert_eq!(NoteLength::Half.ticks(1.0, 0), Some(1));
+    }
+
+    #[test]
+    fn held_chords_match_shapes_and_draw_their_own_figures() {
+        let p = project_12();
+        let maj = held_chord_info(&p, &[7.0, 0.0, 4.0, 4.0], 96).expect("major held chord");
+        assert_eq!(maj.notes, vec![0.0, 4.0, 7.0]);
+        assert_eq!(maj.name, "maj");
+        assert_eq!(maj.shape.as_ref().map(|s| s.id.as_str()), Some("maj"));
+        assert!(maj.exact);
+        assert_eq!(maj.signature.len(), 97);
+        assert!(maj.signature.iter().all(|q| q[0].is_finite() && q[1].is_finite()));
+        assert_eq!(maj.intervals.len(), 3);
+        assert!((maj.intervals[0].0).abs() < 1e-9);
+        assert!((maj.intervals[1].0 - 400.0).abs() < 1e-6);
+        assert_eq!((maj.intervals[1].1.n, maj.intervals[1].1.d), (5, 4));
+        assert!((maj.intervals[2].0 - 700.0).abs() < 1e-6);
+        assert_eq!((maj.intervals[2].1.n, maj.intervals[2].1.d), (3, 2));
+
+        let min = held_chord_info(&p, &[0.0, 3.0, 7.0], 96).expect("minor held chord");
+        assert_eq!(min.name, "min");
+        assert_ne!(maj.signature, min.signature);
+
+        // First inversion still spells major, with its own figure and intervals.
+        let inv = held_chord_info(&p, &[12.0, 4.0, 7.0], 96).expect("inverted held chord");
+        assert_eq!(inv.notes, vec![4.0, 7.0, 12.0]);
+        assert_eq!(inv.shape.as_ref().map(|s| s.id.as_str()), Some("maj"));
+        assert_ne!(inv.signature, maj.signature);
+        assert!((inv.intervals[1].0 - 300.0).abs() < 1e-6);
+
+        // Unrecognized keys still get a figure and their actual intervals.
+        let odd = held_chord_info(&p, &[0.0, 1.0], 96).expect("two-note cluster");
+        assert!(odd.shape.is_none());
+        assert_eq!(odd.name, "unclassified");
+        assert!(!odd.exact);
+        assert_eq!(odd.intervals.len(), 2);
+        assert!((odd.intervals[1].0 - 100.0).abs() < 1e-6);
+        assert_eq!(odd.signature.len(), 97);
+
+        // Fewer than two sounding keys has no chord card.
+        assert!(held_chord_info(&p, &[4.0], 96).is_none());
+        assert!(held_chord_info(&p, &[4.0, 4.0], 96).is_none());
+        assert!(held_chord_info(&p, &[-1.0, f64::NAN], 96).is_none());
+
+        let p31 = project_31();
+        let near = held_chord_info(&p31, &[0.0, 10.0, 18.0], 96).expect("31-EDO major");
+        assert_eq!(near.name, "maj");
     }
 
 }

@@ -133,7 +133,7 @@ export class ChordLibraryUI {
 
     if (!shape) {
       const hint = el('p', 'cl-hint');
-      hint.textContent = 'Hover a shape on the wheel and click it first, or save your own intervals below.';
+      hint.textContent = 'Hover a shape on Chordomat and click it first, or save your own intervals below.';
       section.appendChild(hint);
     } else {
       const row = el('div', 'cl-row cl-save-row');
@@ -203,7 +203,7 @@ export class ChordLibraryUI {
       this.customInversion = Number(customInversion.value);
     };
     const customSpread = document.createElement('select');
-    customSpread.title = 'Close stacks voices on neighbouring tracks; open leaves a track between';
+    customSpread.title = 'Close stacks the voices; open spreads them across a wider range';
     for (const value of ['close', 'open'] as const) {
       const option = document.createElement('option');
       option.value = value;
@@ -263,7 +263,7 @@ export class ChordLibraryUI {
     section.appendChild(head);
     if (this.library.chords.length === 0) {
       const hint = el('p', 'cl-hint');
-      hint.textContent = 'Save the current wheel shape here to give it a name and reuse it in progressions.';
+      hint.textContent = 'Save the current Chordomat shape here to give it a name and reuse it in progressions.';
       section.appendChild(hint);
       return section;
     }
@@ -277,7 +277,7 @@ export class ChordLibraryUI {
       sub.textContent = chordDescription(chord);
       copy.append(name, sub);
       const use = button('Use');
-      use.title = `Load ${chord.name} into the wheel and chord writer`;
+      use.title = `Load ${chord.name} into Chordomat and the chord writer`;
       use.onclick = () => {
         if (!this.host.useChord(chord)) {
           this.note = `${shapeLabel(chord)} does not fit the current tuning at this root`;
@@ -285,7 +285,7 @@ export class ChordLibraryUI {
           return;
         }
         this.host.status(`Voicing ${chord.name} loaded`);
-        this.note = `${chord.name} is now the wheel's chord`;
+        this.note = `${chord.name} is now Chordomat's chord`;
         this.render();
       };
       const add = button('+ Step');
@@ -557,7 +557,7 @@ export class ChordLibraryUI {
     }
     if (!shape) {
       const hint = el('p', 'cl-hint');
-      hint.textContent = 'Pick a chord on the wheel or add a step, then the suggestions can follow it.';
+      hint.textContent = 'Pick a chord on Chordomat or add a step, then the suggestions can follow it.';
       wrap.appendChild(hint);
       return wrap;
     }

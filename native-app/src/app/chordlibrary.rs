@@ -5,9 +5,10 @@
 
 use super::chordwheel::{
     chord_by_id, chord_spelling, chords, scale_chord, voiced_degrees, ChordShape, ChordWrite,
-    SCALE_ID,
+    NoteLength, SCALE_ID,
 };
 use super::*;
+use crate::model::MAX_VOICES;
 use crate::chordlibrary::{
     chord_description, inversion_label, motion_choices, motion_label, progression_roots,
     root_for_motion, shape_label, ChordLibrary, ProgressionStep, SavedChord, SavedMotion,
@@ -47,6 +48,7 @@ pub(crate) fn write_for(saved: &SavedChord) -> ChordWrite {
     ChordWrite {
         inversion: saved.inversion.clamp(0, 3),
         open_spread: saved.spread == "open",
+        length: NoteLength::Auto,
         start: saved.start,
         step: if saved.step == 2 { 2 } else { 1 },
     }
@@ -282,9 +284,11 @@ pub(crate) fn suggest_next(
 pub(crate) struct ProgressionWriteContext {
     /// The root under the cursor when the progression is placed.
     pub base_root: f64,
-    /// The track under the cursor when the voicing has no saved start.
+    /// The selected track every step writes on.
     pub start_track: usize,
     pub instrument: usize,
+    /// The shared Chordomat/Snail Keys note length for each copied chord.
+    pub length: NoteLength,
     /// The voice count of each song track, in order.
     pub track_voices: Vec<usize>,
 }
@@ -294,64 +298,27 @@ pub(crate) struct ProgressionWriteResult {
     pub patterns: Vec<Value>,
     /// Steps that did not fit the tuning or the available tracks.
     pub skipped: usize,
+    /// Most voices any step wrote; the target track is raised to fit.
+    pub voices: usize,
 }
 
 pub(crate) struct PlacedProgression {
     pub patterns: Vec<usize>,
     pub skipped: usize,
+    pub voices: usize,
 }
 
-fn cell_has_note(cell: &Value) -> bool {
-    cell.get("note").is_some_and(|note| !note.is_null())
-}
-
-/// Clear the old chord at the target track before the new one lands. A chord
-/// written across tracks carries a `voiceSpan` marker; older patterns fall
-/// back to the contiguous run of occupied cells around the target track.
-fn clear_old_chord(line: &mut [Value], start: usize) {
-    let Some(first) = line.get(start) else {
-        return;
-    };
-    let marked = first
-        .get("voiceSpan")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
-    let mut from = start;
-    let mut to = start;
-    if marked > 0 {
-        to = start + marked - 1;
-    } else if first
-        .get("chord")
-        .and_then(|v| v.as_array())
-        .is_some_and(|chord| !chord.is_empty())
-    {
-        to = start;
-    } else if cell_has_note(first) {
-        while from > 0 && line.get(from - 1).is_some_and(cell_has_note) {
-            from -= 1;
-        }
-        while to + 1 < line.len() && line.get(to + 1).is_some_and(cell_has_note) {
-            to += 1;
-        }
-    }
-    if line.is_empty() {
-        return;
-    }
-    let to = to.min(line.len() - 1);
-    for cell in line.iter_mut().take(to + 1).skip(from) {
-        if let Some(obj) = cell.as_object_mut() {
-            obj.insert("note".into(), Value::Null);
-            obj.remove("chord");
-            obj.remove("voiceSpan");
-        }
-    }
-}
-
-fn set_written_note(cell: &mut Value, degree: f64, instrument: usize) {
+fn set_written_note(cell: &mut Value, degree: f64, instrument: usize, len: Option<i64>) {
     if let Some(obj) = cell.as_object_mut() {
         obj.insert("note".into(), json!(degree));
         obj.remove("chord");
         obj.remove("voiceSpan");
+        // Auto removes any old gate cloned from the source cell; rows set it.
+        if let Some(l) = len {
+            obj.insert("len".into(), json!(l));
+        } else {
+            obj.remove("len");
+        }
         if obj.get("inst").is_none_or(|v| v.is_null()) {
             obj.insert("inst".into(), json!(instrument as u64));
         }
@@ -370,6 +337,7 @@ pub(crate) fn write_progression(
     let roots = progression_roots(project, context.base_root, &progression.steps);
     let mut patterns: Vec<Value> = Vec::new();
     let mut skipped = 0usize;
+    let mut most_voices = 0usize;
     for (index, step) in progression.steps.iter().enumerate() {
         let root = roots.get(index).copied().unwrap_or(context.base_root);
         let Some(shape) = resolve_saved_chord(project, root, &step.chord) else {
@@ -400,60 +368,36 @@ pub(crate) fn write_progression(
             skipped += 1;
             continue;
         }
-        let start = write
-            .start
-            .unwrap_or(context.start_track)
-            .min(track_cap - 1);
-        clear_old_chord(line, start);
+        // Always the selected track: old saved voicings may still carry a start
+        // track, but the whole chord now lives in one cell there.
+        let start = context.start_track.min(track_cap - 1);
         let degrees = voiced_degrees(project, root, &shape, &write);
-        if degrees.is_empty() {
+        let keep = degrees.len().min(MAX_VOICES);
+        if keep == 0 {
             skipped += 1;
             continue;
         }
-        let mut written = 0usize;
-        if context.track_voices[start] > 1 {
-            // A polyphonic track holds the whole chord in one cell.
-            let keep = context.track_voices[start].clamp(1, degrees.len());
-            if let Some(cell) = line.get_mut(start) {
-                set_written_note(cell, degrees[0], context.instrument);
-                if keep > 1 {
-                    if let Some(obj) = cell.as_object_mut() {
-                        obj.insert("chord".into(), json!(degrees[1..keep].to_vec()));
-                    }
+        let len = context
+            .length
+            .ticks(project.speed(), project.pattern_rows(source_pattern));
+        if let Some(cell) = line.get_mut(start) {
+            set_written_note(cell, degrees[0], context.instrument, len);
+            if keep > 1 {
+                if let Some(obj) = cell.as_object_mut() {
+                    obj.insert("chord".into(), json!(degrees[1..keep].to_vec()));
                 }
-                written = keep;
             }
+            most_voices = most_voices.max(keep);
+            patterns.push(copy);
         } else {
-            // Monophonic tracks take one voice each.
-            let mut track_list: Vec<usize> = Vec::new();
-            for voice in 0..degrees.len() {
-                let track = start + voice * write.step();
-                if track >= track_cap {
-                    break;
-                }
-                track_list.push(track);
-            }
-            for (voice, track) in track_list.iter().enumerate().take(degrees.len()) {
-                if let Some(cell) = line.get_mut(*track) {
-                    set_written_note(cell, degrees[voice], context.instrument);
-                    written += 1;
-                }
-            }
-            if written > 0 && !track_list.is_empty() {
-                let first = track_list[0];
-                let last = track_list[written.min(track_list.len()) - 1];
-                if let Some(cell) = line.get_mut(first).and_then(|cell| cell.as_object_mut()) {
-                    cell.insert("voiceSpan".into(), json!(last - first + 1));
-                }
-            }
-        }
-        if written == 0 {
             skipped += 1;
-            continue;
         }
-        patterns.push(copy);
     }
-    ProgressionWriteResult { patterns, skipped }
+    ProgressionWriteResult {
+        patterns,
+        skipped,
+        voices: most_voices,
+    }
 }
 
 /// Append one copied pattern per progression step to the song and order.
@@ -467,6 +411,13 @@ pub(crate) fn place_progression(
     let result = write_progression(project, source_pattern, progression, context);
     let mut created: Vec<usize> = Vec::new();
     if !result.patterns.is_empty() {
+        // Raise the selected track's voice count to fit the largest chord.
+        let target = context
+            .start_track
+            .min(project.track_count_song().saturating_sub(1));
+        if result.voices > 0 && result.voices > project.track_voices(target) {
+            project.set_track_voices(target, result.voices.min(MAX_VOICES));
+        }
         if !project.json.get("patterns").is_some_and(|v| v.is_array()) {
             project.json["patterns"] = json!([]);
         }
@@ -483,6 +434,7 @@ pub(crate) fn place_progression(
     PlacedProgression {
         patterns: created,
         skipped: result.skipped,
+        voices: result.voices,
     }
 }
 
@@ -573,11 +525,13 @@ impl NativeApp {
             self.status = format!("Voicing {} not loaded - its shape does not fit here", saved.name);
             return false;
         };
+        // Keep the saved voicing's inversion and spread and the current note
+        // length. Its start track is an old field the writer ignores: chords
+        // go on the selected track now.
+        let length = self.chord_wheel.write.length;
         let mut next = write_for(saved);
-        if let Some(start) = next.start {
-            next.start = Some(start.min(self.project.track_count_song().saturating_sub(1)));
-        }
-        self.stop_chord_audition();
+        next.length = length;
+        self.drop_chord_hold();
         self.chord_wheel.write = next;
         self.chord_wheel.selected = Some(shape.id.clone());
         self.chord_library.note = format!("{} is now the wheel's chord", saved.name);
@@ -609,6 +563,7 @@ impl NativeApp {
             base_root: self.chord_root(),
             start_track: self.cursor_track,
             instrument: self.instrument,
+            length: self.chord_wheel.write.length,
             track_voices,
         };
         self.push_undo();
@@ -626,18 +581,24 @@ impl NativeApp {
             self.undo.pop();
             return false;
         };
+        let target = context
+            .start_track
+            .min(self.project.track_count_song().saturating_sub(1));
         self.pattern = last_pattern;
         self.selected_order = self.project.order().len().saturating_sub(1);
         self.cursor_row = 0;
-        self.cursor_track = 0;
+        self.cursor_track = target;
         self.edit_field = Field::Note;
         self.hex_first = false;
         self.dirty = true;
         self.status = format!(
-            "Progression {} -> {} order slot{}{}",
+            "Progression {} -> {} order slot{} · track {:02X} · {} voice{}{}",
             progression.name,
             placed.patterns.len(),
             if placed.patterns.len() == 1 { "" } else { "s" },
+            target,
+            placed.voices,
+            if placed.voices == 1 { "" } else { "s" },
             if placed.skipped > 0 {
                 format!(
                     " · {} step{} could not be placed",
@@ -1453,8 +1414,35 @@ mod tests {
             base_root: 0.0,
             start_track: 0,
             instrument: 0,
+            length: NoteLength::Auto,
             track_voices: track_voices.to_vec(),
         }
+    }
+
+    #[test]
+    fn progression_copies_use_the_selected_length_and_auto_clears_old_gates() {
+        let project = project_12();
+        let mut source = project.json.clone();
+        source["patterns"][0]["rows"][0][0]["note"] = json!(10);
+        source["patterns"][0]["rows"][0][0]["len"] = json!(99);
+        let source_project = Project { json: source };
+        let prog = progression(
+            "Lengths",
+            vec![ProgressionStep {
+                chord: saved_maj(Some(0), 1),
+                motion: 0.0,
+            }],
+        );
+        let mut ctx = context(&[1, 1, 1, 1]);
+        ctx.length = NoteLength::Four;
+        let result = write_progression(&source_project, 0, &prog, &ctx);
+        assert_eq!(result.patterns.len(), 1);
+        assert_eq!(result.patterns[0]["rows"][0][0]["len"], json!(24));
+        assert_eq!(source_project.json["patterns"][0]["rows"][0][0]["len"], json!(99));
+        let auto = write_progression(&source_project, 0, &prog, &context(&[1, 1, 1, 1]));
+        assert!(auto.patterns[0]["rows"][0][0].get("len").is_none());
+        // Source stays untouched even when Auto clears the copied cell's gate.
+        assert_eq!(source_project.json["patterns"][0]["rows"][0][0]["len"], json!(99));
     }
 
     #[test]
@@ -1605,34 +1593,41 @@ mod tests {
             project.json["patterns"][0]["rows"][0][0]["chord"],
             json!([12, 14])
         );
+        assert_eq!(result.voices, 3);
         let first = &result.patterns[0];
         assert_eq!(first["name"], json!("Cadence 1"));
         let line = first["rows"][0].as_array().unwrap();
+        // The whole chord is one cell on the selected track.
         assert_eq!(line[0]["note"], json!(0.0));
-        assert_eq!(line[1]["note"], json!(4.0));
-        assert_eq!(line[2]["note"], json!(7.0));
-        assert!(line[0].get("chord").is_none());
-        assert_eq!(line[0]["voiceSpan"], json!(3));
-        assert_eq!(line[1]["inst"], json!(0));
+        assert_eq!(line[0]["chord"], json!([4.0, 7.0]));
+        assert!(line[0].get("voiceSpan").is_none());
+        assert_eq!(line[0]["inst"], json!(0));
+        assert_eq!(line[1]["note"], Value::Null);
+        assert_eq!(line[2]["note"], Value::Null);
         assert_eq!(first["lines"], project.json["patterns"][0]["lines"]);
         // The second step's root motion lands the major chord on degree 7.
         let second_line = result.patterns[1]["rows"][0].as_array().unwrap();
         assert_eq!(second_line[0]["note"], json!(7.0));
-        assert_eq!(second_line[1]["note"], json!(11.0));
-        assert_eq!(second_line[2]["note"], json!(14.0));
+        assert_eq!(second_line[0]["chord"], json!([11.0, 14.0]));
+        assert_eq!(second_line[1]["note"], Value::Null);
+        assert_eq!(second_line[2]["note"], Value::Null);
 
         let placed = place_progression(&mut project, 0, &prog, &context(&[1, 1, 1, 1]));
         assert_eq!(placed.patterns, vec![1, 2]);
         assert_eq!(placed.skipped, 0);
+        assert_eq!(placed.voices, 3);
+        // Placing raises the selected track's voice count to fit the chord.
+        assert_eq!(project.track_voices(0), 3);
         assert_eq!(project.pattern_count(), 3);
         assert_eq!(project.order(), vec![0, 1, 2]);
         assert_eq!(project.json["patterns"][2]["name"], json!("Cadence 2"));
         assert_eq!(project.json["patterns"][1]["rows"][0][0]["note"], json!(0.0));
+        assert_eq!(project.json["patterns"][1]["rows"][0][0]["chord"], json!([4.0, 7.0]));
         assert_eq!(project.json["patterns"][2]["rows"][0][0]["note"], json!(7.0));
     }
 
     #[test]
-    fn smaller_chord_clears_old_upper_voices() {
+    fn progression_leaves_neighbouring_tracks_alone() {
         let mut project = project_with(12.0, &[1, 1, 1, 1, 1, 1], 4);
         for i in 0..5 {
             project.json["patterns"][0]["rows"][0][i] =
@@ -1649,12 +1644,14 @@ mod tests {
         assert_eq!(result.patterns.len(), 1);
         let line = result.patterns[0]["rows"][0].as_array().unwrap();
         assert_eq!(line[0]["note"], json!(0.0));
-        assert_eq!(line[1]["note"], json!(4.0));
-        assert_eq!(line[2]["note"], json!(7.0));
-        assert_eq!(line[3]["note"], Value::Null);
-        assert_eq!(line[4]["note"], Value::Null);
+        assert_eq!(line[0]["chord"], json!([4.0, 7.0]));
+        assert!(line[0].get("voiceSpan").is_none());
+        // Independent notes on the tracks beside the selected one stay put.
+        assert_eq!(line[1]["note"], json!(11));
+        assert_eq!(line[2]["note"], json!(12));
+        assert_eq!(line[3]["note"], json!(13));
+        assert_eq!(line[4]["note"], json!(14));
         assert_eq!(line[5]["note"], Value::Null);
-        assert_eq!(line[0]["voiceSpan"], json!(3));
     }
 
     #[test]
@@ -1675,11 +1672,12 @@ mod tests {
         let result = write_progression(&project, 0, &prog, &context(&[4, 1, 1]));
         assert_eq!(result.patterns.len(), 1);
         let line = result.patterns[0]["rows"][0].as_array().unwrap();
-        // First inversion of maj is [4, 7, 12].
+        // First inversion of maj is [4, 7, 12] in one cell on track 0.
         assert_eq!(line[0]["note"], json!(4.0));
         assert_eq!(line[0]["chord"], json!([7.0, 12.0]));
         assert!(line[0].get("voiceSpan").is_none());
         assert_eq!(line[1]["note"], Value::Null);
+        assert_eq!(result.voices, 3);
     }
 
     #[test]
@@ -1690,15 +1688,15 @@ mod tests {
         project.json["patterns"][0]["rows"][0][2] = json!({
             "note": 21, "inst": 5, "vol": 64, "fx": 7
         });
-        // Track 3 sits outside the chord's three tracks and must not change.
+        // A note on a later track must not change: the chord stays on track 0.
         project.json["patterns"][0]["rows"][0][3] = json!({
             "note": 31, "inst": 6, "vol": 40, "fx": 2
         });
         project.json["patterns"][0]["automation"] = json!([{
             "inst": 0, "target": 1, "points": [{ "row": 0, "value": 0.5 }]
         }]);
-        // The old chord marker covers only track 0; tracks 1 and 2 are separate
-        // notes that the new chord replaces while keeping their instrument and fx.
+        // The old chord marker covers only track 0; tracks 1 and 2 keep their
+        // notes, instrument and fx because the whole chord lands on track 0.
         project.json["patterns"][0]["rows"][0][0] = json!({
             "note": 10, "inst": 3, "vol": 64, "fx": 7, "voiceSpan": 1
         });
@@ -1713,16 +1711,17 @@ mod tests {
         let copy = &result.patterns[0];
         let line = copy["rows"][0].as_array().unwrap();
         assert_eq!(line[0]["note"], json!(0.0));
+        assert_eq!(line[0]["chord"], json!([4.0, 7.0]));
         assert_eq!(line[0]["inst"], json!(3));
         assert_eq!(line[0]["fx"], json!(7));
-        assert_eq!(line[1]["note"], json!(4.0));
+        assert!(line[0].get("voiceSpan").is_none());
+        assert_eq!(line[1]["note"], json!(20));
         assert_eq!(line[1]["inst"], json!(5));
         assert_eq!(line[1]["fx"], json!(7));
-        assert_eq!(line[2]["note"], json!(7.0));
+        assert_eq!(line[2]["note"], json!(21));
         assert_eq!(line[2]["inst"], json!(5));
         assert_eq!(line[3]["note"], json!(31));
         assert_eq!(line[3]["inst"], json!(6));
-        assert_eq!(line[0]["voiceSpan"], json!(3));
         assert_eq!(copy["automation"], project.json["patterns"][0]["automation"]);
     }
 
@@ -1766,10 +1765,12 @@ mod tests {
         assert_eq!(placed.patterns.len(), 1);
         let line = seven.json["patterns"][1]["rows"][0].as_array().unwrap();
         assert_eq!(line[0]["note"], json!(0.0));
-        assert_eq!(line[1]["note"], json!(2.0));
-        assert_eq!(line[2]["note"], json!(4.0));
-        assert_eq!(line[3]["note"], json!(6.0));
-        assert_eq!(line[0]["voiceSpan"], json!(4));
+        assert_eq!(line[0]["chord"], json!([2.0, 4.0, 6.0]));
+        assert!(line[0].get("voiceSpan").is_none());
+        assert_eq!(line[1]["note"], Value::Null);
+        assert_eq!(line[2]["note"], Value::Null);
+        assert_eq!(line[3]["note"], Value::Null);
+        assert_eq!(seven.track_voices(0), 4);
     }
 
     #[test]

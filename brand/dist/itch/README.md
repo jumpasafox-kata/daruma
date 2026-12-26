@@ -1,5 +1,8 @@
 # itch.io page copy — Daruma 0.1.0
 
+This page copy is for the earlier 0.1.0 release. The current 0.2.0 release is on
+GitHub Releases; do not label these files 0.2.0.
+
 Copy and upload checklist for a free **Downloadable / Tools** page on itch.io.
 The long description is in [description.html](description.html). It is ready to
 paste into the page editor's HTML mode (`<>` button).

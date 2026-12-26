@@ -70,8 +70,9 @@ fn fresh_generator_options() -> GenerativeOptions {
 impl NativeApp {
     /// Open the rhythm window on one tab, closing the other centre windows.
     pub(crate) fn open_rhythm(&mut self, tab: RhythmTab) {
+        self.drop_spiral_hold();
         self.close_spiral();
-        self.stop_chord_audition();
+        self.drop_chord_hold();
         self.chord_wheel.open = false;
         self.chord_wheel.hover = -1;
         self.chord_library.open = false;

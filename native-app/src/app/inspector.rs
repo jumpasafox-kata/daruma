@@ -38,7 +38,7 @@ fn new_fx_device(kind: &str) -> Value {
         "lissajous" => json!({
             "kind": "lissajous", "on": true, "active": true,
             "hue": 0.34, "level": 0.72, "drawMode": 2, "trail": 0.5,
-            "scale": 1.0, "swapXY": false
+            "scale": 1.0, "swapXY": false, "crosshair": true
         }),
         _ => json!({
             "kind": "scopes", "on": true, "active": true, "span": 512.0, "traceGain": 1.0
@@ -686,8 +686,8 @@ impl NativeApp {
                         empty_state(ui, "No instruments", "Create an oscillator or sampler to start shaping sound.");
                         if primary_btn(ui, "+ New instrument", false).clicked() {
                             self.push_undo();
-                            let idx = self.project.add_instrument("");
-                            self.instrument = idx;
+                            let (idx, track) = self.project.add_instrument("");
+                            self.focus_new_instrument(idx, track);
                             self.dirty = true;
                         }
                     });
@@ -1570,7 +1570,7 @@ impl NativeApp {
                     }
                     "lissajous" => {
                         ui.add_space(2.0);
-                        let edits = super::scopes::lissajous_card(ui, dev, scope.as_ref());
+                        let edits = super::scopes::lissajous_card(ui, dev, scope.as_ref(), di);
                         if !edits.is_empty() {
                             card_edits.push((di, edits));
                         }

@@ -1,4 +1,4 @@
-//! Vertical piano roll: time runs down, tuning runs across.
+//! Vertical piano scroll: time runs down, tuning runs across.
 //!
 //! This is the native port of the HTML `src/pianoroll.ts`: the same row bands,
 //! keyboard strip, track chips, gutter chord names and gestures (draw with a
@@ -7,7 +7,7 @@
 //! Cmd-wheel zoom). Editing goes through the shared model helpers in
 //! `model.rs` so the roll, tracker and scheduler read timing the same way.
 
-use super::chordwheel::chords;
+use super::chordwheel::row_chord_label;
 use super::*;
 use crate::model::{
     drawn_end, plan_start_placement, time_edge_at, AddNote, TimeEdge, MAX_VOICES,
@@ -52,6 +52,8 @@ enum RollDrag {
         offset: usize,
         to_row: usize,
         to_degree: i64,
+        /// Source bar length in rows, kept when the drop lands on a fresh cell.
+        length: f64,
         anchor: Pos2,
         moved: bool,
     },
@@ -73,6 +75,9 @@ enum RollDrag {
         done: HashSet<(usize, usize, i64)>,
         undo_pushed: bool,
         changed: bool,
+        /// Cell where the press already ran the eraser; do not run it again
+        /// there while the pointer is held still or jitters in the same cell.
+        anchor: (usize, i64),
     },
 }
 
@@ -94,6 +99,9 @@ impl Default for RollState {
             zoom_px: 0.0,
             hover: None,
             anchor_next: false,
+            last_active: None,
+            #[cfg(test)]
+            last_rect: None,
         }
     }
 }
@@ -109,7 +117,7 @@ impl RollState {
     }
 }
 
-/// Persistent state of the vertical piano roll.
+/// Persistent state of the vertical piano scroll.
 pub(crate) struct RollState {
     low: i64,
     span: i64,
@@ -126,6 +134,11 @@ pub(crate) struct RollState {
     zoom_px: f32,
     hover: Option<(usize, i64)>,
     anchor_next: bool,
+    /// Active track the current selection and gesture belong to.
+    last_active: Option<usize>,
+    /// Canvas rect from the last frame, for headless pointer tests.
+    #[cfg(test)]
+    last_rect: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -235,10 +248,6 @@ fn roll_note_label(project: &Project, degree: i64) -> String {
     }
 }
 
-const SPELL_TOLERANCE_CENTS: f64 = 25.0;
-const NEAR_TOLERANCE_CENTS: f64 = 60.0;
-const TIE_CENTS: f64 = 12.0;
-
 /// The five piano black-key cents and how far a degree may sit from one. The
 /// rule matches the web roll: per black key, take the nearest degree of the
 /// tuning when it is within reach.
@@ -263,127 +272,6 @@ fn is_dark_degree(project: &Project, degree: i64) -> bool {
         }
     }
     false
-}
-
-fn pitch_classes(cents: &[f64], period: f64) -> Vec<f64> {
-    let period = period.max(1.0);
-    let mut out: Vec<f64> = Vec::new();
-    for c in cents {
-        let v = c.rem_euclid(period);
-        let near = out.iter().any(|o| {
-            let d = (o - v).abs();
-            d < 6.0 || period - d < 6.0
-        });
-        if !near {
-            out.push(v);
-        }
-    }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    out
-}
-
-fn cents_apart(a: &[f64], b: &[f64], period: f64, circular: bool) -> f64 {
-    if a.len() != b.len() {
-        return f64::INFINITY;
-    }
-    let mut worst = 0.0_f64;
-    for i in 0..a.len() {
-        let mut d = (a[i] - b[i]).abs();
-        if circular {
-            d = d.min(period - d);
-        }
-        if d > worst {
-            worst = d;
-        }
-    }
-    worst
-}
-
-fn class_distance(row: &[f64], shape: &[f64], period: f64) -> f64 {
-    if row.len() != shape.len() {
-        return f64::INFINITY;
-    }
-    let mut best = f64::INFINITY;
-    for &root in row {
-        let mut anchored: Vec<f64> = row
-            .iter()
-            .map(|c| (c - root).rem_euclid(period))
-            .collect();
-        anchored.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        best = best.min(cents_apart(&anchored, shape, period, true));
-    }
-    best
-}
-
-fn shape_cents(shape: &super::chordwheel::ChordShape, period: f64) -> Vec<f64> {
-    if !shape.cents.is_empty() {
-        shape.cents.iter().copied().collect()
-    } else if shape.steps.is_empty() {
-        vec![0.0]
-    } else {
-        shape.steps.iter().map(|s| s * period).collect()
-    }
-}
-
-/// What chord a row spells, read from its notes exactly as the web roll's
-/// `rowChord` does: the voiced intervals first, then the pitch classes with the
-/// bass as root, then with any chord tone as root (inversions and open
-/// voicings). Returns the shape name and whether every voice is exact.
-fn row_chord_label(project: &Project, degrees: &[f64]) -> Option<(String, bool)> {
-    let mut notes: Vec<f64> = degrees
-        .iter()
-        .copied()
-        .filter(|d| d.is_finite() && *d >= 0.0)
-        .collect();
-    notes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    notes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    if notes.len() < 2 {
-        return None;
-    }
-    let period = project.tuning_period_cents().max(1.0);
-    let base = project.degree_to_cents(notes[0]);
-    let intervals: Vec<f64> = notes
-        .iter()
-        .map(|d| project.degree_to_cents(*d) - base)
-        .collect();
-    let classes = pitch_classes(&intervals, period);
-    struct Hit {
-        name: String,
-        worst: f64,
-    }
-    let mut as_voiced: Option<Hit> = None;
-    let mut from_bass: Option<Hit> = None;
-    let mut from_tone: Option<Hit> = None;
-    let take = |best: &mut Option<Hit>, name: &str, worst: f64| {
-        let limit = best.as_ref().map_or(f64::INFINITY, |h| h.worst) - TIE_CENTS;
-        if worst <= NEAR_TOLERANCE_CENTS && worst < limit {
-            *best = Some(Hit {
-                name: name.to_string(),
-                worst,
-            });
-        }
-    };
-    for shape in chords() {
-        let want = shape_cents(shape, period);
-        let want_classes = pitch_classes(&want, period);
-        take(
-            &mut as_voiced,
-            &shape.name,
-            cents_apart(&intervals, &want, period, false),
-        );
-        take(
-            &mut from_bass,
-            &shape.name,
-            cents_apart(&classes, &want_classes, period, true),
-        );
-        take(
-            &mut from_tone,
-            &shape.name,
-            class_distance(&classes, &want_classes, period),
-        );
-    }
-    let hit = as_voiced.or(from_bass).or(from_tone)?;
-    Some((hit.name, hit.worst <= SPELL_TOLERANCE_CENTS))
 }
 
 fn bars_for(project: &Project, pattern: usize) -> Vec<Bar> {
@@ -485,6 +373,113 @@ impl NativeApp {
         }
     }
 
+    /// True while a roll drag gesture is in progress.
+    pub(crate) fn roll_dragging(&self) -> bool {
+        self.roll.drag.is_some()
+    }
+
+    /// Status line for the track the roll edits.
+    pub(crate) fn roll_editing_status(&mut self, track: usize) {
+        self.status = format!(
+            "Editing {:02} {} · piano scroll",
+            track + 1,
+            self.project.track_name(track)
+        );
+    }
+
+    /// Leaving the Roll tab stops its preview and drops a selection or half drag.
+    pub(crate) fn sync_roll_with_tab(&mut self) {
+        if self.tab != Tab::Roll {
+            let had_selection = self.roll.has_selection();
+            let had_drag = self.roll.drag.is_some();
+            self.stop_roll_audition();
+            self.roll.clear_transient();
+            if had_selection {
+                self.status = "Selection cleared".into();
+            } else if had_drag {
+                self.status = "Piano scroll gesture cancelled".into();
+            }
+        }
+    }
+
+    /// A new pattern re-anchors the pitch window and drops the selection and
+    /// drag, as the HTML roll clears them when the pattern changes. Run this
+    /// before key handling so Delete cannot touch notes of the new pattern at
+    /// the old selection's coordinates.
+    pub(crate) fn sync_roll_pattern(&mut self) {
+        let pattern = self.pattern;
+        if self.roll.last_pattern == Some(pattern) {
+            return;
+        }
+        let previous = self.roll.last_pattern;
+        let had_selection = self.roll.has_selection();
+        let had_drag = self.roll.drag.is_some();
+        self.roll.last_pattern = Some(pattern);
+        self.roll.clear_transient();
+        self.roll.focus_key = None;
+        self.roll.focus_notes.clear();
+        self.roll.row_scroll = 0;
+        self.roll.anchor_next = true;
+        if previous.is_some() {
+            if had_selection {
+                self.status = "Selection cleared".into();
+            } else if had_drag {
+                self.status = "Piano scroll gesture cancelled".into();
+            }
+        }
+    }
+
+    /// Playback follow moved to another order slot: switch the edited pattern,
+    /// move the cursor to the playing row and drop the old roll selection.
+    pub(crate) fn follow_switch_pattern(&mut self, pattern: usize, order_index: usize, row: usize) {
+        if pattern >= self.project.pattern_count() || pattern == self.pattern {
+            return;
+        }
+        self.pattern = pattern;
+        self.selected_order = order_index;
+        if row < self.project.pattern_rows(pattern) {
+            self.cursor_row = row;
+        }
+        self.sync_roll_pattern();
+    }
+
+    /// Erase one whole cell from the keyboard cursor, holding the note before it
+    /// at its current end and skipping empty cells without an undo step.
+    pub(crate) fn roll_erase_cell(&mut self, row: usize, track: usize) {
+        let pat = self.pattern;
+        let Some(cell) = self.project.cell_value(pat, row, track) else {
+            return;
+        };
+        let has_note = cell.get("note").is_some_and(|v| !v.is_null());
+        let has_chord = cell
+            .get("chord")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty());
+        let has_timing = ["at", "len", "dup"]
+            .iter()
+            .any(|k| cell.get(*k).is_some_and(|v| !v.is_null()));
+        if !(has_note || has_chord || has_timing) {
+            return;
+        }
+        let notes: Vec<(usize, usize, f64)> = self
+            .project
+            .cell_notes(pat, row, track)
+            .into_iter()
+            .map(|d| (row, track, d))
+            .collect();
+        let holds = self.project.erase_holds(pat, &notes);
+        self.push_undo();
+        let old = self.apply_gate_holds(&holds);
+        if self.project.remove_note_at(pat, row, track, None) {
+            self.dirty = true;
+            self.roll.focus_key = None;
+            self.status = format!("Erased the cell at row {row} — ⌘Z to undo");
+        } else {
+            self.restore_gate_holds(&old);
+            self.undo.pop();
+        }
+    }
+
     fn roll_audition(&mut self, degree: i64) {
         self.stop_roll_audition();
         self.stop_test_note();
@@ -536,7 +531,9 @@ impl NativeApp {
             .map(|(t, r, d)| (*r, *t, *d as f64))
             .collect();
         let pat = self.pattern;
+        let holds = self.project.erase_holds(pat, &notes);
         self.push_undo();
+        let old = self.apply_gate_holds(&holds);
         let n = self.project.remove_notes_at(pat, &notes);
         if n > 0 {
             self.dirty = true;
@@ -546,6 +543,7 @@ impl NativeApp {
                 if n == 1 { "" } else { "s" }
             );
         } else {
+            self.restore_gate_holds(&old);
             self.undo.pop();
             self.status = "Nothing to erase in the selection".into();
         }
@@ -648,6 +646,26 @@ impl NativeApp {
         self.status = format!(
             "Added {note} at row {row}{gate_text}{voices}{warning}{held_text} — ⌘Z to undo"
         );
+    }
+
+    /// Pin the neighbour gates an edit computed, remembering the old values so
+    /// a refused edit can put them back before its undo step is dropped.
+    fn apply_gate_holds(&mut self, holds: &[(usize, usize, i64)]) -> Vec<(usize, usize, Option<i64>)> {
+        let pat = self.pattern;
+        let mut old = Vec::with_capacity(holds.len());
+        for &(row, track, len) in holds {
+            let before = self.project.cell_len_ticks(pat, row, track);
+            self.project.set_cell_len_raw(pat, row, track, Some(len));
+            old.push((row, track, before));
+        }
+        old
+    }
+
+    fn restore_gate_holds(&mut self, old: &[(usize, usize, Option<i64>)]) {
+        let pat = self.pattern;
+        for &(row, track, before) in old.iter().rev() {
+            self.project.set_cell_len_raw(pat, row, track, before);
+        }
     }
 
     fn roll_finish_draw(
@@ -753,12 +771,37 @@ impl NativeApp {
         }
         let notes_before = existing.len();
         let voices_before = self.project.track_voices(track);
-        let trim = self.project.retrigger_gate(pat, track, bar_row, row);
-        let old_len = trim.and_then(|(sr, _)| self.project.cell_len_ticks(pat, sr, track));
-        self.push_undo();
-        if let Some((sr, len)) = trim {
-            self.project.set_cell_len_raw(pat, sr, track, Some(len));
+        // A chord cell shares one gate across its voices. Attacking one voice
+        // keeps the whole chord bar at its current end so the other voices do
+        // not shorten; a single-note bar trims its explicit gate as before.
+        let chord = self.project.cell_notes(pat, bar_row, track).len() > 1;
+        let gate = if chord {
+            self.project
+                .bar_hold(pat, track, bar_row)
+                .map(|len| (bar_row, len))
+        } else {
+            self.project.retrigger_gate(pat, track, bar_row, row)
+        };
+        // A new event at the attack row also changes the next-event boundary
+        // for any unclicked note between the bar and the attack. Pin the last
+        // such note at its current end too. An attack that adds a voice to an
+        // existing chord cell does not change the event boundary.
+        let extra = if existing.is_empty() {
+            self.project
+                .gate_before_row(pat, track, row, Some(bar_row))
+                .filter(|(hold_row, _)| *hold_row > bar_row)
+        } else {
+            None
+        };
+        let mut holds: Vec<(usize, usize, i64)> = Vec::new();
+        for (hold_row, len) in [gate, extra].into_iter().flatten() {
+            if !holds.iter().any(|(r, _, _)| *r == hold_row) {
+                holds.push((hold_row, track, len));
+            }
         }
+        let held = (chord && gate.is_some()) || extra.is_some();
+        self.push_undo();
+        let old = self.apply_gate_holds(&holds);
         let result = self.project.write_note_at(
             pat,
             row,
@@ -773,11 +816,17 @@ impl NativeApp {
             self.cursor_track = track;
             self.roll.focus_key = None;
             self.roll_audition(degree);
-            self.roll_announce_added(row, track, degree, notes_before, voices_before, false, None);
+            self.roll_announce_added(
+                row,
+                track,
+                degree,
+                notes_before,
+                voices_before,
+                held,
+                None,
+            );
         } else {
-            if let Some((sr, _)) = trim {
-                self.project.set_cell_len_raw(pat, sr, track, old_len);
-            }
+            self.restore_gate_holds(&old);
             self.undo.pop();
             self.status = if result == AddNote::Full {
                 "That cell already holds the most notes it can".into()
@@ -816,17 +865,23 @@ impl NativeApp {
             if done.contains(&key) {
                 return;
             }
+            let holds = self
+                .project
+                .erase_holds(pat, &[(bar.row, bar.track, bar.degree as f64)]);
             if !*undo_pushed {
                 self.push_undo();
                 *undo_pushed = true;
             }
-            done.insert(key);
+            let old = self.apply_gate_holds(&holds);
             if self
                 .project
                 .detach_note(pat, bar.row, bar.track, bar.degree as f64)
             {
+                done.insert(key);
                 self.dirty = true;
                 *changed = true;
+            } else {
+                self.restore_gate_holds(&old);
             }
         } else {
             // A gate/note-off under the rubber is cleared too: erasing the
@@ -858,7 +913,7 @@ impl NativeApp {
     pub(super) fn roll_view(&mut self, ui: &mut egui::Ui) {
         if self.project.pattern_count() == 0 {
             card(ui, |ui| {
-                empty_state(ui, "No pattern", "Create a pattern to open the piano roll.");
+                empty_state(ui, "No pattern", "Create a pattern to open the piano scroll.");
             });
             return;
         }
@@ -883,16 +938,28 @@ impl NativeApp {
             }
         }
 
-        let active = self.cursor_track.min(tracks - 1);
-        let cursor_row = self.cursor_row.min(rows - 1);
+        let mut active = self.cursor_track.min(tracks - 1);
+        let mut cursor_row = self.cursor_row.min(rows - 1);
         self.cursor_track = active;
         self.cursor_row = cursor_row;
+        // A selection and gesture belong to one track. Changing the active
+        // track other than through the chip clears both, so Delete cannot edit
+        // an old track's notes while it is shown as context only.
+        if self.roll.last_active != Some(active) {
+            let previous = self.roll.last_active;
+            let had_transient = self.roll.has_selection() || self.roll.drag.is_some();
+            self.roll.last_active = Some(active);
+            self.roll.clear_transient();
+            if previous.is_some() && had_transient {
+                self.roll_editing_status(active);
+            }
+        }
         let note_total = self.pattern_notes(pattern, None).len();
 
         // Slim header: zoom, count and the gesture reminder.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new("VERTICAL ROLL").size(9.5).strong().color(pal().dim))
+            ui.label(RichText::new("VERTICAL SCROLL").size(9.5).strong().color(pal().dim))
                 .on_hover_text(
                     "Time runs down · tuning runs across\nClick writes · drag sets gate · drag bar moves · edges resize · ⌥click attack · ⇧/right-drag erases · ⌘click selects",
                 );
@@ -913,6 +980,10 @@ impl NativeApp {
         let avail = ui.available_size();
         let size = Vec2::new(avail.x.max(120.0), avail.y.max(180.0));
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        #[cfg(test)]
+        {
+            self.roll.last_rect = Some(rect);
+        }
         ui.painter().rect_filled(rect, CornerRadius::same(6), pal().roll_bg);
 
         let grid_left = rect.left() + GUTTER;
@@ -947,9 +1018,16 @@ impl NativeApp {
             let first = self.roll.last_tuning.is_none();
             self.roll.last_tuning = Some(tuning_key);
             if !first {
-                self.roll.selected.clear();
+                let had_selection = self.roll.has_selection();
+                let had_drag = self.roll.drag.is_some();
+                self.roll.clear_transient();
                 self.roll.focus_key = None;
                 self.roll.focus_notes.clear();
+                if had_selection {
+                    self.status = "Selection cleared".into();
+                } else if had_drag {
+                    self.status = "Piano scroll gesture cancelled".into();
+                }
                 let step = self.project.tuning_divisions().max(1.0).round() as i64;
                 let step = step.max(1);
                 self.roll.low = ((self.roll.low as f64 / step as f64).round() as i64 * step).max(0);
@@ -957,17 +1035,7 @@ impl NativeApp {
             }
         }
 
-        // A new pattern re-anchors the pitch window and clears transient state,
-        // as the HTML roll clears its selection when the pattern changes.
-        if self.roll.last_pattern != Some(pattern) {
-            self.roll.last_pattern = Some(pattern);
-            self.roll.selected.clear();
-            self.roll.drag = None;
-            self.roll.focus_key = None;
-            self.roll.focus_notes.clear();
-            self.roll.row_scroll = 0;
-            self.roll.anchor_next = true;
-        }
+        self.sync_roll_pattern();
 
         let play_row = self.pattern_playhead();
         let anchor = self.roll.anchor_next;
@@ -982,9 +1050,15 @@ impl NativeApp {
         let row_changed = self.roll.focus_key != Some(key);
         let notes_changed = self.roll.focus_notes != notes_str;
         let moved_focus = anchor || row_changed || notes_changed;
-        self.roll.focus_key = Some(key);
-        self.roll.focus_notes = notes_str;
-        if moved_focus {
+        // Playback follow and cursor focus must not move the grid under a
+        // press or drag: the pointer would grab a different row or pitch than
+        // the one that was drawn when the button went down.
+        let freeze_follow = self.roll.drag.is_some()
+            || ui.input(|i| {
+                i.pointer.button_pressed(PointerButton::Primary)
+                    || i.pointer.button_pressed(PointerButton::Secondary)
+            });
+        if moved_focus && !freeze_follow {
             let notes = self.project.cell_notes(pattern, cursor_row, active);
             if !notes.is_empty() {
                 self.roll_ensure_pitch_visible(&notes);
@@ -993,26 +1067,30 @@ impl NativeApp {
                 let oct = self.octave.max(0) as i64;
                 self.roll.low = ((oct - (octaves_in_span - 1) / 2) * d).max(0);
             }
+            self.roll.focus_key = Some(key);
+            self.roll.focus_notes = notes_str;
         }
-        if let Some(pr) = play_row {
-            let visible_i = visible as i64;
-            if (pr as i64) < self.roll.row_scroll
-                || (pr as i64) >= self.roll.row_scroll + visible_i
-            {
-                self.roll.row_scroll =
-                    (pr as i64 - visible_i / 2).clamp(0, max_scroll);
+        if !freeze_follow {
+            if let Some(pr) = play_row {
+                let visible_i = visible as i64;
+                if (pr as i64) < self.roll.row_scroll
+                    || (pr as i64) >= self.roll.row_scroll + visible_i
+                {
+                    self.roll.row_scroll =
+                        (pr as i64 - visible_i / 2).clamp(0, max_scroll);
+                }
+            } else if row_changed || anchor {
+                let r = cursor_row as i64;
+                let visible_i = visible as i64;
+                if r < self.roll.row_scroll {
+                    self.roll.row_scroll = r;
+                } else if r >= self.roll.row_scroll + visible_i {
+                    self.roll.row_scroll = r - visible_i + 1;
+                }
             }
-        } else if row_changed || anchor {
-            let r = cursor_row as i64;
-            let visible_i = visible as i64;
-            if r < self.roll.row_scroll {
-                self.roll.row_scroll = r;
-            } else if r >= self.roll.row_scroll + visible_i {
-                self.roll.row_scroll = r - visible_i + 1;
-            }
+            self.roll.row_scroll = self.roll.row_scroll.clamp(0, max_scroll);
+            self.roll.anchor_next = false;
         }
-        self.roll.row_scroll = self.roll.row_scroll.clamp(0, max_scroll);
-        self.roll.anchor_next = false;
 
         // Pointer and modifier state for this frame.
         let ptr = ui.input(|i| i.pointer.interact_pos());
@@ -1143,13 +1221,11 @@ impl NativeApp {
                             let field = self.edit_field;
                             self.select_track(*tr, field);
                         }
+                        active = self.cursor_track.min(tracks - 1);
                         self.roll.selected.clear();
                         self.roll.focus_key = None;
-                        self.status = format!(
-                            "Editing {:02} {} · piano roll",
-                            tr + 1,
-                            self.project.track_name(*tr)
-                        );
+                        self.roll_editing_status(*tr);
+                        want_repaint = true;
                     }
                 }
             } else if pp.y < grid_top {
@@ -1163,16 +1239,21 @@ impl NativeApp {
                             if cents >= 0.0 { "+" } else { "−" },
                             cents.abs()
                         );
+                        // Keep painting so the audition timer stops the note
+                        // even when no other input wakes the window.
+                        want_repaint = true;
                     }
                 }
             } else if pp.x < grid_left {
                 if primary_pressed {
                     if let Some(row) = geom.row_at(pp.y, rows) {
                         self.cursor_row = row;
+                        cursor_row = row;
                         self.cursor_track = active;
                         self.hex_first = false;
                         self.scroll_cursor = false;
                         self.roll.focus_key = None;
+                        want_repaint = true;
                     }
                 }
             } else if let (Some(row), Some(deg)) =
@@ -1202,7 +1283,11 @@ impl NativeApp {
                         done,
                         undo_pushed,
                         changed,
+                        anchor: (row, deg),
                     });
+                    if changed {
+                        chart_changed = true;
+                    }
                     want_repaint = true;
                 } else if primary_pressed {
                     let hit = bar_at_point(&before_bars, active, deg, row_exact);
@@ -1270,6 +1355,7 @@ impl NativeApp {
                                 offset: (row as f64 - bar.start).round().max(0.0) as usize,
                                 to_row: bar.row,
                                 to_degree: bar.degree,
+                                length: (bar.end - bar.start).max(1.0 / speed.max(1.0)),
                                 anchor: pp,
                                 moved: false,
                             });
@@ -1421,14 +1507,18 @@ impl NativeApp {
                                 * RESIZE_TICK_DEADZONE)
                                 .clamp(0.25, 3.0);
                             if *moved || (pp.y - *anchor_y).abs() >= deadzone {
-                                let snapped = (exact * speed).round() / speed;
                                 if *edge == TimeEdge::End {
-                                    let next_end = (*start + tick).max(snapped);
+                                    // Snap the length itself to whole ticks from
+                                    // the bar's start and clamp it at the
+                                    // pattern end, matching the drawn gate and
+                                    // the value the commit below writes.
+                                    let next_end = drawn_end(*start, exact, speed, rows);
                                     if (next_end - *end).abs() > 0.001 {
                                         *end = next_end;
                                         *moved = true;
                                     }
                                 } else {
+                                    let snapped = (exact * speed).round() / speed;
                                     let min_row = self
                                         .project
                                         .start_row_floor(pattern, *track, *row)
@@ -1484,14 +1574,16 @@ impl NativeApp {
                         let _ = (base_start, base_end, degree);
                     }
                 }
-                RollDrag::Erase { .. } => {
+                RollDrag::Erase { anchor, .. } => {
                     if (primary_down || secondary_down) && ptr.is_some() {
                         let pp = ptr.unwrap();
                         if let (Some(row), Some(deg)) =
                             (geom.row_at(pp.y, rows), geom.degree_at_x(pp.x))
                         {
-                            let row_exact = geom.row_exact(pp.y, rows).unwrap_or(row as f64);
-                            erase_done = Some((row, deg, row_exact));
+                            if (row, deg) != *anchor {
+                                let row_exact = geom.row_exact(pp.y, rows).unwrap_or(row as f64);
+                                erase_done = Some((row, deg, row_exact));
+                            }
                         }
                     }
                 }
@@ -1509,6 +1601,7 @@ impl NativeApp {
                     done,
                     undo_pushed,
                     changed,
+                    ..
                 } = &mut drag
                 {
                     let bars_now = if chart_changed {
@@ -1572,8 +1665,7 @@ impl NativeApp {
                                     d < self.roll.low || d >= self.roll.low + self.roll.span
                                 })
                                 .collect();
-                            let replaces = to_row != from_row
-                                && !target.is_empty()
+                            let replaces = !target.is_empty()
                                 && !target
                                     .iter()
                                     .any(|n| (*n - to_degree as f64).abs() < 0.5)
@@ -1582,6 +1674,15 @@ impl NativeApp {
                                 self.roll_ensure_pitch_visible(&hidden);
                                 self.status = "A note at the drop is outside the window — showing it".into();
                             } else {
+                                let holds = self.project.move_holds(
+                                    pattern,
+                                    from_row,
+                                    track,
+                                    degree as f64,
+                                    to_row,
+                                    track,
+                                    to_degree as f64,
+                                );
                                 self.push_undo();
                                 if self.project.move_note_at(
                                     pattern,
@@ -1593,6 +1694,10 @@ impl NativeApp {
                                     to_degree as f64,
                                     Some(self.instrument as u64),
                                 ) {
+                                    // Pins go on after the move so a synthetic
+                                    // gate on a remaining chord is not copied
+                                    // to the moved voice's empty cell.
+                                    let _ = self.apply_gate_holds(&holds);
                                     self.dirty = true;
                                     self.cursor_row = to_row;
                                     self.cursor_track = track;
@@ -1643,6 +1748,11 @@ impl NativeApp {
                                 (end - base_end).abs() < 0.001
                             };
                             if !unchanged {
+                                let holds = if edge == TimeEdge::Start {
+                                    self.project.start_resize_holds(pattern, row, track, to_row)
+                                } else {
+                                    Vec::new()
+                                };
                                 self.push_undo();
                                 if self.project.set_timing(
                                     pattern,
@@ -1652,6 +1762,7 @@ impl NativeApp {
                                     Some(len),
                                     Some(to_row),
                                 ) {
+                                    let _ = self.apply_gate_holds(&holds);
                                     self.dirty = true;
                                     self.roll.focus_key = None;
                                     if to_row != row && self.cursor_row == row {
@@ -1696,12 +1807,41 @@ impl NativeApp {
                         want_repaint = true;
                     }
                     RollDrag::Erase {
+                        done,
                         undo_pushed,
                         changed,
                         ..
                     } => {
                         if undo_pushed && !changed {
                             self.undo.pop();
+                        }
+                        if changed {
+                            let notes: Vec<i64> = done
+                                .iter()
+                                .filter(|(_, _, d)| *d != i64::MIN)
+                                .map(|(_, _, d)| *d)
+                                .collect();
+                            let gates = done.len().saturating_sub(notes.len());
+                            let what = if notes.len() == 1 && gates == 0 {
+                                roll_note_label(&self.project, notes[0])
+                            } else {
+                                let mut parts = Vec::new();
+                                if !notes.is_empty() {
+                                    parts.push(format!(
+                                        "{} note{}",
+                                        notes.len(),
+                                        if notes.len() == 1 { "" } else { "s" }
+                                    ));
+                                }
+                                if gates > 0 {
+                                    parts.push(format!(
+                                        "{gates} gate{}",
+                                        if gates == 1 { "" } else { "s" }
+                                    ));
+                                }
+                                parts.join(" and ")
+                            };
+                            self.status = format!("Erased {what} — ⌘Z to undo");
                         }
                         want_repaint = true;
                     }
@@ -2050,35 +2190,35 @@ impl NativeApp {
                 RollDrag::Move {
                     from_row,
                     track,
+                    degree,
                     to_row,
                     to_degree,
+                    length,
                     moved: true,
                     ..
                 } => {
                     if *to_degree >= geom.low && *to_degree < geom.low + geom.span {
-                        // The drop's length is the next event after the new row,
-                        // skipping the old row when the moved voice was alone in
-                        // its cell (that row stops being an event).
+                        // Project the same drop the model applies so the ghost
+                        // shows its source length (clamped at the pattern end
+                        // from the destination start and swing) or the chord
+                        // cell end it will join.
                         let all_rows = self.project.pattern_rows(pattern);
-                        let alone = self
+                        let end = self
                             .project
-                            .cell_notes(pattern, *from_row, *track)
-                            .len()
-                            == 1;
-                        let skip = if alone { Some(*from_row) } else { None };
-                        let mut end_row = all_rows;
-                        for r in (*to_row + 1)..all_rows {
-                            if Some(r) == skip {
-                                continue;
-                            }
-                            if self.project.cell_note(pattern, r, *track).is_some() {
-                                end_row = r;
-                                break;
-                            }
-                        }
+                            .move_drop_end(
+                                pattern,
+                                *from_row,
+                                *track,
+                                *degree as f64,
+                                *to_row,
+                                *track,
+                                *to_degree as f64,
+                            )
+                            .map(|(_, end)| end)
+                            .unwrap_or((*to_row as f64 + *length).min(all_rows as f64));
                         let x = geom.degree_x(*to_degree as f64);
                         let y0 = geom.row_y(*to_row as f64);
-                        let y1 = geom.row_y(end_row as f64);
+                        let y1 = geom.row_y(end);
                         let r = Rect::from_min_size(
                             egui::pos2((x + 1.0).max(geom.grid_left), y0 + 0.5),
                             egui::vec2((geom.pitch_w - 2.0).max(2.0), (y1 - y0 - 1.0).max(2.0)),
@@ -2555,6 +2695,799 @@ mod tests {
         assert_eq!(
             row_chord_label(&edo31, &[0.0, 10.0, 18.0]),
             Some(("maj".to_string(), true))
+        );
+    }
+
+    // ------------------------------------------------- headless roll clicks
+
+    fn roll_test_project() -> Project {
+        let rows: Vec<Value> = (0..32)
+            .map(|_| {
+                json!([
+                    {"note": null, "inst": null, "vol": null, "fx": null},
+                    {"note": null, "inst": null, "vol": null, "fx": null}
+                ])
+            })
+            .collect();
+        let json = json!({
+            "title": "Roll clicks",
+            "bpm": 120,
+            "speed": 6,
+            "tuning": {
+                "name": "12-EDO",
+                "divisions": 12,
+                "periodCents": 1200,
+                "rootHz": 16.351597831287414,
+                "steps": null
+            },
+            "tracks": [
+                {"name": "Lead", "gain": 1.0, "pan": 0.5, "voices": 4, "inst": 0},
+                {"name": "Bass", "gain": 1.0, "pan": 0.5, "voices": 1, "inst": 1}
+            ],
+            "instruments": [
+                {"name": "Poly", "mono": false},
+                {"name": "Mono", "mono": true}
+            ],
+            "patterns": [{"name": "P0", "rows": rows}],
+            "order": [0]
+        });
+        Project::from_json_str(&json.to_string()).unwrap_or_else(|_| Project { json })
+    }
+
+    #[derive(Clone, Copy)]
+    struct RollGeometry {
+        rect: Rect,
+        grid_left: f32,
+        grid_top: f32,
+        row_h: f32,
+        pitch_w: f32,
+        low: i64,
+        first_row: usize,
+    }
+
+    impl RollGeometry {
+        fn cell_x(&self, degree: i64) -> f32 {
+            self.grid_left + (degree - self.low) as f32 * self.pitch_w + self.pitch_w * 0.5
+        }
+
+        fn row_y(&self, row: f32) -> f32 {
+            self.grid_top + (row - self.first_row as f32) * self.row_h
+        }
+
+        fn cell_pos(&self, row: usize, degree: i64) -> Pos2 {
+            egui::pos2(self.cell_x(degree), self.row_y(row as f32 + 0.5))
+        }
+    }
+
+    struct RollHarness {
+        app: NativeApp,
+        ctx: egui::Context,
+        time: f64,
+        last_repaint_delay: Duration,
+    }
+
+    impl RollHarness {
+        fn new() -> RollHarness {
+            let ctx = egui::Context::default();
+            let mut app = NativeApp::new(
+                &ctx,
+                roll_test_project(),
+                None,
+                None,
+                crate::instance::OpenInbox::default(),
+            );
+            app.show_welcome = false;
+            app.tab = Tab::Roll;
+            app.pattern = 0;
+            app.cursor_row = 0;
+            app.cursor_track = 0;
+            app.octave = 4;
+            let mut h = RollHarness {
+                app,
+                ctx,
+                time: 1.0,
+                last_repaint_delay: Duration::MAX,
+            };
+            h.frame_with(Vec::new(), egui::Modifiers::NONE);
+            h
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.frame_with(events, egui::Modifiers::NONE);
+        }
+
+        fn frame_with(&mut self, events: Vec<egui::Event>, mods: egui::Modifiers) {
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(1200.0, 900.0),
+                )),
+                time: Some(self.time),
+                modifiers: mods,
+                events,
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            let out = self.ctx.run(input, |ctx| {
+                app.handle_keys(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    app.roll_view(ui);
+                });
+            });
+            self.last_repaint_delay = out
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map(|v| v.repaint_delay)
+                .unwrap_or(Duration::MAX);
+        }
+
+        fn geometry(&self) -> RollGeometry {
+            let rect = self.app.roll.last_rect.expect("roll canvas rect");
+            let grid_left = rect.left() + GUTTER;
+            let grid_top = rect.top() + CHIP_H + KEY_H;
+            let row_h = self.app.roll_zoom.clamp(MIN_ROW_H, MAX_ROW_H);
+            let grid_w = rect.right() - grid_left;
+            RollGeometry {
+                rect,
+                grid_left,
+                grid_top,
+                row_h,
+                pitch_w: grid_w / self.app.roll.span.max(1) as f32,
+                low: self.app.roll.low,
+                first_row: self.app.roll.row_scroll.max(0) as usize,
+            }
+        }
+
+        fn pointer_move(&mut self, pos: Pos2, mods: egui::Modifiers) {
+            self.frame_with(vec![egui::Event::PointerMoved(pos)], mods);
+        }
+
+        fn press(&mut self, pos: Pos2, button: PointerButton, mods: egui::Modifiers) {
+            self.frame_with(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button,
+                        pressed: true,
+                        modifiers: mods,
+                    },
+                ],
+                mods,
+            );
+        }
+
+        fn release(&mut self, pos: Pos2, button: PointerButton, mods: egui::Modifiers) {
+            self.frame_with(
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button,
+                        pressed: false,
+                        modifiers: mods,
+                    },
+                ],
+                mods,
+            );
+        }
+
+        fn click(&mut self, pos: Pos2, button: PointerButton, mods: egui::Modifiers) {
+            self.press(pos, button, mods);
+            self.release(pos, button, mods);
+            self.frame(Vec::new());
+        }
+
+        fn drag(
+            &mut self,
+            from: Pos2,
+            to: Pos2,
+            button: PointerButton,
+            mods: egui::Modifiers,
+        ) {
+            self.press(from, button, mods);
+            self.pointer_move(to, mods);
+            self.release(to, button, mods);
+            self.frame(Vec::new());
+        }
+
+        fn key(&mut self, key: egui::Key, mods: egui::Modifiers) {
+            self.frame_with(
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods,
+                }],
+                mods,
+            );
+            self.frame(Vec::new());
+        }
+
+        fn notes(&self, row: usize, track: usize) -> Vec<i64> {
+            self.app
+                .project
+                .cell_notes(0, row, track)
+                .into_iter()
+                .map(|d| d.round() as i64)
+                .collect()
+        }
+
+        fn len(&self, row: usize, track: usize) -> Option<i64> {
+            self.app.project.cell_len_ticks(0, row, track)
+        }
+    }
+
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+
+    fn alt() -> egui::Modifiers {
+        egui::Modifiers {
+            alt: true,
+            ..Default::default()
+        }
+    }
+
+    fn shift() -> egui::Modifiers {
+        egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        }
+    }
+
+    fn command() -> egui::Modifiers {
+        egui::Modifiers {
+            command: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn mouse_writes_gates_moves_resizes_and_erases_with_holds() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+
+        // Empty clicks write a note; adding above an existing note lets the
+        // later note keep its implicit end at the next event.
+        let row8 = g.cell_pos(8, base);
+        h.click(row8, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(8, 0), None);
+
+        let row1 = g.cell_pos(1, base);
+        h.click(row1, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base]);
+
+        // Draw a note on an empty pitch between them and drag its gate. The
+        // earlier note keeps its end at the old next event (row 8).
+        let row4 = g.cell_pos(4, base2);
+        let row6 = g.cell_pos(6, base2);
+        h.press(row4, PointerButton::Primary, NONE);
+        h.pointer_move(row6, NONE);
+        h.release(row6, PointerButton::Primary, NONE);
+        h.frame(Vec::new());
+        assert_eq!(h.len(1, 0), Some(42));
+        assert_eq!(h.notes(4, 0), vec![base2]);
+        assert_eq!(h.len(4, 0), Some(15));
+
+        // Clicking another pitch on the same row adds a chord voice.
+        let chord_voice = g.cell_pos(1, base2);
+        h.click(chord_voice, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+        assert_eq!(h.len(1, 0), Some(42));
+
+        // Option-click inside the chord adds an attack and holds the chord end.
+        let attack = g.cell_pos(3, base);
+        h.click(attack, PointerButton::Primary, alt());
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+        assert_eq!(h.len(1, 0), Some(42));
+        assert_eq!(h.notes(3, 0), vec![base]);
+        assert!(
+            h.app.status.starts_with("Added"),
+            "status: {}",
+            h.app.status
+        );
+
+        // A plain click on a bar auditions and places the cursor but does not
+        // write, erase or push undo.
+        let undo_before = h.app.undo.len();
+        let row5 = g.cell_pos(5, base);
+        h.click(row5, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+        assert_eq!(h.app.undo.len(), undo_before, "plain bar click must not push undo");
+        assert_eq!(h.app.cursor_row, 5);
+
+        // Bar drag moves the gated note to an empty row and holds both the
+        // note above its old row and the note before its drop.
+        let from = g.cell_pos(4, base2);
+        let to = g.cell_pos(10, base2);
+        let undo_before = h.app.undo.len();
+        h.drag(from, to, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(4, 0), Vec::<i64>::new());
+        assert_eq!(h.len(3, 0), Some(6));
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(8, 0), Some(144));
+        assert_eq!(h.notes(10, 0), vec![base2]);
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.status.starts_with("Moved"));
+
+        // Shift-click erases a bar and reports what it erased.
+        let row10 = g.cell_pos(10, base2);
+        h.click(row10, PointerButton::Primary, shift());
+        assert_eq!(h.notes(10, 0), Vec::<i64>::new());
+        assert!(h.app.status.starts_with("Erased"), "status: {}", h.app.status);
+        assert!(h.app.status.contains("⌘Z to undo"));
+
+        // Head resize changes the chord start row without moving its tail.
+        let head_x = g.cell_x(base);
+        let head_start = egui::pos2(head_x, g.row_y(1.0) + 2.0);
+        let head_to = egui::pos2(head_x, g.row_y(2.0) + 1.0);
+        h.drag(head_start, head_to, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(2, 0), vec![base, base2]);
+        assert_eq!(h.len(2, 0), Some(36));
+
+        // Tail resize sets the chord gate at the new row.
+        let tail_x = g.cell_x(base);
+        let tail = egui::pos2(tail_x, g.row_y(8.0) - 2.0);
+        let tail_to = egui::pos2(tail_x, g.cell_pos(12, base).y);
+        h.drag(tail, tail_to, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(2, 0), vec![base, base2]);
+        assert_eq!(h.len(2, 0), Some(63));
+        assert!(h.app.status.starts_with("Gate"), "status: {}", h.app.status);
+
+        // Right-drag erases two chord voices in one undo step and reports them.
+        assert_eq!(h.notes(8, 0), vec![base]);
+        let before = h.app.undo.len();
+        let erase_from = g.cell_pos(2, base2);
+        let erase_to = g.cell_pos(2, base);
+        h.press(erase_from, PointerButton::Secondary, NONE);
+        h.pointer_move(erase_to, NONE);
+        h.release(erase_to, PointerButton::Secondary, NONE);
+        h.frame(Vec::new());
+        assert_eq!(h.notes(2, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(3, 0), vec![base]);
+        assert_eq!(h.app.undo.len(), before + 1, "one undo step for one right-drag");
+        assert_eq!(h.app.status, "Erased 2 notes — ⌘Z to undo");
+        // The earlier note is still held at its explicit end.
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(8, 0), Some(144));
+    }
+
+    #[test]
+    fn new_instrument_track_appears_in_roll_and_mixer() {
+        let mut h = RollHarness::new();
+        let (inst, track) = h.app.project.add_instrument("");
+        h.app.focus_new_instrument(inst, track);
+        assert_eq!((inst, track), (2, 2));
+        assert_eq!(h.app.project.track_count_song(), 3);
+        assert_eq!(h.app.project.track_count(0), 3);
+        assert_eq!(h.app.project.track_name(2), "Instrument 3");
+        assert_eq!(h.app.cursor_track, 2);
+        assert_eq!(h.app.instrument, 2);
+        h.frame(Vec::new());
+
+        // The new chip is present. Leaving the empty track and returning picks
+        // its default instrument, without forcing a route over the cell column.
+        let chips = chip_rects(h.geometry().rect, 3);
+        assert_eq!(chips.len(), 3);
+        h.click(chips[1].1.center(), PointerButton::Primary, NONE);
+        assert_eq!(h.app.instrument, 1);
+        h.click(chips[2].1.center(), PointerButton::Primary, NONE);
+        assert_eq!(h.app.cursor_track, 2);
+        assert_eq!(h.app.instrument, 2);
+
+        // Drawing on the new lane writes the new instrument into the cell and
+        // leaves the lane free to name another instrument later.
+        let g = h.geometry();
+        let base = g.low + 4;
+        h.click(g.cell_pos(0, base), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(0, 2), vec![base]);
+        assert_eq!(h.app.project.cell_inst(0, 0, 2), Some(2));
+        assert_eq!(h.app.project.track_inst(2), None);
+
+        // The Mixer draws the third strip without a missing-track error.
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| h.app.mixer_view(ui));
+        });
+    }
+
+    #[test]
+    fn dragging_an_untagged_note_keeps_its_length() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        h.click(g.cell_pos(8, base), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(8, 0), None);
+        // The source bar runs to the pattern end: 24 rows at speed 6 = 144 ticks.
+        h.drag(
+            g.cell_pos(8, base),
+            g.cell_pos(4, base),
+            PointerButton::Primary,
+            NONE,
+        );
+        assert_eq!(h.notes(8, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(4, 0), vec![base]);
+        assert_eq!(h.len(4, 0), Some(144));
+        assert!((h.app.project.bar_end_at(0, 0, 4) - 28.0).abs() < 1e-9);
+        assert!(h.app.status.starts_with("Moved"), "status: {}", h.app.status);
+    }
+
+    #[test]
+    fn keyboard_strip_gutter_and_track_chips_click_like_the_roll() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+        let total_before = h.app.pattern_notes(0, None).len();
+
+        // Keyboard strip audition writes nothing, requests a repaint so the
+        // stop timer can run, and sets the status readout.
+        let key_pos = egui::pos2(g.cell_x(base), g.grid_top - KEY_H * 0.5);
+        h.press(key_pos, PointerButton::Primary, NONE);
+        assert!(h.app.roll.audition.is_some());
+        assert_eq!(h.last_repaint_delay, Duration::ZERO, "key strip must request a repaint");
+        h.release(key_pos, PointerButton::Primary, NONE);
+        h.frame(Vec::new());
+        assert_eq!(h.app.pattern_notes(0, None).len(), total_before);
+        assert!(h.app.status.contains('¢'));
+        std::thread::sleep(Duration::from_millis(AUDITION_MS + 20));
+        h.frame(Vec::new());
+        assert!(h.app.roll.audition.is_none(), "preview note must stop");
+
+        // Gutter click places the cursor row and requests a repaint.
+        let gutter = egui::pos2(g.grid_left - 20.0, g.cell_pos(12, base).y);
+        h.press(gutter, PointerButton::Primary, NONE);
+        assert_eq!(h.app.cursor_row, 12);
+        assert_eq!(h.last_repaint_delay, Duration::ZERO, "gutter click must request a repaint");
+        h.release(gutter, PointerButton::Primary, NONE);
+        h.frame(Vec::new());
+        assert_eq!(h.app.cursor_track, 0);
+        assert_eq!(h.app.pattern_notes(0, None).len(), total_before);
+
+        // Track chip click picks the edited track and requests a repaint;
+        // chord writes go there.
+        let chips = chip_rects(g.rect, 2);
+        assert_eq!(chips.len(), 2);
+        h.press(chips[1].1.center(), PointerButton::Primary, NONE);
+        assert_eq!(h.app.cursor_track, 1);
+        assert!(h.app.status.contains("Editing 02"));
+        assert_eq!(h.last_repaint_delay, Duration::ZERO, "chip click must request a repaint");
+        h.release(chips[1].1.center(), PointerButton::Primary, NONE);
+        h.frame(Vec::new());
+        let row5_base = g.cell_pos(5, base);
+        h.click(row5_base, PointerButton::Primary, NONE);
+        let row5_chord = g.cell_pos(5, base2);
+        h.click(row5_chord, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(5, 1), vec![base, base2]);
+        assert_eq!(h.notes(5, 0), Vec::<i64>::new());
+        assert!(h.app.status.contains("mono"), "status: {}", h.app.status);
+
+        // Clicking the first chip returns edits to track 1.
+        h.click(chips[0].1.center(), PointerButton::Primary, NONE);
+        assert_eq!(h.app.cursor_track, 0);
+        assert!(h.app.status.contains("Editing 01"));
+    }
+
+    #[test]
+    fn chord_voice_drag_selection_transpose_and_delete_work_by_mouse() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+
+        h.click(g.cell_pos(1, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(1, base2), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+        assert_eq!(h.len(1, 0), None);
+
+        // Drag one stacked bar out of the chord; grabbing at row 4 and
+        // dropping the pointer at row 11 moves the bar start to row 8.
+        // The remaining voice stays and keeps the chord bar's end.
+        let from = g.cell_pos(4, base2);
+        let to = g.cell_pos(11, base2);
+        h.drag(from, to, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base]);
+        assert_eq!(h.len(1, 0), Some(186));
+        assert_eq!(h.notes(8, 0), vec![base2]);
+        assert!(h.app.status.starts_with("Moved"));
+
+        // Add a separate note on an empty pitch below the chord for the
+        // selection tests.
+        let base3 = base + 8;
+        h.click(g.cell_pos(2, base3), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(2, 0), vec![base3]);
+
+        // Cmd-click selects two bars; Option+Down transposes both.
+        h.click(g.cell_pos(2, base3), PointerButton::Primary, command());
+        h.click(g.cell_pos(9, base2), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 2);
+        h.key(egui::Key::ArrowDown, alt());
+        assert_eq!(h.notes(2, 0), vec![base3 - 1]);
+        assert_eq!(h.notes(8, 0), vec![base2 - 1]);
+        assert!(!h.app.roll.has_selection());
+        assert!(h.app.status.starts_with("Transposed 2 selected notes"));
+
+        // Cmd-click the moved notes and press Delete to erase the selection.
+        h.click(g.cell_pos(2, base3 - 1), PointerButton::Primary, command());
+        h.click(g.cell_pos(9, base2 - 1), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 2);
+        h.key(egui::Key::Delete, NONE);
+        assert_eq!(h.notes(2, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(8, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(1, 0), vec![base]);
+        assert_eq!(h.len(1, 0), Some(186));
+        assert!(h.app.status.starts_with("Erased"), "status: {}", h.app.status);
+    }
+
+    #[test]
+    fn dragging_a_chord_voice_onto_a_poly_chord_joins_it() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+        let base3 = base + 8;
+        h.click(g.cell_pos(1, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(1, base2), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(10, base3), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(10, base3 + 4), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+        assert_eq!(h.notes(10, 0), vec![base3, base3 + 4]);
+
+        // Grab the source bar at row 4 (offset 3 rows) and drop the pointer at
+        // row 13 so the voice lands on row 10, on a new pitch in that chord.
+        let from = g.cell_pos(4, base2);
+        let to = g.cell_pos(13, base3 + 1);
+        h.drag(from, to, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base]);
+        let mut joined = h.notes(10, 0);
+        joined.sort_unstable();
+        let mut want = vec![base3, base3 + 1, base3 + 4];
+        want.sort_unstable();
+        assert_eq!(joined, want);
+        assert!(h.app.status.starts_with("Moved"));
+    }
+
+    #[test]
+    fn hidden_note_click_scrolls_the_pitch_window_instead_of_writing() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let high = ((g.low + h.app.roll.span + 12) / 12) * 12;
+        h.app.project.set_note(0, 1, 0, high as f64, 0);
+        h.frame(Vec::new());
+        let count = h.app.pattern_notes(0, None).len();
+        h.click(g.cell_pos(1, base), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![high]);
+        assert_eq!(h.app.pattern_notes(0, None).len(), count);
+        assert_eq!(h.app.roll.low, high);
+        assert!(
+            h.app.status.contains("outside the window"),
+            "status: {}",
+            h.app.status
+        );
+    }
+
+    #[test]
+    fn cmd_click_selects_chord_voices_and_delete_clears_them() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+        h.click(g.cell_pos(1, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(1, base2), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(1, 0), vec![base, base2]);
+
+        h.click(g.cell_pos(4, base), PointerButton::Primary, command());
+        h.click(g.cell_pos(4, base2), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 2);
+        let before = h.app.undo.len();
+        h.key(egui::Key::Backspace, NONE);
+        assert_eq!(h.notes(1, 0), Vec::<i64>::new());
+        assert_eq!(h.app.undo.len(), before + 1);
+        assert!(!h.app.roll.has_selection());
+        assert!(h.app.status.starts_with("Erased"), "status: {}", h.app.status);
+    }
+
+    #[test]
+    fn keyboard_track_change_drops_selection_so_delete_cannot_hit_another_track() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        h.click(g.cell_pos(2, base), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(2, 0), vec![base]);
+
+        h.click(g.cell_pos(2, base), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 1);
+        h.key(egui::Key::ArrowRight, NONE);
+        assert_eq!(h.app.cursor_track, 1);
+        assert!(!h.app.roll.has_selection(), "track change must clear the selection");
+        assert!(
+            h.app.status.contains("Editing 02") && !h.app.status.contains("selected"),
+            "status must not claim a selection remains: {}",
+            h.app.status
+        );
+
+        h.key(egui::Key::Delete, NONE);
+        assert_eq!(h.notes(2, 0), vec![base], "Delete must not erase the old track's note");
+    }
+
+    #[test]
+    fn leaving_the_roll_tab_drops_selection_and_stops_audition() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        h.click(g.cell_pos(1, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(1, base), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 1);
+        let key_pos = egui::pos2(g.cell_x(base), g.grid_top - KEY_H * 0.5);
+        h.click(key_pos, PointerButton::Primary, NONE);
+        assert!(h.app.roll.audition.is_some());
+
+        h.app.tab = Tab::Pattern;
+        h.app.sync_roll_with_tab();
+        assert!(!h.app.roll.has_selection(), "leaving Roll must clear the selection");
+        assert!(h.app.roll.audition.is_none(), "leaving Roll must stop the preview note");
+        assert_eq!(h.app.status, "Selection cleared");
+        h.app.tab = Tab::Roll;
+    }
+
+    #[test]
+    fn keyboard_cursor_delete_holds_the_note_above_and_ignores_empty_cells() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        // Add the lower note first so the upper note starts with an implicit
+        // end at row 8 and no explicit gate of its own.
+        h.click(g.cell_pos(8, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(4, base), PointerButton::Primary, NONE);
+        assert_eq!(h.notes(4, 0), vec![base]);
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(4, 0), None);
+
+        let gutter = egui::pos2(g.grid_left - 20.0, g.cell_pos(8, base).y);
+        h.click(gutter, PointerButton::Primary, NONE);
+        assert_eq!(h.app.cursor_row, 8);
+        let before = h.app.undo.len();
+        h.key(egui::Key::Backspace, NONE);
+        assert_eq!(h.notes(8, 0), Vec::<i64>::new());
+        assert_eq!(h.notes(4, 0), vec![base]);
+        assert_eq!(h.len(4, 0), Some(24), "the note above must keep its end");
+        assert_eq!(h.app.undo.len(), before + 1);
+
+        // Deleting the now-empty row changes nothing and pushes no undo step.
+        h.key(egui::Key::Backspace, NONE);
+        assert_eq!(h.app.undo.len(), before + 1);
+
+        h.app.undo();
+        assert_eq!(h.notes(8, 0), vec![base]);
+        assert_eq!(h.len(4, 0), None, "undo restores the held gate too");
+    }
+
+    #[test]
+    fn option_click_attack_holds_an_unclicked_note_between_bar_and_attack() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let base2 = base + 4;
+        // Row 1 is a single bar with an explicit gate to row 8. Row 4 is an
+        // unclicked note on another pitch that runs implicitly to the end.
+        h.app.project.write_note_at(0, 1, 0, base as f64, 0, Some(42));
+        h.app.project.write_note_at(0, 4, 0, base2 as f64, 0, None);
+        h.frame(Vec::new());
+        assert_eq!(h.len(4, 0), None);
+
+        // Option-click the row 1 bar at row 5: the source bar trims as before,
+        // but the unclicked row 4 note must keep its current end.
+        h.click(g.cell_pos(5, base), PointerButton::Primary, alt());
+        assert_eq!(h.notes(5, 0), vec![base]);
+        assert_eq!(h.len(1, 0), Some(24), "the clicked bar trims to the attack");
+        assert_eq!(h.notes(4, 0), vec![base2]);
+        assert_eq!(
+            h.len(4, 0),
+            Some(168),
+            "the unclicked note between bar and attack must keep its end"
+        );
+        assert!(
+            h.app.status.contains("held the notes above"),
+            "status: {}",
+            h.app.status
+        );
+
+        h.app.undo();
+        assert_eq!(h.len(1, 0), Some(42));
+        assert_eq!(h.len(4, 0), None, "undo restores both hold gates");
+        assert_eq!(h.notes(5, 0), Vec::<i64>::new());
+    }
+
+    #[test]
+    fn pattern_switch_clears_selection_before_delete_can_touch_the_new_pattern() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        h.click(g.cell_pos(2, base), PointerButton::Primary, NONE);
+        h.click(g.cell_pos(2, base), PointerButton::Primary, command());
+        assert_eq!(h.app.roll.selected.len(), 1);
+
+        // A second pattern repeats a note at the old selection coordinates.
+        let pat1 = h.app.project.add_pattern();
+        h.app.project.add_order_slot(pat1);
+        h.app
+            .project
+            .write_note_at(pat1, 2, 0, base as f64, 0, None);
+
+        h.app.follow_switch_pattern(pat1, 1, 3);
+        assert_eq!(h.app.pattern, pat1);
+        assert!(!h.app.roll.has_selection(), "pattern change must drop the selection");
+        assert_eq!(h.app.status, "Selection cleared");
+
+        h.key(egui::Key::Delete, NONE);
+        assert_eq!(
+            h.notes(2, 0),
+            vec![base],
+            "the old pattern's selected note stays"
+        );
+        assert_eq!(
+            h.app.project.cell_notes(pat1, 2, 0),
+            vec![base as f64],
+            "Delete must not erase the new pattern at the old selection coordinates"
+        );
+    }
+
+    #[test]
+    fn drag_freezes_pitch_follow_when_the_cursor_moves() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        let high = ((g.low + h.app.roll.span + 12) / 12) * 12;
+        h.app.project.set_note(0, 1, 0, high as f64, 0);
+        h.frame(Vec::new());
+        let low_before = h.app.roll.low;
+
+        let row8 = g.cell_pos(8, base);
+        h.press(row8, PointerButton::Primary, NONE);
+        assert!(h.app.roll_dragging());
+        // Playback follow or keyboard navigation moves the cursor while the
+        // drag is held. The pitch window must stay where the press found it.
+        h.app.cursor_row = 1;
+        h.frame(Vec::new());
+        assert_eq!(h.app.roll.low, low_before);
+        h.release(row8, PointerButton::Primary, NONE);
+        assert_eq!(h.notes(8, 0), vec![base]);
+    }
+
+    #[test]
+    fn shift_clicking_a_tail_does_not_also_erase_a_gate_at_that_row() {
+        let mut h = RollHarness::new();
+        let g = h.geometry();
+        let base = g.low + 4;
+        // A short, micro-timed bar ends on row 6; a gate lives on row 6.
+        h.app.project.write_note_at(0, 5, 0, base as f64, 0, Some(1));
+        assert!(h.app.project.set_timing(0, 5, 0, 5, Some(1), None));
+        h.app.project.set_note(0, 6, 0, -1.0, 0);
+        h.frame(Vec::new());
+        let g = h.geometry();
+        let tail = egui::pos2(g.cell_x(base), g.row_y(6.0) + 1.0);
+        h.press(tail, PointerButton::Primary, shift());
+        assert_eq!(h.notes(5, 0), Vec::<i64>::new());
+        // Hold the button on the same cell for another frame: the gate on the
+        // clicked row must not be erased by the continued eraser gesture.
+        h.frame_with(Vec::new(), shift());
+        h.release(tail, PointerButton::Primary, shift());
+        h.frame(Vec::new());
+        assert_eq!(
+            h.app.project.cell_note(0, 6, 0),
+            Some(-1.0),
+            "the unseen gate on the clicked row must stay"
         );
     }
 }

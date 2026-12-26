@@ -310,17 +310,40 @@ export interface LissajousState {
   scale: number;
   /** Left drives the horizontal axis unless this swaps the two. */
   swap: boolean;
+  /** Explicit ink colour (#rrggbb). Absent uses the colour grid's hue and level. */
+  fg?: string;
+  /** Explicit screen colour (#rrggbb). Absent uses the theme's pattern background. */
+  bg?: string;
+  /** Show the centre crosshair lines behind the figure. Default true. */
+  crosshair?: boolean;
   /** A device that is off keeps its screen and drops its trace. */
   on: boolean;
 }
 
 export const LISSAJOUS_MODES: string[] = ['Line', 'Dots', 'Glow', 'Rainbow', 'Beam'];
 
-/** A hue and a brightness as CSS: the trace's ink. */
+/** A hue and a brightness as #rrggbb: the trace's ink from the colour grid. */
 export function traceColour(hue: number, level: number): string {
-  const h = Math.round((((hue % 1) + 1) % 1) * 360);
-  const l = Math.round(10 + Math.max(0, Math.min(1, level)) * 48);
-  return `hsl(${h} 92% ${l}%)`;
+  const h = (((hue % 1) + 1) % 1);
+  const s = 0.92;
+  const l = 0.1 + Math.max(0, Math.min(1, level)) * 0.48;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t: number): number => {
+    const u = ((t % 1) + 1) % 1;
+    const v =
+      u < 1 / 6
+        ? p + (q - p) * 6 * u
+        : u < 0.5
+          ? q
+          : u < 2 / 3
+            ? p + (q - p) * (2 / 3 - u) * 6
+            : p;
+    return Math.round(Math.max(0, Math.min(1, v)) * 255);
+  };
+  return `#${[channel(h + 1 / 3), channel(h), channel(h - 1 / 3)]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
 /** The colour grid: hue across, brightness up, and the handle where the device's
@@ -366,6 +389,10 @@ export class Lissajous {
   private frame: ScopeFrame | null = null;
   private lastDraw = 0;
   private dpr = 1;
+  /** A changed screen colour or guide must not leave the old picture behind. */
+  private opaqueNext = true;
+  private lastBg: string | null = null;
+  private lastCrosshair: boolean | null = null;
   private ro: ResizeObserver;
 
   constructor(
@@ -399,6 +426,7 @@ export class Lissajous {
     if (w > 0 && h > 0) {
       this.canvas.width = Math.round(w * this.dpr);
       this.canvas.height = Math.round(h * this.dpr);
+      this.opaqueNext = true;
     }
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
@@ -414,25 +442,39 @@ export class Lissajous {
     const h = this.canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
 
+    const bg = st.bg || c.bg;
+    const crosshair = st.crosshair !== false;
+    const ink = st.fg || traceColour(st.hue, st.level);
+    if (bg !== this.lastBg || crosshair !== this.lastCrosshair) {
+      this.lastBg = bg;
+      this.lastCrosshair = crosshair;
+      this.opaqueNext = true;
+    }
     // The wipe is the persistence: a long trail leaves the last figures behind.
-    ctx.fillStyle = c.bg;
-    ctx.globalAlpha = Math.max(0.06, 1 - Math.min(0.92, st.trail));
+    // A fresh canvas, a new background or a new guide state starts clean.
+    ctx.fillStyle = bg;
+    ctx.globalAlpha = this.opaqueNext ? 1 : Math.max(0.06, 1 - Math.min(0.92, st.trail));
     ctx.fillRect(0, 0, w, h);
+    this.opaqueNext = false;
     ctx.globalAlpha = 1;
 
     const cx = w / 2;
     const cy = h / 2;
     const r = (Math.min(w, h) / 2 - 4) * Math.max(0.2, st.scale);
-    // The frame, faint enough that a bright trace reads over it.
-    ctx.strokeStyle = c.grid;
-    ctx.globalAlpha = 0.5;
+    // The frame, faint enough that a bright trace reads over it. A custom
+    // screen or ink gets a guide in the ink colour so it remains readable.
+    const custom = Boolean(st.fg || st.bg);
+    ctx.strokeStyle = custom ? ink : c.grid;
+    ctx.globalAlpha = custom ? 0.3 : 0.5;
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(Math.round(cx) + 0.5, 0);
-    ctx.lineTo(Math.round(cx) + 0.5, h);
-    ctx.moveTo(0, Math.round(cy) + 0.5);
-    ctx.lineTo(w, Math.round(cy) + 0.5);
-    ctx.stroke();
+    if (crosshair) {
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx) + 0.5, 0);
+      ctx.lineTo(Math.round(cx) + 0.5, h);
+      ctx.moveTo(0, Math.round(cy) + 0.5);
+      ctx.lineTo(w, Math.round(cy) + 0.5);
+      ctx.stroke();
+    }
     ctx.beginPath();
     ctx.arc(cx, cy, Math.min(w, h) / 2 - 4, 0, Math.PI * 2);
     ctx.stroke();
@@ -440,7 +482,6 @@ export class Lissajous {
 
     const f = this.frame;
     if (!st.on || !f || f.xy.length < 4) return;
-    const ink = traceColour(st.hue, st.level);
     const pairs = Math.min(Math.floor(f.xy.length / 2), 1024);
     const left = (i: number): number => f.xy[i * 2] ?? 0;
     const right = (i: number): number => f.xy[i * 2 + 1] ?? 0;

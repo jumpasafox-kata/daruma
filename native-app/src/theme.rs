@@ -673,6 +673,135 @@ pub fn btn_enabled(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> Res
     styled_btn(ui, label, active, enabled)
 }
 
+/// The three picker windows have their own drawn marks, so each toolbar button
+/// and menu entry can be recognised before its label is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToolIcon {
+    /// a 3:2 Lissajous figure: the chord wheel's own signature
+    Chordomat,
+    /// a spiral of keys with the outer key lit
+    SnailKeys,
+    /// a hexagon with six alternating filled and hollow pulse nodes
+    PolyMetatron,
+}
+
+/// Paint a 24-unit icon at `center`, scaled to `size`.
+pub fn paint_tool_icon(
+    p: &egui::Painter,
+    center: egui::Pos2,
+    size: f32,
+    icon: ToolIcon,
+    color: Color32,
+    bg: Color32,
+) {
+    let s = size / 24.0;
+    let at = |x: f32, y: f32| egui::pos2(center.x + (x - 12.0) * s, center.y + (y - 12.0) * s);
+    let stroke = Stroke::new((1.5 * s).max(1.0), color);
+    match icon {
+        ToolIcon::Chordomat => {
+            let mut pts = Vec::with_capacity(61);
+            for i in 0..=60 {
+                let t = i as f32 / 60.0 * std::f32::consts::TAU;
+                pts.push(at(12.0 + (3.0 * t).sin() * 8.8, 12.0 + (2.0 * t).sin() * 8.8));
+            }
+            p.add(egui::Shape::line(pts, stroke));
+        }
+        ToolIcon::SnailKeys => {
+            let mut pts = Vec::with_capacity(61);
+            for i in 0..=60 {
+                let u = i as f32 / 60.0;
+                let r = 1.5 + 7.6 * u;
+                let a = -std::f32::consts::FRAC_PI_2 + u * std::f32::consts::TAU * 2.2;
+                pts.push(at(12.0 + a.cos() * r, 12.0 + a.sin() * r));
+            }
+            if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
+                let first = *first;
+                let last = *last;
+                p.add(egui::Shape::line(pts, stroke));
+                p.circle_filled(first, 1.1 * s, color);
+                p.circle_filled(last, 1.9 * s, color);
+            }
+        }
+        ToolIcon::PolyMetatron => {
+            let mut pts = Vec::with_capacity(6);
+            for i in 0..6 {
+                let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::FRAC_PI_3;
+                pts.push(at(12.0 + a.cos() * 8.0, 12.0 + a.sin() * 8.0));
+            }
+            let mut edges = pts.clone();
+            edges.push(pts[0]);
+            p.add(egui::Shape::line(edges, stroke));
+            for (i, pos) in pts.into_iter().enumerate() {
+                if i % 2 == 0 {
+                    p.circle_filled(pos, 2.0 * s, color);
+                } else {
+                    p.circle_filled(pos, 1.75 * s, bg);
+                    p.circle_stroke(pos, 1.75 * s, stroke);
+                }
+            }
+        }
+    }
+}
+
+/// A toolbar button with a drawn icon and its label, styled like `btn`.
+pub fn tool_icon_button(
+    ui: &mut Ui,
+    icon: ToolIcon,
+    label: &str,
+    active: bool,
+    tooltip: &str,
+) -> Response {
+    let label = tr(label);
+    let c = pal();
+    let color = if active { c.bright } else { c.text };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.clone(), FontId::proportional(12.0), color);
+    let pad = 6.0;
+    let icon_size = 16.0;
+    let gap = 5.0;
+    let width = (pad * 2.0 + icon_size + gap + galley.size().x).max(30.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 25.0), Sense::click());
+    let hovered = resp.hovered();
+    let fill = if active {
+        c.accent_bg
+    } else if hovered {
+        c.btn_hover
+    } else {
+        c.btn
+    };
+    let stroke = if active {
+        Stroke::new(1.0_f32, c.accent)
+    } else if hovered {
+        Stroke::new(1.0_f32, c.btn_line_hover)
+    } else {
+        Stroke::new(1.0_f32, c.btn_line)
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(6), fill);
+    p.rect_stroke(rect, CornerRadius::same(6), stroke, StrokeKind::Inside);
+    paint_tool_icon(
+        p,
+        egui::pos2(rect.left() + pad + icon_size * 0.5, rect.center().y),
+        icon_size,
+        icon,
+        if active { c.accent } else { color },
+        fill,
+    );
+    p.galley(
+        egui::pos2(rect.left() + pad + icon_size + gap, rect.center().y - galley.size().y * 0.5),
+        galley,
+        color,
+    );
+    let resp = resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label.clone())
+    });
+    resp
+}
+
 pub fn primary_btn(ui: &mut Ui, label: &str, active: bool) -> Response {
     let label = tr(label);
     let c = pal();

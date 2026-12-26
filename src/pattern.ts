@@ -10,16 +10,18 @@ import {
   chordRuns,
   rowChord,
   rowSignature,
+  noteLengthTicks,
   scaleChord,
   SCALE_CHORD_ID,
   voicedCents,
   writeChordCell,
-  writeChordTracks,
+  writeChordDegrees,
   type ChordShape,
   type ChordWrite,
   type RowChord,
 } from './chords';
 import {
+  MAX_VOICES,
   NOTE_CUT,
   NOTE_OFF,
   addCellNote,
@@ -41,6 +43,7 @@ import {
   type NoteRef,
 } from './blockops';
 import { fxCode, parseFxCode } from './stepfx';
+import { cellLengthTicks, cellStartTicks, swingTicks } from './timing';
 import { degreeInfo, noteColumns, noteLabel, type Notation, type Tuning } from './tuning';
 
 // The grid's own face is the system monospace; the readable-font toggle can
@@ -102,7 +105,7 @@ export interface PatternHost {
   notations: Notation[];
   /** Chord written under every new note, or null for single notes. */
   chord: ChordShape | null;
-  /** Inversion, spread and tracks the chord writer uses. */
+  /** Inversion, spread and note length the chord writer uses. */
   chordWrite: ChordWrite;
   /** Which lane the automation strip shows, or null when it is closed. */
   autoTarget: AutoTarget | null;
@@ -112,6 +115,10 @@ export interface PatternHost {
   onStatus(msg: string): void;
   onEdited(): void;
   onCursor(): void;
+  /** A chord write raised one track's voice count, so the mixer and host follow. */
+  onTrackVoices?(track: number, voices: number): void;
+  /** The edit step changed from the keyboard, so the toolbar input follows. */
+  setStep?(step: number): void;
 }
 
 export const NOTE_KEYS: Record<string, number> = {
@@ -212,8 +219,301 @@ export function relocateEvent(
   return target;
 }
 
+/** The exact place a row's event starts, including micro-time and swing. */
+export function startOfRow(pat: Pattern, track: number, row: number, speed: number, song: Song): number {
+  const cell = pat.rows[row]?.[track];
+  return row + (cellStartTicks(cell, speed) + swingTicks(song, song.tracks[track], row)) / speed;
+}
+
+/**
+ * The end of one event's bar: its explicit gate, or the next event on its
+ * track, or the pattern end. The search starts at the row after the event, not
+ * after its fractional start; `start + 1` skipped the row right below a
+ * micro-timed note.
+ */
+export function barEndAt(pat: Pattern, track: number, row: number, song: Song): number {
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, row, speed, song);
+  const len = cellLengthTicks(pat.rows[row]?.[track]);
+  if (len !== null) return start + len / speed;
+  for (let r = row + 1; r < pat.lines; r++) {
+    const next = pat.rows[r]?.[track];
+    if (next && next.note !== null) return startOfRow(pat, track, r, speed, song);
+  }
+  return pat.lines;
+}
+
+/** An explicit gate that pins one cell's end, and the track it belongs to. */
+export interface GateHold {
+  row: number;
+  track: number;
+  len: number;
+}
+
+/** A cell's own gate that pins its current bar end, if it has notes and no
+ * explicit gate yet. A chord cell shares one end, so an attack on one voice
+ * uses this to keep the other voices' bar from being shortened. */
+export function barGateAt(
+  pat: Pattern | null,
+  track: number,
+  row: number,
+  song: Song,
+): { row: number; len: number } | null {
+  if (!pat) return null;
+  const cell = pat.rows[row]?.[track];
+  if (!cell || cellNotes(cell).length === 0) return null;
+  if (cellLengthTicks(cell) !== null) return null;
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, row, speed, song);
+  const end = barEndAt(pat, track, row, song);
+  const len = Math.round((end - start) * speed);
+  if (len < 1) return null;
+  return { row, len };
+}
+
+/**
+ * The gate that keeps the last sounding note before `row` at its current end.
+ * `skipRow` ignores one row, so a relocation can ask about its destination
+ * without counting the event that is leaving the source. Every roll edit asks
+ * this before it moves an event boundary, so a new, moved, erased or resized
+ * note never changes the length of its neighbours.
+ */
+export function gateBeforeRow(
+  pat: Pattern | null,
+  track: number,
+  row: number,
+  song: Song,
+  skipRow = -1,
+): { row: number; len: number } | null {
+  if (!pat || row <= 0) return null;
+  let source = -1;
+  for (let r = row - 1; r >= 0; r--) {
+    if (r === skipRow) continue;
+    const cell = pat.rows[r]?.[track];
+    if (cell && cell.note !== null) {
+      source = r;
+      break;
+    }
+  }
+  if (source < 0) return null;
+  return barGateAt(pat, track, source, song);
+}
+
+/**
+ * The explicit gate that keeps the last note before `row` at its current end
+ * when a new note is written there. A cell that already sounds a note is a
+ * chord add or retrigger, which keeps the event boundary itself. A mono
+ * instrument or a full chord no longer exempts the bar above: the roll keeps
+ * every note's drawn length independent of its neighbours.
+ */
+export function gateBeforeAdd(
+  pat: Pattern | null,
+  track: number,
+  row: number,
+  song: Song,
+): { row: number; len: number } | null {
+  if (!pat) return null;
+  const target = pat.rows[row]?.[track];
+  if (target && cellNotes(target).length > 0) return null;
+  return gateBeforeRow(pat, track, row, song);
+}
+
+/**
+ * Trim the source bar's explicit gate to the new attack's start when an
+ * Option-click retriggers the same pitch. Without this, a bar held by
+ * `gateBeforeAdd` would keep sounding over the retrigger that replaced it.
+ */
+export function retriggerGate(
+  pat: Pattern | null,
+  track: number,
+  sourceRow: number,
+  row: number,
+  song: Song,
+): { row: number; len: number } | null {
+  if (!pat || row <= sourceRow) return null;
+  const source = pat.rows[sourceRow]?.[track];
+  const oldLen = cellLengthTicks(source);
+  if (!source || cellNotes(source).length === 0 || oldLen === null) return null;
+  const speed = Math.max(1, song.speed);
+  const start = startOfRow(pat, track, sourceRow, speed, song);
+  const target = startOfRow(pat, track, row, speed, song);
+  const len = Math.max(1, Math.round((target - start) * speed));
+  return len < oldLen ? { row: sourceRow, len } : null;
+}
+
+/**
+ * Write a gate and return the undo for it. A refused note write calls the undo
+ * so a click that changed nothing leaves no timing behind.
+ */
+export function pinGate(cell: Cell, len: number): () => void {
+  const old = cell.len;
+  cell.len = len;
+  return () => {
+    if (old === undefined) delete cell.len;
+    else cell.len = old;
+  };
+}
+
+/** Apply gate holds to their cells and return one undo that restores them. */
+export function pinHolds(pat: Pattern | null, holds: readonly GateHold[]): () => void {
+  if (!pat) return () => {};
+  const restore: Array<() => void> = [];
+  for (const hold of holds) {
+    const cell = pat.rows[hold.row]?.[hold.track];
+    if (cell) restore.push(pinGate(cell, hold.len));
+  }
+  return () => {
+    for (let i = restore.length - 1; i >= 0; i--) restore[i]!();
+  };
+}
+
+/** Gates that keep the surviving notes before erased voices at their ends. */
+export function eraseHolds(
+  pat: Pattern | null,
+  notes: ReadonlyArray<{ row: number; track: number; degree: number }>,
+  song: Song,
+): GateHold[] {
+  if (!pat || notes.length === 0) return [];
+  const cells = new Map<string, { row: number; track: number; degrees: Set<number> }>();
+  for (const note of notes) {
+    const key = `${note.track}:${note.row}`;
+    let group = cells.get(key);
+    if (!group) {
+      group = { row: note.row, track: note.track, degrees: new Set<number>() };
+      cells.set(key, group);
+    }
+    group.degrees.add(note.degree);
+  }
+  const out: GateHold[] = [];
+  for (const group of cells.values()) {
+    const sounding = cellNotes(pat.rows[group.row]?.[group.track]);
+    if (sounding.length === 0) continue;
+    const hit = sounding.filter((n) => group.degrees.has(n));
+    if (hit.length === 0 || hit.length !== sounding.length) continue;
+    const hold = gateBeforeRow(pat, group.track, group.row, song);
+    if (!hold) continue;
+    if (out.some((h) => h.row === hold.row && h.track === group.track)) continue;
+    out.push({ row: hold.row, track: group.track, len: hold.len });
+  }
+  return out;
+}
+
+/** Gates that keep the surviving notes around a move at their current ends. */
+export function moveHolds(
+  pat: Pattern | null,
+  from: { row: number; track: number; degree: number },
+  to: { row: number; track: number; degree: number },
+  song: Song,
+): GateHold[] {
+  if (!pat || (from.row === to.row && from.track === to.track)) return [];
+  const fromNotes = cellNotes(pat.rows[from.row]?.[from.track]);
+  if (!fromNotes.includes(from.degree)) return [];
+  const sourceEmpties = fromNotes.length === 1;
+  const targetNotes = cellNotes(pat.rows[to.row]?.[to.track]);
+  const duplicate = targetNotes.includes(to.degree);
+  const voices = trackVoices(song.tracks[to.track]);
+  // A full chord cell is replaced by the moved voice, so its start may change
+  // and the note before it needs a gate to keep its current end.
+  const destChanges = !duplicate && (targetNotes.length === 0 || targetNotes.length >= voices);
+  const out: GateHold[] = [];
+  const add = (hold: { row: number; len: number } | null, track: number): void => {
+    if (!hold) return;
+    if (out.some((h) => h.row === hold.row && h.track === track)) return;
+    out.push({ row: hold.row, track, len: hold.len });
+  };
+  if (sourceEmpties) add(gateBeforeRow(pat, from.track, from.row, song), from.track);
+  if (destChanges) {
+    const skip = sourceEmpties && from.track === to.track ? from.row : -1;
+    add(gateBeforeRow(pat, to.track, to.row, song, skip), to.track);
+  }
+  return out;
+}
+
+/** What a move will do to its destination cell, before the pattern changes. */
+export interface MoveProjection {
+  /** True when the voice joins an existing chord cell and shares its timing. */
+  joins: boolean;
+  /** The explicit gate on a replaced or fresh cell, clamped to the pattern. */
+  len?: number;
+  /** The end of the bar the drop draws, in fractional rows. */
+  end: number;
+}
+
+/**
+ * Project a drag-move without changing the pattern: whether it joins a chord,
+ * the gate it carries, and the bar end it will have there. The move itself and
+ * its drag ghost both use this, so preview and drop cannot disagree about a
+ * destination's micro-time, swing or pattern-end clamp.
+ */
+export function projectMove(
+  pat: Pattern | null,
+  song: Song,
+  from: { row: number; track: number; degree: number },
+  to: { row: number; track: number; degree: number },
+): MoveProjection | null {
+  if (!pat) return null;
+  const fromCell = pat.rows[from.row]?.[from.track];
+  const toCell = pat.rows[to.row]?.[to.track];
+  if (!fromCell || !toCell) return null;
+  const target = cellNotes(toCell);
+  const voices = trackVoices(song.tracks[to.track]);
+  const rootValid = toCell.note !== null && toCell.note >= 0;
+  if (target.length > 0 && rootValid && target.length < voices) {
+    return { joins: true, end: barEndAt(pat, to.track, to.row, song) };
+  }
+  if (target.includes(to.degree)) {
+    return { joins: true, end: barEndAt(pat, to.track, to.row, song) };
+  }
+  const speed = Math.max(1, song.speed);
+  const destSwing = swingTicks(song, song.tracks[to.track], to.row);
+  const destStart = to.row + (cellStartTicks(fromCell, speed) + destSwing) / speed;
+  const rawLen =
+    cellLengthTicks(fromCell) ??
+    barGateAt(pat, from.track, from.row, song)?.len ??
+    Math.max(
+      1,
+      Math.round(
+        (barEndAt(pat, from.track, from.row, song) -
+          startOfRow(pat, from.track, from.row, speed, song)) *
+          speed,
+      ),
+    );
+  const room = Math.max(1, Math.floor((pat.lines - destStart) * speed + 1e-9));
+  const len = Math.min(Math.max(1, rawLen), room);
+  return { joins: false, len, end: destStart + len / speed };
+}
+
+/** Gates that keep the note before a head resize or relocation at its end. */
+export function startResizeHolds(
+  pat: Pattern | null,
+  row: number,
+  track: number,
+  toRow: number,
+  song: Song,
+): GateHold[] {
+  if (!pat) return [];
+  const out: GateHold[] = [];
+  const add = (hold: { row: number; len: number } | null): void => {
+    if (!hold) return;
+    if (out.some((h) => h.row === hold.row && h.track === track)) return;
+    out.push({ row: hold.row, track, len: hold.len });
+  };
+  if (toRow !== row) {
+    add(gateBeforeRow(pat, track, row, song));
+    add(gateBeforeRow(pat, track, toRow, song, row));
+  } else {
+    add(gateBeforeRow(pat, track, row, song));
+  }
+  return out;
+}
+
 function isBlank(cell: Cell): boolean {
   return cell.note === null && cell.inst === null && cell.vol === null && !cell.fx;
+}
+
+/** True when a cell holds anything a cut or copy must keep, including gate/attack data. */
+function hasCellData(cell: Cell): boolean {
+  return !isBlank(cell) || cell.at !== undefined || cell.len !== undefined || cell.dup !== undefined;
 }
 
 export class PatternView {
@@ -1037,6 +1337,57 @@ export class PatternView {
     const key = e.key;
     const code = e.code;
 
+    // Row, note-column, mix, selection and edit-step keys all sit under Alt.
+    // They are matched by physical code as well as key because macOS turns
+    // Option+Shift+letter into an accented character of its own.
+    if (e.altKey && (code === 'Enter' || key === 'Enter')) {
+      this.editRow(e.shiftKey ? 'insert-all' : 'insert-track');
+      return true;
+    }
+    if (e.altKey && (code === 'Backspace' || key === 'Backspace' || code === 'Delete' || key === 'Delete')) {
+      this.editRow(e.shiftKey ? 'delete-all' : 'delete-track');
+      return true;
+    }
+    if (e.altKey && (code === 'Period' || key === '.' || key === '>')) {
+      this.stepBy(1);
+      return true;
+    }
+    if (e.altKey && (code === 'Comma' || key === ',' || key === '<')) {
+      this.stepBy(-1);
+      return true;
+    }
+    if (e.altKey && e.shiftKey) {
+      const k = key.toLowerCase();
+      if (key === 'ArrowRight' || code === 'ArrowRight') {
+        this.changeNoteColumns(1);
+        return true;
+      }
+      if (key === 'ArrowLeft' || code === 'ArrowLeft') {
+        this.changeNoteColumns(-1);
+        return true;
+      }
+      if (code === 'KeyM' || k === 'm') {
+        this.toggleTrackMix('mute');
+        return true;
+      }
+      if (code === 'KeyS' || k === 's') {
+        this.toggleTrackMix('solo');
+        return true;
+      }
+      if (code === 'KeyT' || k === 't') {
+        this.selectTrack();
+        return true;
+      }
+      if (code === 'KeyL' || k === 'l') {
+        this.selectRow();
+        return true;
+      }
+      if (code === 'KeyA' || k === 'a') {
+        this.collapseSelection();
+        return true;
+      }
+    }
+
     // Alt+arrow nudges the block by whole degrees of the current tuning.
     if (e.altKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
       const dir = key === 'ArrowUp' ? 1 : -1;
@@ -1089,9 +1440,18 @@ export class PatternView {
         this.paste();
         return true;
       }
+      if (key === 'x' || key === 'X') {
+        this.cut();
+        return true;
+      }
+      if (key === 'd' || key === 'D') {
+        this.duplicate();
+        return true;
+      }
       if (key === 'a' || key === 'A') {
         this.anchor = { row: 0, track: 0 };
         this.cursor = { row: pat.lines - 1, track: this.tracks - 1, col: this.cursor.col };
+        this.ensureVisible(this.cursor.row);
         this.draw();
         this.host.onCursor();
         return true;
@@ -1141,12 +1501,14 @@ export class PatternView {
         return true;
       case 'Home':
         this.cursor.row = 0;
+        if (!e.shiftKey) this.anchor = { row: 0, track: this.cursor.track };
         this.ensureVisible(0);
         this.draw();
         this.host.onCursor();
         return true;
       case 'End':
         this.cursor.row = pat.lines - 1;
+        if (!e.shiftKey) this.anchor = { row: this.cursor.row, track: this.cursor.track };
         this.ensureVisible(this.cursor.row);
         this.draw();
         this.host.onCursor();
@@ -1246,14 +1608,23 @@ export class PatternView {
     return false;
   }
 
-  /** Write a note at the cursor and move on, exactly as a note key does. */
-  insertNote(degree: number): void {
+  /**
+   * Write a note at the cursor and move on, exactly as a note key does.
+   * `len` gives it the chosen note length in ticks; `null` means Auto (remove
+   * any old gate), and omitting `len` leaves the cell's gate alone as typing does.
+   */
+  insertNote(degree: number, len?: number | null): void {
     const cell = this.cellNow();
     if (!cell) return;
     const row = this.cursor.row;
     const track = this.cursor.track;
     cell.note = degree;
     cell.chord = undefined;
+    if (len === null) delete cell.len;
+    else if (len !== undefined) {
+      const gate = this.gateFor(row, len);
+      if (gate !== undefined) cell.len = gate;
+    }
     if (cell.inst === null) cell.inst = this.host.currentInstrument;
     this.spreadChord(row, track, degree);
     this.afterEdit();
@@ -1313,106 +1684,135 @@ export class PatternView {
   }
 
   /**
-   * The tracks a chord of `voices` notes takes from `start`: the writer's track
-   * step, clipped at the last track. A chord that runs out of tracks writes the
-   * voices that fit rather than refusing to write at all.
+   * Write a whole chord into one cell of the selected track, in the writer's
+   * inversion and voicing, and raise that track's voice count to hold every
+   * voice (up to MAX_VOICES). The chord stays on that track, in stacked pitch
+   * columns, and the tracks after it are left alone.
    */
-  chordTracks(voices: number, start: number): number[] {
-    const step = this.host.chordWrite.step;
-    const total = this.host.song.tracks.length;
-    const out: number[] = [];
-    for (let i = 0; i < voices; i++) {
-      const tr = start + i * step;
-      if (tr >= total) break;
-      out.push(tr);
-    }
-    return out;
+  private gateFor(row: number, ticks: number | undefined): number | undefined {
+    if (ticks === undefined) return undefined;
+    const speed = Math.max(1, this.host.song.speed);
+    const lines = this.pattern?.lines ?? row + 1;
+    const room = Math.max(1, (lines - row) * speed);
+    return Math.max(1, Math.min(Math.max(1, Math.round(ticks)), Math.round(room)));
   }
 
-  /**
-   * Write the chosen chord at the cursor, in the inversion, spread and on the
-   * tracks the writer is set to. The root is still the note under the cursor (or
-   * the editor's octave), so moving the chord's tracks does not change its pitch.
-   */
-  writeChordHere(): { written: number; tracks: number[]; voices: number } {
-    const line = this.pattern?.rows[this.cursor.row];
-    if (!line || !this.host.chord) return { written: 0, tracks: [], voices: 0 };
-    const t = this.host.song.tuning;
-    const root = this.chordRoot();
-    const shape = this.chordAt(root);
-    if (!shape) return { written: 0, tracks: [], voices: 0 };
-    const voices = voicedCents(t, root, shape, this.host.chordWrite).length;
-    const start = Math.max(0, this.host.chordWrite.start ?? this.cursor.track);
-    // A polyphonic track takes the whole chord in one cell, so the tracks after
-    // it are left alone.
-    const within = trackVoices(this.host.song.tracks[start]);
-    if (within > 1) {
-      const written = writeChordCell(
-        line,
-        start,
-        root,
-        shape,
-        t,
-        this.host.currentInstrument,
-        this.host.chordWrite,
-        within,
-      );
-      if (written === 0) return { written: 0, tracks: [start], voices };
-      this.afterEdit();
-      this.draw();
-      this.host.onCursor();
-      return { written, tracks: [start], voices };
+  private chordGate(row: number): number | undefined {
+    return this.gateFor(
+      row,
+      noteLengthTicks(this.host.chordWrite.length, this.host.song.speed),
+    );
+  }
+
+  private raiseTrackVoices(track: number, written: number): void {
+    const data = this.host.song.tracks[track];
+    if (!data) return;
+    const had = trackVoices(data);
+    if (written > had) {
+      data.voices = Math.min(MAX_VOICES, written);
+      this.host.onTrackVoices?.(track, trackVoices(data));
     }
-    const tracks = this.chordTracks(voices, start);
-    const written = writeChordTracks(
+  }
+
+  private writeChordOnTrack(
+    line: Cell[],
+    track: number,
+    root: number,
+    shape: ChordShape,
+    row: number,
+  ): { written: number; voices: number } {
+    if (track < 0 || track >= this.host.song.tracks.length) return { written: 0, voices: 0 };
+    const t = this.host.song.tuning;
+    const voices = voicedCents(t, root, shape, this.host.chordWrite).length;
+    if (voices === 0) return { written: 0, voices: 0 };
+    const written = writeChordCell(
       line,
-      tracks,
+      track,
       root,
       shape,
       t,
       this.host.currentInstrument,
       this.host.chordWrite,
+      MAX_VOICES,
+      this.chordGate(row),
     );
-    if (written === 0) return { written: 0, tracks, voices };
-    this.afterEdit();
-    this.draw();
-    this.host.onCursor();
-    return { written, tracks, voices };
+    if (written > 0) this.raiseTrackVoices(track, written);
+    return { written, voices };
   }
 
   /**
-   * Write a chord on a row other than the cursor's. The pickers' record button
-   * uses it: what the pointer rested on is written where the transport is, so
-   * sweeping the ring while the song plays builds the pattern in time.
+   * Write the chosen chord at the cursor on the selected track. The root is the
+   * note under the cursor (or the editor's octave).
+   */
+  writeChordHere(): { written: number; tracks: number[]; voices: number } {
+    const line = this.pattern?.rows[this.cursor.row];
+    if (!line || !this.host.chord) return { written: 0, tracks: [], voices: 0 };
+    const track = Math.max(0, Math.min(this.host.song.tracks.length - 1, this.cursor.track));
+    if (!this.host.song.tracks[track]) return { written: 0, tracks: [], voices: 0 };
+    const root = this.chordRoot();
+    const shape = this.chordAt(root);
+    if (!shape) return { written: 0, tracks: [track], voices: 0 };
+    const { written, voices } = this.writeChordOnTrack(
+      line,
+      track,
+      root,
+      shape,
+      this.cursor.row,
+    );
+    if (written === 0) return { written: 0, tracks: [track], voices };
+    this.afterEdit();
+    this.draw();
+    this.host.onCursor();
+    return { written, tracks: [track], voices };
+  }
+
+  /**
+   * Write held Snail Keys degrees as one chord in the cursor cell. The keys
+   * keep their own order, the cell keeps its instrument, and the track's voice
+   * count rises to fit the chord (up to MAX_VOICES). The cursor then advances
+   * like a note write, so the next chord can land on the next row.
+   */
+  writeHeldChord(degrees: number[]): { written: number; tracks: number[]; voices: number } {
+    const row = this.cursor.row;
+    const line = this.pattern?.rows[row];
+    if (!line || this.host.song.tracks.length === 0) {
+      return { written: 0, tracks: [], voices: 0 };
+    }
+    const track = Math.max(0, Math.min(this.host.song.tracks.length - 1, this.cursor.track));
+    if (!this.host.song.tracks[track]) return { written: 0, tracks: [], voices: 0 };
+    const notes = [
+      ...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0)),
+    ].sort((a, b) => a - b);
+    if (notes.length === 0) return { written: 0, tracks: [track], voices: 0 };
+    const written = writeChordDegrees(
+      line,
+      track,
+      notes,
+      this.host.currentInstrument,
+      MAX_VOICES,
+      this.chordGate(row),
+    );
+    if (written === 0) return { written: 0, tracks: [track], voices: notes.length };
+    this.raiseTrackVoices(track, written);
+    this.afterEdit();
+    this.advance();
+    this.draw();
+    this.host.onCursor();
+    return { written, tracks: [track], voices: notes.length };
+  }
+
+  /**
+   * Write a chord on a row other than the cursor's, still on the selected
+   * track. The pickers' record button uses it: what the pointer rested on is
+   * written where the transport is, so sweeping the ring while the song plays
+   * builds the pattern in time.
    */
   recordChordAt(row: number, shape: ChordShape, root: number): { written: number; voices: number } {
     const line = this.pattern?.rows[row];
     if (!line) return { written: 0, voices: 0 };
-    const t = this.host.song.tuning;
-    const voices = voicedCents(t, root, shape, this.host.chordWrite).length;
-    const start = Math.max(0, this.host.chordWrite.start ?? this.cursor.track);
-    const within = trackVoices(this.host.song.tracks[start]);
-    const written =
-      within > 1
-        ? writeChordCell(
-            line,
-            start,
-            root,
-            shape,
-            t,
-            this.host.currentInstrument,
-            this.host.chordWrite,
-            within,
-          )
-        : writeChordTracks(
-            line,
-            this.chordTracks(voices, start),
-            root,
-            shape,
-            t,
-            this.host.currentInstrument,
-            this.host.chordWrite,
-          );
+    const track = Math.max(0, Math.min(this.host.song.tracks.length - 1, this.cursor.track));
+    if (!this.host.song.tracks[track]) return { written: 0, voices: 0 };
+    const { written, voices } = this.writeChordOnTrack(line, track, root, shape, row);
     if (written === 0) return { written: 0, voices };
     this.afterEdit();
     this.draw();
@@ -1486,8 +1886,9 @@ export class PatternView {
    * The piano roll's rubber passes a degree; clearing a note-off passes none.
    */
   removeNoteAt(row: number, track: number, degree?: number): boolean {
-    const cell = this.pattern?.rows[row]?.[track];
-    if (!cell) return false;
+    const pat = this.pattern;
+    const cell = pat?.rows[row]?.[track];
+    if (!pat || !cell) return false;
     let changed = false;
     if (degree === undefined) {
       if (
@@ -1505,7 +1906,13 @@ export class PatternView {
         changed = true;
       }
     } else {
+      const holds = eraseHolds(pat, [{ row, track, degree }], this.host.song);
+      const restore = pinHolds(pat, holds);
       changed = this.detachNote(row, track, degree);
+      if (!changed) {
+        restore();
+        return false;
+      }
     }
     if (!changed) return false;
     this.afterEdit();
@@ -1518,14 +1925,20 @@ export class PatternView {
    * that is already gone is skipped, so a stale selection cannot resurrect it.
    */
   removeNotesAt(notes: Array<{ row: number; track: number; degree: number }>): number {
+    const pat = this.pattern;
+    if (!pat) return 0;
+    const holds = eraseHolds(pat, notes, this.host.song);
+    const restore = pinHolds(pat, holds);
     let removed = 0;
     for (const n of notes) {
       if (this.detachNote(n.row, n.track, n.degree)) removed++;
     }
-    if (removed) {
-      this.afterEdit();
-      this.draw();
+    if (!removed) {
+      restore();
+      return 0;
     }
+    this.afterEdit();
+    this.draw();
     return removed;
   }
 
@@ -1585,29 +1998,59 @@ export class PatternView {
     if (target.includes(toDegree)) {
       // The destination already sounds this pitch, so the move only lifts the
       // voice from where it was; a duplicate voice would draw as one bar.
-      this.detachNote(fromRow, fromTrack, fromDegree);
+      const holds = moveHolds(
+        pat,
+        { row: fromRow, track: fromTrack, degree: fromDegree },
+        { row: toRow, track: toTrack, degree: toDegree },
+        this.host.song,
+      );
+      const restore = pinHolds(pat, holds);
+      if (!this.detachNote(fromRow, fromTrack, fromDegree)) {
+        restore();
+        return false;
+      }
       this.afterEdit();
       this.draw();
       return true;
     }
-    const voices = trackVoices(this.host.song.tracks[toTrack]);
     const inst = to.inst ?? from.inst ?? this.host.currentInstrument;
-    // A move carries the gate with it. Capture it before detaching, because the
-    // empty source cell is cleared as the last voice leaves.
+    // A move carries the duration with it. Capture timing before applying any
+    // hold or detaching, because an empty source cell is cleared as the last
+    // voice leaves and a hold on a chord cell must not be copied to the
+    // destination. An untagged source becomes an explicit gate of its current
+    // drawn length, so dropping a bar somewhere else does not resize it to the
+    // destination's next event. A full chord cell is replaced, not joined, so
+    // it takes the moved voice's timing and keeps the source length too.
     const timing = { at: from.at, len: from.len, dup: from.dup };
-    const targetWasEmpty = target.length === 0;
-    this.detachNote(fromRow, fromTrack, fromDegree);
-    if (targetWasEmpty || voices === 1) {
-      to.at = timing.at;
-      to.len = timing.len;
-      to.dup = timing.dup;
+    const projected = projectMove(
+      pat,
+      this.host.song,
+      { row: fromRow, track: fromTrack, degree: fromDegree },
+      { row: toRow, track: toTrack, degree: toDegree },
+    );
+    if (!projected) return false;
+    const joins = projected.joins;
+    const holds = moveHolds(
+      pat,
+      { row: fromRow, track: fromTrack, degree: fromDegree },
+      { row: toRow, track: toTrack, degree: toDegree },
+      this.host.song,
+    );
+    const restore = pinHolds(pat, holds);
+    if (!this.detachNote(fromRow, fromTrack, fromDegree)) {
+      restore();
+      return false;
     }
-    if (to.note === null || to.note < 0 || target.length >= voices) {
-      // An empty cell, or a monophonic one already sounding: the moved note is
-      // the cell's note, as typing over it would be. A drag can always land
-      // somewhere, and one undo puts the old note back.
+    if (!joins) {
+      to.at = timing.at;
+      to.len = projected.len;
+      to.dup = timing.dup;
+      // An empty cell, a monophonic one already sounding, or a full chord:
+      // the moved note becomes the cell's note, as typing over it would be. A
+      // drag can always land somewhere, and one undo puts the old note back.
       to.note = Math.round(toDegree);
       to.chord = undefined;
+      to.voiceSpan = undefined;
     } else {
       to.chord = [...(to.chord ?? []), Math.round(toDegree)];
     }
@@ -1622,11 +2065,16 @@ export class PatternView {
    * without moving the cursor: the spiral keys' record button while the
    * transport runs.
    */
-  recordNoteAt(row: number, degree: number): boolean {
+  recordNoteAt(row: number, degree: number, len?: number | null): boolean {
     const cell = this.pattern?.rows[row]?.[this.cursor.track];
     if (!cell) return false;
     cell.note = degree;
     cell.chord = undefined;
+    if (len === null) delete cell.len;
+    else if (len !== undefined) {
+      const gate = this.gateFor(row, len);
+      if (gate !== undefined) cell.len = gate;
+    }
     if (cell.inst === null) cell.inst = this.host.currentInstrument;
     this.afterEdit();
     this.draw();
@@ -1689,17 +2137,14 @@ export class PatternView {
     // The in-scale shape is rebuilt where it lands: it is the scale over that
     // root, not the chord it happened to be over the cursor.
     const at = shape.id === SCALE_CHORD_ID ? scaleChord(t, root) : shape;
-    if (!at) return { ...target, written: 0, tracks: [], voices: 0 };
-    const voices = voicedCents(t, root, at, this.host.chordWrite).length;
-    const tracks = this.chordTracks(voices, target.track);
-    const written = writeChordTracks(
+    const tracks = [target.track];
+    if (!at) return { ...target, written: 0, tracks, voices: 0 };
+    const { written, voices } = this.writeChordOnTrack(
       line,
-      tracks,
+      target.track,
       root,
       at,
-      t,
-      this.host.currentInstrument,
-      this.host.chordWrite,
+      target.row,
     );
     if (written === 0) return { ...target, written: 0, tracks, voices };
     // The cursor follows the drop, so the next typed note lands where the chord
@@ -1777,43 +2222,14 @@ export class PatternView {
   }
 
   /**
-   * Spread the chosen chord from a typed root into the following tracks of the
-   * row, replacing the notes there. Filling empty cells only, as it used to,
-   * meant a chord typed over a busy row could leave no trace at all.
+   * Write the chosen chord where a root was typed: the whole chord goes into
+   * that row's cell on the same track, raising the track's voice count to fit.
    */
   private spreadChord(row: number, track: number, root: number): void {
     const shape = this.chordAt(root);
     const line = this.pattern?.rows[row];
     if (!shape || !line) return;
-    const t = this.host.song.tuning;
-    // A typed root is the chord's bass, so the chord starts on the track it was
-    // typed on — the writer's track setting only decides the tracks from there.
-    const voices = voicedCents(t, root, shape, this.host.chordWrite).length;
-    // A track that holds a chord keeps it in its own cell: no second track, and
-    // no second note column, for something one track can sound.
-    const within = trackVoices(this.host.song.tracks[track]);
-    if (within > 1) {
-      writeChordCell(
-        line,
-        track,
-        root,
-        shape,
-        t,
-        this.host.currentInstrument,
-        this.host.chordWrite,
-        within,
-      );
-      return;
-    }
-    writeChordTracks(
-      line,
-      this.chordTracks(voices, track),
-      root,
-      shape,
-      t,
-      this.host.currentInstrument,
-      this.host.chordWrite,
-    );
+    this.writeChordOnTrack(line, track, root, shape, row);
   }
 
   /* ------------------------------------------------------------ block edits */
@@ -2078,10 +2494,10 @@ export class PatternView {
     this.draw();
   }
 
-  private copy(): void {
+  private selectedCells(): Cell[][] | null {
     const sel = this.selection();
     const pat = this.pattern;
-    if (!sel || !pat) return;
+    if (!sel || !pat) return null;
     const block: Cell[][] = [];
     for (let r = sel.r0; r <= sel.r1; r++) {
       const line: Cell[] = [];
@@ -2090,7 +2506,267 @@ export class PatternView {
       }
       block.push(line);
     }
+    return block;
+  }
+
+  private copy(): void {
+    const block = this.selectedCells();
+    if (!block) return;
     this.clipboard = block;
+    const rows = block.length;
+    const tracks = block[0]?.length ?? 0;
+    this.host.onStatus(`Copied ${rows} × ${tracks} block`);
+  }
+
+  /** Cut copies the whole selected cells, then blanks them in one undo step. */
+  private cut(): void {
+    const block = this.selectedCells();
+    const sel = this.selection();
+    const pat = this.pattern;
+    if (!block || !sel || !pat) return;
+    let cleared = 0;
+    for (let r = sel.r0; r <= sel.r1; r++) {
+      const row = pat.rows[r];
+      if (!row) continue;
+      for (let t = sel.t0; t <= sel.t1; t++) {
+        if (row[t] && hasCellData(row[t]!)) cleared++;
+      }
+    }
+    if (cleared === 0) {
+      this.host.onStatus('Nothing to cut in the selection');
+      return;
+    }
+    this.clipboard = block;
+    for (let r = sel.r0; r <= sel.r1; r++) {
+      const row = pat.rows[r];
+      if (!row) continue;
+      for (let t = sel.t0; t <= sel.t1; t++) row[t] = emptyCell();
+    }
+    this.afterEdit();
+    this.draw();
+    this.host.onStatus(`Cut ${cleared} cell(s)`);
+  }
+
+  /**
+   * Insert or delete a row at the cursor. The pattern keeps its length: rows
+   * past the end fall off, and the freed end is blank. A single track shifts
+   * only its own cell column; all-tracks shifts whole rows.
+   */
+  private editRow(mode: 'insert-track' | 'insert-all' | 'delete-track' | 'delete-all'): void {
+    const pat = this.pattern;
+    if (!pat) return;
+    const lines = pat.rows.length;
+    const row = Math.max(0, Math.min(lines - 1, this.cursor.row));
+    const track = Math.max(0, Math.min(this.tracks - 1, this.cursor.track));
+    const insert = mode === 'insert-track' || mode === 'insert-all';
+    const all = mode === 'insert-all' || mode === 'delete-all';
+    let changed = false;
+    if (all) {
+      outer: for (let r = row; r < lines; r++) {
+        for (let t = 0; t < this.tracks; t++) {
+          const cell = pat.rows[r]?.[t];
+          if (cell && !isBlank(cell)) {
+            changed = true;
+            break outer;
+          }
+        }
+      }
+      if (changed) {
+        if (insert) {
+          for (let r = lines - 1; r > row; r--) {
+            pat.rows[r] = pat.rows[r - 1]!.map((cell) => cloneCell(cell));
+          }
+          pat.rows[row] = Array.from({ length: this.tracks }, () => emptyCell());
+        } else {
+          for (let r = row; r < lines - 1; r++) {
+            pat.rows[r] = pat.rows[r + 1]!.map((cell) => cloneCell(cell));
+          }
+          pat.rows[lines - 1] = Array.from({ length: this.tracks }, () => emptyCell());
+        }
+      }
+    } else {
+      for (let r = row; r < lines; r++) {
+        const cell = pat.rows[r]?.[track];
+        if (cell && !isBlank(cell)) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        if (insert) {
+          for (let r = lines - 1; r > row; r--) {
+            pat.rows[r]![track] = cloneCell(pat.rows[r - 1]?.[track] ?? emptyCell());
+          }
+          pat.rows[row]![track] = emptyCell();
+        } else {
+          for (let r = row; r < lines - 1; r++) {
+            pat.rows[r]![track] = cloneCell(pat.rows[r + 1]?.[track] ?? emptyCell());
+          }
+          pat.rows[lines - 1]![track] = emptyCell();
+        }
+      }
+    }
+    if (!changed) {
+      this.host.onStatus(insert ? 'Insert row: nothing below to move' : 'Delete row: the rows below are already empty');
+      return;
+    }
+    this.cursor.row = row;
+    this.cursor.track = track;
+    this.anchor = { row, track };
+    this.afterEdit();
+    this.ensureVisible(row);
+    this.draw();
+    this.host.onCursor();
+    if (insert) {
+      this.host.onStatus(all ? `Inserted empty row at row ${row} on all tracks` : `Inserted empty row at row ${row} on track ${track + 1}`);
+    } else {
+      this.host.onStatus(all ? `Deleted row ${row} on all tracks` : `Deleted row ${row} on track ${track + 1}`);
+    }
+  }
+
+  /**
+   * Duplicate the selected cell at the next edit step, or the selected block
+   * directly below itself. The whole cell is cloned, timing and chord included.
+   */
+  private duplicate(): void {
+    const sel = this.selection();
+    const pat = this.pattern;
+    if (!sel || !pat) return;
+    const lines = pat.rows.length;
+    const rows = sel.r1 - sel.r0 + 1;
+    const tracks = sel.t1 - sel.t0 + 1;
+    if (rows === 1 && tracks === 1) {
+      const source = pat.rows[sel.r0]?.[sel.t0];
+      const step = Math.max(1, Math.max(0, Math.round(this.host.step)));
+      const target = Math.min(lines - 1, sel.r0 + step);
+      if (!source || !hasCellData(source)) {
+        this.host.onStatus('Duplicate: the cell is empty');
+        return;
+      }
+      if (target <= sel.r0) {
+        this.host.onStatus('Duplicate: no room below the cursor row');
+        return;
+      }
+      const replaced = Boolean(pat.rows[target]?.[sel.t0] && hasCellData(pat.rows[target]![sel.t0]!));
+      pat.rows[target]![sel.t0] = cloneCell(source);
+      this.cursor = { row: target, track: sel.t0, col: this.cursor.col };
+      this.anchor = { row: target, track: sel.t0 };
+      this.ensureVisible(target);
+      this.afterEdit();
+      this.draw();
+      this.host.onCursor();
+      this.host.onStatus(replaced ? `Duplicated cell to row ${target} (overwrites)` : `Duplicated cell to row ${target}`);
+      return;
+    }
+    const start = sel.r1 + 1;
+    if (start >= lines) {
+      this.host.onStatus('Duplicate: the selection ends at the last row');
+      return;
+    }
+    const block = this.selectedCells();
+    if (!block || !block.some((line) => line.some((cell) => hasCellData(cell)))) {
+      this.host.onStatus('Duplicate: the block is empty');
+      return;
+    }
+    let written = 0;
+    for (let r = 0; r < block.length; r++) {
+      const dst = start + r;
+      if (dst >= lines) break;
+      for (let t = 0; t < block[r]!.length; t++) {
+        pat.rows[dst]![sel.t0 + t] = cloneCell(block[r]![t]!);
+      }
+      written++;
+    }
+    if (written === 0) {
+      this.host.onStatus('Duplicate: the selection ends at the last row');
+      return;
+    }
+    const clipped = block.length - written;
+    this.anchor = { row: start, track: sel.t0 };
+    this.cursor = { row: start + written - 1, track: sel.t1, col: this.cursor.col };
+    this.ensureVisible(this.cursor.row);
+    this.afterEdit();
+    this.draw();
+    this.host.onCursor();
+    this.host.onStatus(
+      clipped > 0
+        ? `Duplicated ${written} row(s) at row ${start} — ${clipped} row(s) clipped at the pattern end`
+        : `Duplicated ${written} row(s) at row ${start}`,
+    );
+  }
+
+  /** Add or remove one note column (voice) on the cursor track. */
+  private changeNoteColumns(delta: number): void {
+    const track = this.cursor.track;
+    const data = this.host.song.tracks[track];
+    if (!data) return;
+    const before = trackVoices(data);
+    const next = Math.max(1, Math.min(MAX_VOICES, before + delta));
+    const label = `Track ${String(track + 1).padStart(2, '0')}`;
+    if (next === before) {
+      this.host.onStatus(`${label}: already at ${next} note column(s)`);
+      return;
+    }
+    data.voices = next;
+    this.host.onTrackVoices?.(track, next);
+    this.host.onEdited();
+    this.host.onStatus(`${label}: ${next} note column(s)`);
+  }
+
+  /** Mute or solo the cursor track from the grid. */
+  private toggleTrackMix(kind: 'mute' | 'solo'): void {
+    const track = this.cursor.track;
+    const t = this.host.song.tracks[track];
+    if (!t) return;
+    const label = `Track ${String(track + 1).padStart(2, '0')}`;
+    if (kind === 'mute') {
+      if (t.freeze) t.freeze.wasMuted = !t.freeze.wasMuted;
+      else t.mute = !t.mute;
+      const muted = t.freeze ? Boolean(t.freeze.wasMuted) : Boolean(t.mute);
+      this.refreshHeads();
+      this.host.onEdited();
+      this.host.onStatus(muted ? `${label}: muted` : `${label}: unmuted`);
+    } else {
+      t.solo = !t.solo;
+      this.refreshHeads();
+      this.host.onEdited();
+      this.host.onStatus(t.solo ? `${label}: solo on` : `${label}: solo off`);
+    }
+  }
+
+  private selectTrack(): void {
+    const pat = this.pattern;
+    if (!pat) return;
+    this.anchor = { row: 0, track: this.cursor.track };
+    this.cursor.row = pat.lines - 1;
+    this.ensureVisible(this.cursor.row);
+    this.draw();
+    this.host.onCursor();
+    this.host.onStatus(`Selected track ${this.cursor.track + 1}`);
+  }
+
+  private selectRow(): void {
+    const pat = this.pattern;
+    if (!pat) return;
+    this.anchor = { row: this.cursor.row, track: 0 };
+    this.cursor.track = this.tracks - 1;
+    this.draw();
+    this.host.onCursor();
+    this.host.onStatus(`Selected row ${this.cursor.row}`);
+  }
+
+  private collapseSelection(): void {
+    this.anchor = { row: this.cursor.row, track: this.cursor.track };
+    this.draw();
+    this.host.onCursor();
+    this.host.onStatus('Selection cleared');
+  }
+
+  private stepBy(delta: number): void {
+    if (!this.host.setStep) return;
+    const next = Math.max(0, Math.min(16, this.host.step + delta));
+    this.host.setStep(next);
+    this.host.onStatus(`Edit step ${next}`);
   }
 
   private paste(): void {

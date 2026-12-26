@@ -35,6 +35,8 @@ export class WorkflowGuide {
   private body: HTMLElement | null = null;
   private tab: GuideTab = 'workflow';
   private step = 0;
+  /** Which image map the Keymap tab shows; null means follow the platform. */
+  private mapPlatform: 'mac' | 'pc' | null = null;
 
   constructor(private host: GuideHost) {}
 
@@ -42,7 +44,8 @@ export class WorkflowGuide {
     return this.root !== null;
   }
 
-  show(): void {
+  show(tab?: GuideTab): void {
+    if (tab) this.tab = tab;
     if (this.root) {
       this.render();
       return;
@@ -201,6 +204,43 @@ export class WorkflowGuide {
   private renderKeymap(body: HTMLElement): void {
     const main = el('article', 'workflow-manual');
     main.appendChild(el('p', 'workflow-lead', 'The full keyboard map. The same table is generated into docs/KEYMAP.md.'));
+
+    const probe = (navigator.platform || navigator.userAgent || '').toLowerCase();
+    let platform: 'mac' | 'pc' = this.mapPlatform ?? (probe.includes('mac') || probe.includes('iphone') || probe.includes('ipad') ? 'mac' : 'pc');
+    const maps = el('div', 'workflow-maps');
+    const bar = el('div', 'workflow-map-bar');
+    bar.append(el('span', 'workflow-map-label', 'Keyboard maps'));
+    const macBtn = el('button', 'workflow-map-tab', 'Mac');
+    const pcBtn = el('button', 'workflow-map-tab', 'PC');
+    const open = el('a', 'workflow-map-open', 'Open full size');
+    open.target = '_blank';
+    open.rel = 'noopener';
+    bar.append(macBtn, pcBtn, el('span', 'grow'), open);
+    const img = el('img', 'workflow-map-img');
+    const hint = el('p', 'workflow-map-hint', 'Every key and combination that edits the pattern. Modifier keys are colour-coded; the cards below list the exact actions.');
+    hint.classList.add('dim');
+    const paint = () => {
+      const src = `/keyboard-map-${platform}.svg`;
+      img.src = src;
+      img.alt = platform === 'mac' ? 'Mac keyboard map' : 'PC keyboard map';
+      open.href = src;
+      macBtn.classList.toggle('active', platform === 'mac');
+      pcBtn.classList.toggle('active', platform === 'pc');
+    };
+    macBtn.onclick = () => {
+      platform = 'mac';
+      this.mapPlatform = 'mac';
+      paint();
+    };
+    pcBtn.onclick = () => {
+      platform = 'pc';
+      this.mapPlatform = 'pc';
+      paint();
+    };
+    paint();
+    maps.append(bar, img, hint);
+    main.appendChild(maps);
+
     for (const group of KEYMAP_GROUPS) {
       const section = el('section', 'manual-step');
       section.appendChild(el('h4', '', group.title));

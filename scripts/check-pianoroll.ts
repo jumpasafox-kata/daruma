@@ -1,20 +1,30 @@
 // The piano roll's head handle moves an event between rows, not just the
 // micro-time inside one row. These are the placements that must stay stable:
 // earlier, later, the previous/next event limits, swing, and the fixed tail.
-import { relocateEvent } from '../src/pattern';
+import {
+  barEndAt,
+  barGateAt,
+  eraseHolds,
+  gateBeforeAdd,
+  gateBeforeRow,
+  moveHolds,
+  pinGate,
+  pinHolds,
+  projectMove,
+  relocateEvent,
+  retriggerGate,
+  startResizeHolds,
+} from '../src/pattern';
 import {
   attackRowOnClick,
   barAtPoint,
-  barEndAt,
   drawArmed,
   drawnEnd,
-  gateBeforeAdd,
-  pinGate,
   planStartPlacement,
-  retriggerGate,
   timeEdgeAt,
   type Bar,
 } from '../src/pianoroll';
+import { PatternView } from '../src/pattern';
 import {
   DEFAULT_TRACK_VOICES,
   MAX_VOICES,
@@ -208,9 +218,102 @@ function eventPattern(): Pattern {
   check('a drawn gate shortens the default', drawnEnd(4, 6, 6, 32) === 6);
   check('a drawn gate keeps one tick', close(drawnEnd(4, 2, 6, 32), 4 + 1 / 6));
   check('a drawn gate stops at the pattern end', drawnEnd(4, 99, 6, 32) === 32);
+  // The length snaps to ticks from the head itself, so a fractional start keeps
+  // the exact gate the drag preview showed instead of drifting to absolute ticks.
+  check('a fractional head snaps relative to itself', close(drawnEnd(2.4, 4.1, 6, 32), 2.4 + 10 / 6));
+  check('a snapped fractional head lands on a whole tick length', close((drawnEnd(2.4, 4.1, 6, 32) - 2.4) * 6, 10));
+  {
+    const start = 0.4 / 6;
+    const end = drawnEnd(start, 99, 6, 32);
+    check('a fractional tail drag clamps at the pattern end', end <= 32 && close((end - start) * 6, 191));
+  }
   // A shaky click keeps the tracker's default; a deliberate drag arms it.
   check('a shaky draw is still a click', !drawArmed(100, 106));
   check('a deliberate draw arms', drawArmed(100, 120));
+}
+
+{
+  // Moving a bar in the scroll carries its source length as an explicit gate,
+  // clamped by the room from its new row to the pattern end.
+  const makeView = (pat: Pattern, configure?: (song: ReturnType<typeof blankSong>) => void): PatternView => {
+    const song = blankSong();
+    song.speed = 6;
+    song.patterns = [pat];
+    configure?.(song);
+    const view = Object.create(PatternView.prototype) as PatternView & { host: unknown };
+    (view as unknown as { host: unknown }).host = {
+      song,
+      patternIndex: 0,
+      currentInstrument: 0,
+      onEdited: () => {},
+      onCursor: () => {},
+      onStatus: () => {},
+    };
+    (view as unknown as { draw: () => void }).draw = () => {};
+    return view;
+  };
+  const pat = makePattern(1, 32, 'move-length');
+  pat.rows[8]![0]!.note = 0;
+  pat.rows[16]![0]!.note = 4;
+  const view = makeView(pat);
+  check('moving an untagged bar succeeds', view.moveNoteAt(8, 0, 0, 0, 0, 0));
+  check('the moved bar keeps its source length', pat.rows[0]![0]!.len === 48);
+  check('the moved bar has its old pitch', pat.rows[0]![0]!.note === 0);
+  check('the source row is empty after the move', pat.rows[8]![0]!.note === null);
+  const clampPat = makePattern(1, 32, 'move-clamp');
+  clampPat.rows[24]![0]!.note = 0;
+  const clampView = makeView(clampPat);
+  check('moving the last bar succeeds', clampView.moveNoteAt(24, 0, 0, 30, 0, 0));
+  check('the moved last bar stops at the pattern end', clampPat.rows[30]![0]!.len === 12);
+
+  // A full polyphonic destination is replaced, not joined: the moved voice
+  // keeps its source length instead of inheriting the destination's old gate.
+  const fullPat = makePattern(2, 32, 'move-full');
+  fullPat.rows[8]![0]!.note = 0;
+  fullPat.rows[16]![0]!.note = 2;
+  fullPat.rows[4]![1]!.note = 10;
+  fullPat.rows[4]![1]!.chord = [12];
+  fullPat.rows[4]![1]!.len = 5;
+  const fullView = makeView(fullPat, (song) => {
+    song.tracks[1]!.voices = 2;
+  });
+  check('moving onto a full polyphonic cell succeeds', fullView.moveNoteAt(8, 0, 0, 4, 1, 20));
+  check(
+    'the moved voice replaces the chord and keeps its source length',
+    fullPat.rows[4]![1]!.note === 20 &&
+      fullPat.rows[4]![1]!.chord === undefined &&
+      fullPat.rows[4]![1]!.len === 48,
+  );
+
+  // The carry clamp counts the destination row's swing and micro-time, and
+  // the drag projection reports the same end the drop commits.
+  const swingPat = makePattern(1, 32, 'move-swing');
+  swingPat.rows[0]![0]!.note = 0;
+  swingPat.rows[0]![0]!.len = 24;
+  const swingView = makeView(swingPat, (song) => {
+    song.tracks[0]!.swing = 0.5;
+  });
+  const swingSong = (swingView as unknown as { host: { song: ReturnType<typeof blankSong> } }).host.song;
+  const swingProjection = projectMove(
+    swingPat,
+    swingSong,
+    { row: 0, track: 0, degree: 0 },
+    { row: 31, track: 0, degree: 4 },
+  );
+  check(
+    'a swung last-row drop clamps the dragged bar at the pattern end',
+    swingProjection?.joins === false &&
+      swingProjection.len === 4 &&
+      close(swingProjection.end, 31 + 1.5 / 6 + 4 / 6) &&
+      swingProjection.end <= 32 + 1e-9,
+  );
+  check('moving a long bar to a swung last row succeeds', swingView.moveNoteAt(0, 0, 0, 31, 0, 4));
+  check(
+    'the moved bar ends where the ghost projected',
+    swingPat.rows[31]![0]!.len === 4 &&
+      close(barEndAt(swingPat, 0, 31, swingSong), swingProjection!.end) &&
+      barEndAt(swingPat, 0, 31, swingSong) <= 32 + 1e-9,
+  );
 }
 
 {
@@ -266,7 +369,8 @@ function eventPattern(): Pattern {
   const gated = makePattern(1, 32, 'gate-target');
   gated.rows[4]![0]!.note = 0;
   gated.rows[8]![0]!.note = -1;
-  check('a note-off target is not held', gateBeforeAdd(gated, 0, 8, song) === null);
+  const overGate = gateBeforeAdd(gated, 0, 8, song);
+  check('replacing a note-off holds the bar above', overGate?.row === 4 && overGate.len === 24);
   const retrigger = makePattern(1, 32, 'retrigger');
   retrigger.rows[4]![0]!.note = 0;
   retrigger.rows[4]![0]!.len = 48;
@@ -279,17 +383,24 @@ function eventPattern(): Pattern {
   monoSource.rows[4]![0]!.note = 0;
   monoSource.rows[4]![0]!.inst = 0;
   monoSource.rows[12]![0]!.note = 4;
-  check('a mono instrument is not held', gateBeforeAdd(monoSource, 0, 8, monoInst) === null);
+  check(
+    'a mono instrument still holds the bar above',
+    gateBeforeAdd(monoSource, 0, 8, monoInst)?.row === 4 &&
+      gateBeforeAdd(monoSource, 0, 8, monoInst)?.len === 48,
+  );
   monoSource.rows[4]![0]!.inst = null;
   monoInst.tracks[0]!.inst = 0;
-  check('a mono track route is not held', gateBeforeAdd(monoSource, 0, 8, monoInst) === null);
+  check(
+    'a mono track route still holds the bar above',
+    gateBeforeAdd(monoSource, 0, 8, monoInst)?.len === 48,
+  );
   const mono = blankSong();
   mono.speed = 6;
   mono.tracks[0]!.voices = 1;
   const one = makePattern(1, 32, 'gate-mono');
   one.rows[4]![0]!.note = 0;
   one.rows[12]![0]!.note = 4;
-  check('a mono track is not held', gateBeforeAdd(one, 0, 8, mono) === null);
+  check('a one-voice track still holds the bar above', gateBeforeAdd(one, 0, 8, mono)?.len === 48);
   const full = blankSong();
   full.speed = 6;
   full.tracks[0]!.voices = 2;
@@ -297,7 +408,7 @@ function eventPattern(): Pattern {
   chord.rows[4]![0]!.note = 0;
   chord.rows[4]![0]!.chord = [4];
   chord.rows[12]![0]!.note = 8;
-  check('a full source chord is not held', gateBeforeAdd(chord, 0, 8, full) === null);
+  check('a full source chord still holds the bar above', gateBeforeAdd(chord, 0, 8, full)?.len === 48);
   const gateCell = emptyCell();
   gateCell.note = 0;
   const undoGate = pinGate(gateCell, 48);
@@ -327,6 +438,124 @@ function eventPattern(): Pattern {
       return retriggerGate(retrigger, 0, 4, 8, song) === null;
     })(),
   );
+}
+
+{
+  // Every roll edit that moves or removes an event boundary keeps the note
+  // before it at its current end, so editing one note never changes another.
+  const song = blankSong();
+  song.speed = 6;
+  const chain = makePattern(1, 32, 'edit-holds');
+  chain.rows[4]![0]!.note = 0;
+  chain.rows[8]![0]!.note = 4;
+  const beforeErase = gateBeforeRow(chain, 0, 8, song);
+  check(
+    'the bar before an erased event keeps its end',
+    beforeErase?.row === 4 && beforeErase.len === 24,
+  );
+  const skipped = gateBeforeRow(chain, 0, 12, song, 8);
+  check('a skipped row does not hide the previous note', skipped?.row === 4 && skipped.len === 24);
+
+  const erased = eraseHolds(chain, [{ row: 8, track: 0, degree: 4 }], song);
+  check(
+    'erasing a note holds the note before it',
+    erased.length === 1 && erased[0]!.row === 4 && erased[0]!.track === 0 && erased[0]!.len === 24,
+  );
+  const chordRow = makePattern(1, 32, 'erase-chord');
+  chordRow.rows[4]![0]!.note = 0;
+  chordRow.rows[8]![0]!.note = 4;
+  chordRow.rows[8]![0]!.chord = [7];
+  check(
+    'erasing one chord voice does not change the bar above',
+    eraseHolds(chordRow, [{ row: 8, track: 0, degree: 4 }], song).length === 0,
+  );
+  const chordErase = eraseHolds(
+    chordRow,
+    [
+      { row: 8, track: 0, degree: 4 },
+      { row: 8, track: 0, degree: 7 },
+    ],
+    song,
+  );
+  check(
+    'erasing the last chord voice holds the bar above',
+    chordErase.length === 1 && chordErase[0]!.row === 4 && chordErase[0]!.len === 24,
+  );
+  const restoreErase = pinHolds(chain, erased);
+  check('a hold pins the previous gate', chain.rows[4]![0]!.len === 24);
+  restoreErase();
+  check('restoring a hold clears the gate', chain.rows[4]![0]!.len === undefined);
+
+  const moving = makePattern(1, 32, 'move-holds');
+  moving.rows[4]![0]!.note = 0;
+  moving.rows[8]![0]!.note = 4;
+  const movedDown = moveHolds(
+    moving,
+    { row: 8, track: 0, degree: 4 },
+    { row: 12, track: 0, degree: 4 },
+    song,
+  );
+  check(
+    'moving the next note down holds the bar above',
+    movedDown.length === 1 && movedDown[0]!.row === 4 && movedDown[0]!.len === 24,
+  );
+  check(
+    'a pitch-only move does not need a hold',
+    moveHolds(moving, { row: 8, track: 0, degree: 4 }, { row: 8, track: 0, degree: 5 }, song).length === 0,
+  );
+  const movedUp = moveHolds(
+    moving,
+    { row: 8, track: 0, degree: 4 },
+    { row: 2, track: 0, degree: 4 },
+    song,
+  );
+  check(
+    'moving before the bar above keeps the bar',
+    movedUp.length === 1 && movedUp[0]!.row === 4 && movedUp[0]!.len === 24,
+  );
+  const movingChord = makePattern(1, 32, 'move-chord');
+  movingChord.rows[4]![0]!.note = 0;
+  movingChord.rows[4]![0]!.chord = [4];
+  const chordMove = moveHolds(
+    movingChord,
+    { row: 4, track: 0, degree: 4 },
+    { row: 16, track: 0, degree: 4 },
+    song,
+  );
+  check(
+    'moving a chord voice later holds the remaining voices',
+    chordMove.length === 1 && chordMove[0]!.row === 4 && chordMove[0]!.len === 168,
+  );
+
+  const resized = makePattern(1, 32, 'resize-holds');
+  resized.rows[4]![0]!.note = 0;
+  resized.rows[8]![0]!.note = 4;
+  const timed = startResizeHolds(resized, 8, 0, 8, song);
+  check(
+    'a micro-time head resize holds the bar above',
+    timed.length === 1 && timed[0]!.row === 4 && timed[0]!.len === 24,
+  );
+  const relocated = startResizeHolds(resized, 8, 0, 12, song);
+  check(
+    'a relocated head holds the bar above',
+    relocated.length === 1 && relocated[0]!.row === 4 && relocated[0]!.len === 24,
+  );
+
+  // An attack on one voice of a chord must not cut the other voices' bar.
+  const chordSource = makePattern(1, 32, 'attack-chord');
+  chordSource.rows[1]![0]!.note = 0;
+  chordSource.rows[1]![0]!.chord = [4];
+  const chordGate = barGateAt(chordSource, 0, 1, song);
+  check(
+    'an attack on a chord holds the whole chord bar',
+    chordGate?.row === 1 && chordGate.len === 186,
+  );
+  pinGate(chordSource.rows[1]![0]!, chordGate!.len);
+  chordSource.rows[4]![0]!.note = 0;
+  check('the chord bar keeps its end after the attack', barEndAt(chordSource, 0, 1, song) === 32);
+  check('the attack bar starts on its own row', barEndAt(chordSource, 0, 4, song) === 32);
+  chordSource.rows[1]![0]!.len = 60;
+  check('an explicit chord gate needs no extra hold', barGateAt(chordSource, 0, 1, song) === null);
 }
 
 {

@@ -331,6 +331,12 @@ export interface FxDevice {
   trail?: number;
   scale?: number;
   swapXY?: boolean;
+  /** Lissajous: explicit ink and screen colours (#rrggbb). Missing means the
+   *  colour grid for the ink and the theme's pattern background for the screen. */
+  fg?: string;
+  bg?: string;
+  /** Lissajous: show the centre crosshair lines behind the figure. Default true. */
+  crosshair?: boolean;
 }
 
 /* The scopes' scales. The host analyses a 512-sample window, so the pad's time
@@ -382,16 +388,39 @@ export const LISSAJOUS_PRESETS: Array<{
   { name: 'Beam', values: { hue: 0.34, level: 0.82, drawMode: 4, trail: 0.58 } },
 ];
 
-/** A lissajous device's colour, drawing mode and size, with the defaults a
- *  project saved before the device existed gets. */
-export function lissajousFields(dev: FxDevice): {
+/** A stored #rrggbb colour in lower case, or undefined when it is not valid. */
+export function hexColour(value: unknown): string | undefined {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
+}
+
+/** The fields lissajousFields reads: a device or a raw object from a project. */
+export interface LissajousSource {
+  hue?: unknown;
+  level?: unknown;
+  drawMode?: unknown;
+  trail?: unknown;
+  scale?: unknown;
+  swapXY?: unknown;
+  fg?: unknown;
+  bg?: unknown;
+  crosshair?: unknown;
+}
+
+export interface LissajousFields {
   hue: number;
   level: number;
   mode: number;
   trail: number;
   scale: number;
   swap: boolean;
-} {
+  fg?: string;
+  bg?: string;
+  crosshair: boolean;
+}
+
+/** A lissajous device's colour, drawing mode and size, with the defaults a
+ *  project saved before the device existed gets. */
+export function lissajousFields(dev: LissajousSource): LissajousFields {
   return {
     hue: clamp(Number(dev.hue), 0, 1, LISSAJOUS_PRESETS[0]!.values.hue),
     level: clamp(Number(dev.level), 0, 1, LISSAJOUS_PRESETS[0]!.values.level),
@@ -400,6 +429,9 @@ export function lissajousFields(dev: FxDevice): {
     trail: clamp(Number(dev.trail), 0, 0.92, LISSAJOUS_PRESETS[0]!.values.trail),
     scale: clamp(Number(dev.scale), 0.2, 3, 1),
     swap: dev.swapXY === true,
+    fg: hexColour(dev.fg),
+    bg: hexColour(dev.bg),
+    crosshair: dev.crosshair !== false,
   };
 }
 
@@ -488,6 +520,7 @@ export function makeDevice(kind: FxKind): FxDevice {
     ...LISSAJOUS_PRESETS[0]!.values,
     scale: 1,
     swapXY: false,
+    crosshair: true,
   };
 }
 
@@ -582,6 +615,7 @@ export function parseChain(raw: unknown): FxDevice[] {
     const kind = migrateKind(o.kind);
     if (!kind) continue;
     const base = makeDevice(kind);
+    const look = lissajousFields(o);
     // The device this came from held one resonance, one sweep depth and three
     // cutoffs; each band takes those numbers, so an old project sounds the same
     // through the new bands.
@@ -693,6 +727,18 @@ export function parseChain(raw: unknown): FxDevice[] {
       gateSync: Math.round(
         clamp(Number(o.gateSync), 0, SYNC_RATES.length - 1, nearestSync(clamp(Number(o.rate), 0.05, 40, 3.2))),
       ),
+      // Display-only devices keep their settings across save, load and undo.
+      span: clamp(Number(o.span), SCOPE_SPAN_MIN, SCOPE_SPAN_MAX, base.span ?? SCOPE_SPAN_MAX),
+      traceGain: clamp(Number(o.traceGain), SCOPE_GAIN_MIN, SCOPE_GAIN_MAX, base.traceGain ?? 1),
+      hue: look.hue,
+      level: look.level,
+      drawMode: look.mode,
+      trail: look.trail,
+      scale: look.scale,
+      swapXY: look.swap,
+      fg: look.fg,
+      bg: look.bg,
+      crosshair: look.crosshair,
     });
   }
   return chain;

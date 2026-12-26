@@ -178,9 +178,9 @@ interface ChanState {
   /** This row's effect, for the ones that never hold (arpeggio, glide). */
   rowCmd: number;
   rowVal: number;
-  /** True when the last note cell on this track started a chord, so a cell that
-   *  shrinks back to one note cuts the extra voices instead of leaving them. */
-  chorded: boolean;
+  /** True when the last note cell on this track had no explicit gate, so its
+   *  voices end at the next event on the track rather than carrying on. */
+  untagged: boolean;
   /** The gate token the track's current attack was scheduled with. */
   gate: number;
 }
@@ -205,7 +205,7 @@ function newChan(): ChanState {
     fadeStep: 0,
     rowCmd: -1,
     rowVal: 0,
-    chorded: false,
+    untagged: false,
     gate: 0,
   };
 }
@@ -368,11 +368,14 @@ export class Sequencer {
       ch.inst = instIndex;
       ch.soundingInst = instIndex;
       ch.vol = cell.vol === null || cell.vol === undefined ? ch.vol : Math.max(0, Math.min(1, cell.vol / 64));
-      const gate = len === null ? 0 : this.nextGate++;
+      // Every attack gets a gate token, including a sustained one: the next
+      // event then releases exactly this cell's voices without touching an
+      // earlier explicit gate that is still overlapping it.
+      const gate = this.nextGate++;
       for (const degree of notes) {
         const msg = this.noteOnMsg(tr, ch, degree, 0);
         msg.at = frame;
-        if (gate !== 0) msg.gate = gate;
+        msg.gate = gate;
         msgs.push(msg);
       }
       if (len !== null) {
@@ -386,7 +389,7 @@ export class Sequencer {
         });
       }
       ch.gate = gate;
-      ch.chorded = notes.length > 1;
+      ch.untagged = len === null;
       ch.slideCents = 0;
     }
   }
@@ -850,6 +853,7 @@ export class Sequencer {
           });
           if (cell.note === NOTE_CUT) ch.degree = null;
           ch.gate = 0;
+          ch.untagged = false;
         } else {
           const inst = this.song.instruments[ch.inst];
           // The new note returns every value effect to its own: pitch, vibrato,
@@ -918,9 +922,23 @@ export class Sequencer {
               });
             }
           }
-          if (notes.length > 1 || ch.chorded) {
-            msgs.push({ t: 'off', tr, inst: ch.soundingInst, gate: ch.gate });
+          // A note with no explicit gate lasts to the next event on its track.
+          // Release the previous such cell at the new attack's own frame, which
+          // includes its micro-time and swing, so the sounding length agrees
+          // with the bar the roll draws. An explicit gate schedules its own off
+          // and is left to overlap this event as drawn.
+          if (ch.untagged) {
+            msgs.push({
+              t: 'off',
+              tr,
+              inst: ch.soundingInst,
+              gate: ch.gate,
+              at: frame + this.framesForTicks(this.absRow(), 0, at),
+            });
           }
+          // One token per untagged cell, shared by its voices and duplicated
+          // attacks, so the next event or a note-off releases all of them.
+          const cellGate = len === null ? this.nextGate++ : 0;
           for (const attack of attacks) {
             const startFrame = frame + this.framesForTicks(this.absRow(), 0, attack.at);
             if (attack === attacks[0]) fxAt = startFrame;
@@ -933,7 +951,7 @@ export class Sequencer {
             ) {
               continue;
             }
-            const gate = len === null ? 0 : this.nextGate++;
+            const gate = len === null ? cellGate : this.nextGate++;
             for (const degree of notes) {
               const msg = this.noteOnMsg(
                 tr,
@@ -946,7 +964,7 @@ export class Sequencer {
                 stepStage,
               );
               msg.at = startFrame;
-              if (gate !== 0) msg.gate = gate;
+              msg.gate = gate;
               msgs.push(msg);
             }
             if (len !== null) {
@@ -963,7 +981,7 @@ export class Sequencer {
             }
             ch.gate = gate;
           }
-          ch.chorded = notes.length > 1;
+          ch.untagged = len === null;
           ch.soundingInst = ch.inst;
           ch.slideCents = 0;
         }

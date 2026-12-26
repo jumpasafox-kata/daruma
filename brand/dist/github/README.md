@@ -1,7 +1,7 @@
 # GitHub Releases runbook
 
 `.github/workflows/release.yml` publishes one GitHub Release when a version tag
-such as `v0.1.0` is pushed. The repository must be public so anyone can download
+such as `v0.2.0` is pushed. The repository must be public so anyone can download
 the assets without signing in. The canonical URL, used in the launch copy, is
 <https://github.com/jumpasafox-kata/daruma/releases>.
 
@@ -27,11 +27,12 @@ Release assets for 0.2.0:
 - `daruma-0.2.0-source.tar.gz`
 - `SHA256SUMS`
 
-The 0.1.0 release stays online with its own files and `SHA256SUMS`. The release
-body is `brand/dist/github/RELEASE_NOTES.md`, which is now the 0.2.0 text. The
-workflow publishes with `GITHUB_TOKEN` (`contents: write` on the `release` job).
-It reads the version from `package.json`, so no workflow edit is needed for
-0.2.0.
+The v0.2.0 release is published on GitHub Releases with these 12 files: the 10
+build files, `daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The 0.1.0 release
+stays online with its own 8 files and `SHA256SUMS`. The release body is
+`brand/dist/github/RELEASE_NOTES.md`, the 0.2.0 text. The workflow publishes
+with `GITHUB_TOKEN` (`contents: write` on the `release` job). It reads the
+version from `package.json`, so no workflow edit is needed for 0.2.0.
 
 Push tags do not trigger `linux.yml` or `windows.yml` directly; both workflows
 listen to branches only on `push`, and expose `workflow_call` for the release
@@ -74,25 +75,35 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 `https://github.com/jumpasafox-kata/daruma/releases`. If the repository lands
 under a different owner, update those links before launch.
 
-Release status: the 0.1.0 GitHub Release is live and all assets were checked
-without login. The Gumroad listing is published. The 0.2.0 language update is
-prepared and not yet published: `package.json`, `src-tauri/tauri.conf.json`,
-`src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` are at 0.2.0, and
-`brand/dist/github/RELEASE_NOTES.md` holds the 0.2.0 notes. The Gitee mirror
+Release status: the 0.2.0 GitHub Release (`v0.2.0`) is live, published
+2026-12-24, with the 12 files listed above, including
+`daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The 0.1.0 GitHub Release stays
+online with its 8 files and `SHA256SUMS`; all 0.1.0 assets were checked without
+login on 2026-12-22. The Gumroad listing is published and carries earlier 0.1.0
+files. The Yandex Disk mirror and the private Gitee mirror also carry earlier
+0.1.0 files. `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+`src-tauri/Cargo.lock` and `native-app/Cargo.toml` are at 0.2.0, and
+`brand/dist/github/RELEASE_NOTES.md` holds the release body. The Gitee mirror
 stays private until the Gitee account binds a phone number; do not link it
 until the repository is public and the files download without login. The
-project page at <https://daruma-releases.vercel.app/> is deployed from
-`brand/site/` and links GitHub Releases for all builds and source, the earlier
-Yandex Disk mirror and the optional Gumroad listing. It has no old Catbox
-links. The mirror inventory and the Africa-friendly mirror plan (Bunny.net
-Johannesburg or Cloudflare R2, neither live yet) are in `brand/dist/MIRRORS.md`.
+project page at <https://daruma-releases.vercel.app/> is live, shows Daruma
+0.2.0 and links the v0.2.0 downloads from GitHub Releases for all builds and
+source, plus the earlier 0.1.0 Yandex Disk mirror and optional Gumroad listing.
+The live page labels both mirrors as earlier 0.1.0 builds and has no old Catbox
+links (checked 2026-12-25). The mirror inventory and the Africa-friendly mirror
+plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
+`brand/dist/MIRRORS.md`.
 
-## Prepare and run the 0.2.0 release
+## 0.2.0 release record (published 2026-12-24)
+
+Status: `v0.2.0` is published on GitHub Releases with the 12 files listed above.
+The earlier `v0.1.0` release stays online with its 8 files. The steps below are
+the record for this release and the checklist for the next version.
 
 Run these steps from the repo root, in order. The 0.2.0 tag must point to a
 commit that contains the localization code, the 0.2.0 version, the 0.2.0 notes
-and the project page with its language switcher. Do not push the tag until the
-worktree checks and the build pass.
+and the project page with its language switcher. Do not push a future tag until
+the worktree checks and the build pass.
 
 1. Check the local state and the version agreement:
 
@@ -134,9 +145,10 @@ worktree checks and the build pass.
 
    The tag must be `v0.2.0` (`v` plus the `package.json` version), or the
    `preflight` job fails. Pushing `main` deploys `brand/site/` through Vercel,
-   and the project page in this commit links `v0.2.0` downloads. If `main`
-   goes out before the release exists, those links return 404 until CI
-   finishes.
+   and the project page in this commit links `v0.2.0` downloads. The `v0.2.0`
+   release now exists, so those links resolve; for a future release, pushing
+   `main` before its release exists leaves the new download links at 404 until
+   CI finishes.
 
 4. Watch the run and check the release:
 
@@ -148,17 +160,20 @@ worktree checks and the build pass.
 
    The `release` job uploads the 10 0.2.0 build files,
    `daruma-0.2.0-source.tar.gz` and `SHA256SUMS` (12 files), and publishes
-   `brand/dist/github/RELEASE_NOTES.md` as the release body.
+   `brand/dist/github/RELEASE_NOTES.md` as the release body. The published
+   `v0.2.0` release has all 12 assets (checked through the GitHub API on
+   2026-12-25).
 
-5. Verify without login, then update the mirrors and public copy. Do these
-   steps only after every 0.2.0 asset downloads without a GitHub login and
-   `SHA256SUMS` matches (see the next section). The Yandex Disk mirror and the
-   Gumroad listing still carry earlier 0.1.0 files with their own checksums.
-   Keep their labels as "earlier builds"; do not upload 0.2.0 files there or
-   call them 0.2.0 until they are replaced with matching `SHA256SUMS` and
-   checked. The project page in `brand/site/` already links 0.2.0, so pushing
-   `main` now deploys the 0.2.0 page. Update `brand/dist/MIRRORS.md` to say
-   0.2.0 is published; update `brand/dist/itch/` and `brand/dist/gumroad/`
+5. Verify without login, then update the mirrors and public copy. For the
+   published 0.2.0 release, `brand/dist/MIRRORS.md` records the 0.2.0 files and
+   the live project page shows the 0.2.0 downloads and labels the Yandex Disk and
+   Gumroad mirrors as earlier 0.1.0 builds (checked 2026-12-25). Verification still requires
+   that every 0.2.0 asset downloads without a GitHub login and `SHA256SUMS`
+   matches (see the next section). The Yandex Disk mirror, the Gumroad listing
+   and the private Gitee mirror still carry earlier 0.1.0 files with their own
+   checksums. Keep their labels as "earlier 0.1.0 builds"; do not upload 0.2.0
+   files there or call them 0.2.0 until they are replaced with matching
+   `SHA256SUMS` and checked. Update `brand/dist/itch/` and `brand/dist/gumroad/`
    only after their own 0.2.0 files and checksums exist. Commit and push any
    further changes so the live page stays current.
 
@@ -178,8 +193,8 @@ Open the public repository in a private browser window and check:
    `native/vendor/mi-plaits-dsp/Cargo.toml`.
 
 The launch copy names GitHub Releases as the place for all builds, with Gumroad
-as a published listing for the macOS DMG and source archive and Gitee as a
-private China mirror without Windows. Do not post or link the launch copy until the workflow succeeds and
+as a published listing for the earlier 0.1.0 macOS DMG and 0.1.0 source archive
+and Gitee as a private China mirror of earlier 0.1.0 files without Windows. Do not post or link the launch copy until the workflow succeeds and
 every asset downloads without login. Do not link Gitee until the account binds
 a phone number and the mirror is public. The project page at
 <https://daruma-releases.vercel.app/> is deployed from `brand/site/` through

@@ -61,6 +61,20 @@ use tungstenite::{Message, WebSocket};
 /// long enough to hand over.
 pub const SCOPE_KEEP: usize = 4096;
 
+/// Largest WebSocket message either end will accept. A whole sample bank entry
+/// travels as one text frame, and a long WAV import can exceed tungstenite's
+/// defaults (16 MiB per frame, 64 MiB per message). Keep a generous local cap
+/// so the host receives the same sample bank the app loaded.
+pub const MAX_WS_MESSAGE: usize = 1 << 30;
+
+pub fn ws_config() -> tungstenite::protocol::WebSocketConfig {
+    tungstenite::protocol::WebSocketConfig {
+        max_message_size: Some(MAX_WS_MESSAGE),
+        max_frame_size: Some(MAX_WS_MESSAGE),
+        ..Default::default()
+    }
+}
+
 pub struct Shared {
     /// Commands for the engine, in a ring of preallocated slots. The producer
     /// half is behind this lock only because several windows push; the audio
@@ -1886,7 +1900,7 @@ fn socket_thread(
         clients.push(std::thread::spawn(move || {
             let n = listening.fetch_add(1, Ordering::SeqCst) + 1;
             println!("[edo-host] client connected ({n} listening)");
-            match tungstenite::accept(stream) {
+            match tungstenite::accept_with_config(stream, Some(ws_config())) {
                 Ok(mut ws) => {
                     if let Err(e) = client_loop(
                         &mut ws, &shared, shared_ptr, host, sr, max_block, &cache, &editors,
@@ -1906,10 +1920,32 @@ fn socket_thread(
             }
         }));
     }
+    // A third-party plugin GUI call can wedge the main thread while a client
+    // thread waits for it. Once stop is requested, give the normal unwind a
+    // short window and then force the process out instead of hanging forever
+    // and holding the audio port against the next launch.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(10));
+        eprintln!("[edo-host] shutdown timed out; exiting");
+        #[cfg(unix)]
+        unsafe {
+            libc::_exit(0);
+        }
+        #[cfg(not(unix))]
+        std::process::exit(0);
+    });
     // The client threads leave on the flags above, and must be gone before the
     // AppKit loop stops, or one of them could wait on it forever.
+    let join_deadline = Instant::now() + Duration::from_secs(2);
+    for handle in &clients {
+        while !handle.is_finished() && Instant::now() < join_deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     for handle in clients {
-        let _ = handle.join();
+        if handle.is_finished() {
+            let _ = handle.join();
+        }
     }
     // Windows go away on the AppKit thread, before the plugins they hold are
     // released, with the render callback kept out of the plugins.
@@ -2595,7 +2631,8 @@ fn client_loop(
                         reply["ok"] = false.into();
                         reply["error"] = why.into();
                     } else {
-                        match load_plugin(id, sr, max_block) {
+                        let load_id = id.to_string();
+                        match shell::on_main(move || load_plugin(&load_id, sr, max_block)) {
                             Ok((plugin, name)) => {
                                 if !plugin.takes_input() {
                                     // An instrument can never be an insert: it would
@@ -2812,14 +2849,35 @@ fn client_loop(
                         }
                     }
                 }
-                let mut messages: Vec<String> = Vec::new();
-                run_message(
-                    &v,
-                    sr,
-                    max_block,
-                    &mut |cmd| shared.push(cmd),
-                    &mut |line| messages.push(line),
-                );
+                // Toolkits such as JUCE bind their GUI message loop to the
+                // thread that instantiates the plugin. Load instruments on the
+                // main window thread, the same thread that opens editors, or a
+                // later gui.create waits on a message loop that never runs.
+                let messages: Vec<String> = if t == "assign" {
+                    let v = v.clone();
+                    let shared_load = shared.clone();
+                    shell::on_main(move || {
+                        let mut messages: Vec<String> = Vec::new();
+                        run_message(
+                            &v,
+                            sr,
+                            max_block,
+                            &mut |cmd| shared_load.push(cmd),
+                            &mut |line| messages.push(line),
+                        );
+                        messages
+                    })
+                } else {
+                    let mut messages: Vec<String> = Vec::new();
+                    run_message(
+                        &v,
+                        sr,
+                        max_block,
+                        &mut |cmd| shared.push(cmd),
+                        &mut |line| messages.push(line),
+                    );
+                    messages
+                };
                 for line in messages {
                     println!("[edo-host] {line}");
                     let reply = serde_json::json!({ "t": "log", "msg": line });
@@ -2851,7 +2909,8 @@ fn render_request(v: &serde_json::Value, sr: f64) -> Result<Vec<u8>, String> {
             let inst = ju(item, "inst");
             let id = item.get("plugin").and_then(|x| x.as_str()).unwrap_or("");
             if !id.is_empty() {
-                match load_plugin(id, sr, max_block) {
+                let load_id = id.to_string();
+                match shell::on_main(move || load_plugin(&load_id, sr, max_block)) {
                     Ok((mut plug, name)) => {
                         let state = item.get("state").and_then(|x| x.as_str()).unwrap_or("");
                         if !state.is_empty() {

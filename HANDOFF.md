@@ -151,7 +151,7 @@ Homebrew `cargo`/`rustc` have no `x86_64` standard library, so the script puts
 universal-apple-darwin` fails with "can't find crate for `core`". Check both slices
 with `lipo -archs` on `Contents/MacOS/daruma` and `edo-host`.
 
-**Latest unsigned release.** `brand/dist/Daruma-0.1.0.dmg` (13 MB, sha256
+**Unsigned 0.1.0 build on disk (earlier release).** `brand/dist/Daruma-0.1.0.dmg` (13 MB, sha256
 `9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705`), build stamp
 `20261209192703-28819`, installed locally at `/Applications/Daruma.app`. The app
 and the `edo-host` sidecar are universal (`x86_64` + `arm64`); the Intel slice ran
@@ -736,26 +736,29 @@ repository's `origin` remote uses the GitHub HTTPS URL.
   `brand/social/calendar-and-posts.md`, `brand/dist/gumroad/`,
   `brand/dist/github/README.md`, root `README.md`, and the local
   `brand/dist/gitee/` README and notes name GitHub Releases as the place for
-  all builds. Gumroad is a published optional listing with the macOS DMG and
-  source archive. The Gitee mirror is a private China copy with no Windows file
-  and has no public link.
+  all builds. Gumroad is a published optional listing with the earlier 0.1.0
+  macOS DMG and 0.1.0 source archive. The Gitee mirror is a private China copy
+  of the 0.1.0 files with no Windows file and has no public link.
   The Yandex Disk mirror is public and is listed in the release notes, Gumroad,
   and root README. The live project page (`daruma-releases.vercel.app`) is
   deployed from `brand/site/` by the Vercel project
   `strange-loops/daruma-releases`. That project is Git-connected to
   `jumpasafox-kata/daruma` (production branch `main`, Root Directory
   `brand/site`); `brand/site/README.md` owns the deploy rules. It links GitHub
-  Releases for all builds, source and `SHA256SUMS`, lists the earlier Yandex
-  Disk mirror (own `SHA256SUMS`) and the optional Gumroad listing (earlier macOS
-  DMG and source archive), and has no Catbox or old local archive links. On
+  Releases for all builds, source and `SHA256SUMS`, lists the earlier 0.1.0
+  Yandex Disk mirror (own `SHA256SUMS`) and the optional Gumroad listing (earlier
+  0.1.0 macOS DMG and 0.1.0 source archive), and has no Catbox or old local
+  archive links. On
   2026-12-23 the first Git deploy built from the repo root and served the app
   in place of the page; Root Directory was set to `brand/site` and commit
   `fb5069c` was redeployed, so the live page and assets match `brand/site/`
   again. All eight GitHub release asset URLs resolved (HTTP 200/206), and
   `/README.md`, `/.env.local`, the dotfiles and the old local archive URLs
-  returned 404. Vercel CLI is signed in as `jumpasafox-7233` and the folder is
-  linked in `brand/site/.vercel/` (ignored). All copy uses the URL
-  `https://github.com/jumpasafox-kata/daruma/releases`.
+  returned 404. Vercel CLI is signed in as `jumpasafox-7233`; this worktree has no
+  `brand/site/.vercel/` link, so deploy with `--project daruma-releases` from a
+  temporary `brand/site` staging folder (see `brand/site/README.md`). On
+  2026-12-25 that path deployed the earlier 0.1.0 mirror labels. All copy uses
+  the URL `https://github.com/jumpasafox-kata/daruma/releases`.
 - `linux.yml` and `windows.yml` now trigger on branch pushes only and expose
   `workflow_call`, so tag pushes do not run duplicate standalone builds. Windows
   pins Rust 1.92.0 like Linux. The macOS job installs Rust 1.92.0 and `stable`
@@ -776,6 +779,26 @@ matched, and `daruma-0.1.0-source.tar.gz` contains `LICENSE`, `CREDITS.md`, and
 link the Yandex Disk mirror. Earlier local checks (Python syntax, source
 archive, artifact assembly, and `actionlint`) still apply. Not checked: running
 the freshly built installers by hand.
+
+### GitHub Releases (0.2.0)
+
+The 0.2.0 language update is published at
+<https://github.com/jumpasafox-kata/daruma/releases/tag/v0.2.0> (tag `v0.2.0`,
+published 2026-12-24T23:07:37Z, not a draft or prerelease). The GitHub API lists
+12 assets: the 10 build files in `brand/dist/github/README.md`,
+`daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The release body is
+`brand/dist/github/RELEASE_NOTES.md`. The earlier `v0.1.0` release stays online
+with its 8 files and `SHA256SUMS`. Yandex Disk, Gumroad and the private Gitee
+mirror still carry earlier 0.1.0 files with their own checksums; see
+`brand/dist/MIRRORS.md`. The live project page at
+<https://daruma-releases.vercel.app/> shows Daruma 0.2.0, 8 `v0.2.0` download
+links, no Catbox links, and earlier 0.1.0 labels for the Yandex Disk and Gumroad
+mirrors, including the top Yandex Disk button (checked 2026-12-25). It was
+redeployed on 2026-12-25 with a Vercel CLI production deployment; all six live
+`i18n/*.json` catalogs matched local. See `brand/site/README.md` for the
+deployment record. Those site edits are deployed but still uncommitted and not
+pushed to `main`. Download and checksum verification of every 0.2.0 asset is not
+recorded here yet.
 
 ### Gitee account
 
@@ -830,14 +853,17 @@ linked from `brand/social/calendar-and-posts.md` and `brand/social/README.md`.
 `README.md` names the six interface languages, and the project page
 (`brand/site/index.html`) has a "Six interface languages" strip, a new meta
 description, and version text, archive links and six language catalogs that
-now say `0.2.0`. The page deploys from `main`: push `main` only after the
-`v0.2.0` release exists, because the `v0.2.0` download links return 404 until
-then. No social accounts exist yet, so nothing was posted; posts also wait on
-native review of the draft translations.
+now say `0.2.0`. The `v0.2.0` release is published on GitHub Releases, and the
+live project page shows Daruma 0.2.0 with 8 `v0.2.0` download links, no Catbox
+links, and earlier 0.1.0 labels for the Yandex Disk and Gumroad mirrors,
+including the top Yandex Disk button (checked 2026-12-25). No social accounts
+exist yet, so nothing was posted; posts still wait on native review of the draft
+translations.
 
 On 2026-12-23 Rose said to hold the social rollout (Discord first, then the
-other platforms) until the `v0.2.0` release exists. Do not create accounts or
-publish posts before then.
+other platforms) until the `v0.2.0` release exists. The release now exists, so
+that precondition is met; no accounts have been created and no posts have been
+sent.
 
 A readiness pass on 2026-12-23 fixed these gaps while the rollout waits: the
 native-app CI job installs ALSA, XCB and OpenGL headers; the release-tree
@@ -846,8 +872,7 @@ check lists the native-app and localization inputs; the Flatpak metainfo lists
 reads the version from `package.json` and rebuilds the banners and launch card
 as 0.2.0; `language-update.md` has the real release link, localized short
 posts, separate Discord and Telegram copy, and a RedNote post and shot list.
-The release tree is committed now. Push the tag `v0.2.0`, then push `main`
-after the release exists, before any post.
+The release tree was committed and `v0.2.0` is published on GitHub Releases.
 
 ### Languages, social array and mirrors (0.2.0 update)
 
@@ -904,11 +929,14 @@ social accounts exist yet. `brand/social/calendar-and-posts.md` has draft
 launch captions for the French variants and other locales; native review is
 still needed.
 
-`brand/dist/MIRRORS.md` lists the live mirrors, the Bunny.net Johannesburg
-upload prep (the eight GitHub Release assets are staged and verified in
-`brand/dist/bunny/`, ignored; Bunny CLI 0.25.0 is at `~/.local/bin/bunny`; no
+`brand/dist/MIRRORS.md` records the published 0.2.0 GitHub Release, the live
+project page, and the earlier 0.1.0 mirrors (Yandex Disk, Gumroad, Gitee and the
+planned itch.io page). It also lists the Bunny.net Johannesburg upload prep for
+the eight 0.1.0 GitHub Release assets staged and verified in
+`brand/dist/bunny/` (ignored; Bunny CLI 0.25.0 is at `~/.local/bin/bunny`; no
 Bunny CLI login or zones exist yet), and the Cloudflare R2 fallback. No new
-mirror is live yet. itch.io downloads are planned but no page exists yet.
+mirror is live yet, and v0.2.0 is hosted on GitHub Releases only. itch.io
+downloads are planned but no page exists yet.
 
 ### Tutorial videos (0.1.0)
 

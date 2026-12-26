@@ -26,7 +26,7 @@ The four pattern columns are Note, Instrument (hex), Volume (hex) and FX. Put th
 
 0 writes a note cut and 1 writes a note off. Step in the transport sets how many rows the cursor advances after a written note; Step 0 keeps it in place.
 
-The Roll view (⌘3) shows the same cells as bars: time runs down, the tuning across, and a bar lasts until the next event or gate on its track. Adding a note on another pitch gates the bars already sounding there at their current end when the track has a free polyphonic voice, so the new voice does not shorten them. Click an empty cell to write, and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, ⌥-click below its head adds an attack, and right-drag erases. The grid and the roll are two readings of one pattern, not two songs.
+The Scroll view (⌘3) shows the same cells as bars: time runs down, the tuning across, and a bar lasts until the next event or gate on its track. Adding a note on another pitch gates the bars already sounding there at their current end, and every scroll edit that adds, moves or removes an event holds the notes before it at their current ends, so editing one note never changes the length of another. A drawn gate snaps to whole ticks from the note’s own start; moving a bar keeps its length, clamped at the pattern end; a note without an explicit gate stops at the next event’s micro-timed or swung frame. Click an empty cell to write, and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, ⌥-click below its head adds an attack, and right-drag erases. The grid and the scroll are two readings of one pattern, not two songs.
 
 Enter moves on without writing. Tab changes track. Shift plus the arrows extends a block, and ⌘C / ⌘V copies it.
 
@@ -36,29 +36,37 @@ The Ops menu under the pattern transforms the selected block: Reverse, Invert, G
 
 ### 3. Shape a chord
 
-The chord wheel turns intervals into a row.
+Chordomat turns intervals into a row.
 
-Open the Chord wheel (⌘K). Every shape is drawn as its Lissajous signature in the tuning that is loaded, so an interval that changes between 12-EDO and 31-EDO changes its figure too.
+Open Chordomat with ⌘K or its signature icon button in the Pattern toolbar. Every shape is drawn as its Lissajous signature in the tuning that is loaded, so an interval that changes between 12-EDO and 31-EDO changes its figure too.
 
-Hovering a shape auditions it through the cursor’s instrument. Clicking writes the chord at the cursor; dragging a shape out of the ring lets you drop it on any row and track.
+Hovering a shape auditions it through the cursor’s instrument. Clicking writes the whole chord into one cell on the selected track, with its voices stacked in that track’s pitch columns, and raises the track’s voice count to fit; dragging a shape out of the ring lets you drop it on any row and track, again keeping every voice on that one track. Chordomat never spreads a chord across tracks: every voice stays on the one selected track.
 
-Arm the wheel’s rec switch and the shape you rest on is written at the playhead while the transport runs. The row’s notes light up in the spiral, including every voice of a chord.
+Both Chordomat and Snail Keys share a Length selector: Auto, 1/2 row, or 1, 2, 4, 8 or 16 rows. Auto keeps the tracker rule (the note runs until the next event on its track); any other choice writes an explicit gate in ticks at the current song speed, clamped at the pattern end. The choice is remembered with the chord writer.
 
-Chord library… saves the current shape with its inversion and spread as a named voicing, or takes a custom set of intervals in cents. Build a progression from saved voicings, set each step’s root motion and name a favourite motion for reuse, and use the gentle suggestions: they prefer common tones, a fifth or step in the bass, and shapes this tuning can spell exactly; the suggestion bias can lean toward common tones or stepwise motion. Saved progression chips sit beside the Order list; drag one into the order (or click it) to append a copied pattern for every step, with its chord written at row 0.
+Its hold switch keeps the chosen or hovered shape sounding indefinitely: turn hold on to latch the chord you are resting on or have picked, and click hold off (or press Stop) to release it.
 
-**Keys:** ⌘K · ↑ ↓ ← → · Enter · Esc · rec
+Arm Chordomat’s rec switch and the shape you rest on is written at the playhead while the transport runs. The row’s notes light up in Snail Keys, including every voice of a chord.
 
-### 4. Walk the spiral
+Chord library… saves the current shape with its inversion and spread as a named voicing, or takes a custom set of intervals in cents. Build a progression from saved voicings, set each step’s root motion and name a favourite motion for reuse, and use the gentle suggestions: they prefer common tones, a fifth or step in the bass, and shapes this tuning can spell exactly; the suggestion bias can lean toward common tones or stepwise motion. Saved progression chips sit beside the Order list; drag one into the order (or click it) to append a copied pattern for every step, with its chord written at row 0 on the selected track using the current Length.
 
-The whole tuning as a keyboard that does not run out of room.
+**Keys:** ⌘K · ↑ ↓ ← → · Enter · Esc · rec · hold
 
-Open the Spiral (⌘J). One turn is one octave; each degree is a piano-like key, with the dark keys placed at the tuning’s nearest piano cents. The window follows the cursor’s octave, so a chord written high does not fall off the end.
+### 4. Walk Snail Keys
 
-The sequence keeps the arrow and Page keys while the spiral is open. The spiral itself walks with [ and ], jumps an octave with { and }, and writes the hovered key with Shift+Enter. Clicking a key writes it at the cursor and leaves the spiral open.
+Snail Keys is the whole tuning as a keyboard that does not run out of room.
 
-Its rec switch records the hovered key at the playhead. The row’s notes — chord voices included — stay lit while you navigate the sequence, so the spiral is also a readout of the pattern.
+Open Snail Keys with ⌘J or its spiral icon button in the Pattern toolbar. One turn is one octave; each degree is a piano-like key, with the dark keys placed at the tuning’s nearest piano cents. The window follows the cursor’s octave, so a chord written high does not fall off the end.
 
-**Keys:** ⌘J · [ · ] · { · } · Shift+Enter · Esc · rec
+The sequence keeps the arrow and Page keys while Snail Keys is open. The spiral itself walks with [ and ], jumps an octave with { and }, and writes the hovered key with Shift+Enter. With Hold off, clicking a key writes it at the cursor and leaves Snail Keys open.
+
+Its hold switch builds a chord from held keys, up to four together. With Hold on, resting on a key past the dwell adds it to the held set, and clicking a key or pressing Shift+Enter toggles it in or out. When two or more keys are held, the empty bottom-right space of the window shows the held chord’s Lissajous signature, its shape name and mood when it matches a Chordomat shape, or “unclassified” with the real intervals when it does not. Every voice lists its interval above the lowest key and its nearest just ratio.
+
+Pressing Return with Hold on commits the held keys as one chord cell on the cursor track at the cursor row: the lowest key goes in the note column and the other voices stack in its pitch columns, raising the track’s voice count to fit. The cursor then advances one row, as a note write does, so the next chord lands on the next row. Pattern, Piano Roll and the scroll show the chord at once. The held selection stays lit and sounding, so a chord can be changed and committed again; Return with no held keys writes the hovered key, and Shift+Enter with Hold off still writes a single note. The Length selector beside the readout is shared with Chordomat and sets the gate for both clicked keys and committed held chords. Turn Hold off or press Stop to release the held sound.
+
+Its rec switch records the hovered key at the playhead. The row’s notes — chord voices included — stay lit while you navigate the sequence, so Snail Keys is also a readout of the pattern.
+
+**Keys:** ⌘J · [ · ] · { · } · Shift+Enter · Return · Esc · rec · hold
 
 ### 5. Grow the arrangement
 
@@ -118,9 +126,9 @@ The pattern cursor is independent of the playhead. Follow keeps the editor on th
 
 Every panel header folds its panel. The Tuning rail shrinks to a tab, the right sections close under their headers, and the Instrument panel folds from its ▾. The folds are remembered between launches.
 
-The piano roll (⌘3, Alt+P, or View → Piano Roll) is another reading of those cells, not another store: time runs down, the tuning runs across, and a note becomes a bar from its row to the next event or gate on its track. Adding a note on another pitch gates the notes already sounding there at their current end when the track has a free polyphonic voice, so the new attack does not shorten them; a new attack on the same pitch still retriggers it. Click an empty cell to write and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, dragging either time edge resizes (the top moves the note head and can cross rows, the bottom sets the gate), and ⌥-click below a bar’s head adds an attack on its pitch. Right-dragging erases; the track chips pick the track, and the other tracks stay faint behind it for context. A newly written note stays put; press it again to drag it. New tracks start with four voices, and the roll raises a track’s voice count when a chord needs more. A chord on an instrument with Mono on is stored, but only one note sounds until Mono is off.
+The piano scroll (⌘3, Alt+P, or View → Piano Scroll) is another reading of those cells, not another store: time runs down, the tuning runs across, and a note becomes a bar from its row to the next event or gate on its track. Adding a note on another pitch gates the notes already sounding there at their current end, and every scroll edit that adds, moves or removes an event holds the notes before it at their current ends, so editing one note never changes the length of another; a new attack on the same pitch still retriggers it. Click an empty cell to write and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, dragging either time edge resizes (the top moves the note head and can cross rows, the bottom sets the gate), and ⌥-click below a bar’s head adds an attack on its pitch. Right-dragging erases; the track chips pick the track, and the other tracks stay faint behind it for context. A newly written note stays put; press it again to drag it. A drawn gate snaps to whole ticks from the note’s own start; moving a bar keeps its length, clamped at the pattern end, and a note without an explicit gate ends at the next event’s own micro-timed or swung frame. New tracks start with four voices, and the scroll raises a track’s voice count when a chord needs more. A chord on an instrument with Mono on is stored, but only one note sounds until Mono is off.
 
-The block Ops menu is for the larger edits: Reverse turns the selected note cells around (automation is separate), Invert mirrors pitches around the block’s low/high axis, Glissando fills the empty rows between a track’s first and last note, and Humanize varies note velocities. ⌘-clicking bars in the roll builds a selection that Del / ⌫ erases or ⌥↑/↓ transposes as one undo step.
+The block Ops menu is for the larger edits: Reverse turns the selected note cells around (automation is separate), Invert mirrors pitches around the block’s low/high axis, Glissando fills the empty rows between a track’s first and last note, and Humanize varies note velocities. ⌘-clicking bars in the scroll builds a selection that Del / ⌫ erases or ⌥↑/↓ transposes as one undo step.
 
 ### Automation lanes
 
@@ -132,7 +140,7 @@ Auto rec records a moved control while the transport runs. It writes into the pl
 
 ### PolyMetatron
 
-Euclid (⌘E) and PolyMetatron (⌘G) are the two tabs of one rhythm window, opened by the two buttons beside each other. PolyMetatron is a seeded six-voice rhythm engine for minimal techno. Seed is the composition: the same seed, bars, density, evolution and toggles always produce the same hits. Bars sets the section length; Density sets how many Euclidean pulses each auxiliary voice gets; Evolution controls bar-boundary mutations, voice entry and exit, pauses and short rests.
+Euclid (⌘E) and PolyMetatron (⌘G) are the two tabs of one rhythm window, opened by their Pattern toolbar buttons beside each other or by hotkey. PolyMetatron’s button carries its own hexagon-and-pulse icon. PolyMetatron is a seeded six-voice rhythm engine for minimal techno. Seed is the composition: the same seed, bars, density, evolution and toggles always produce the same hits. Bars sets the section length; Density sets how many Euclidean pulses each auxiliary voice gets; Evolution controls bar-boundary mutations, voice entry and exit, pauses and short rests.
 
 Generative intro starts on one auxiliary voice and delays the kick by a Fibonacci-flavoured interval. Breakbeats exchanges the straight kick and snare figures for break variants and schedules fills. The preview draws each voice against 16-step bars. Write pattern creates a new pattern of bars × 16 rows, maps the six voices to tracks 0–5 and matched Kick / Snare / Hat / Pluck / Bell / Pad instruments, and can append it to the order; existing patterns are not overwritten.
 
@@ -184,9 +192,9 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 
 | Keys | Action |
 | --- | --- |
-| ⌘1 / ⌘2 / ⌘3 | Pattern / arranger / vertical piano roll |
+| ⌘1 / ⌘2 / ⌘3 | Pattern / arranger / vertical piano scroll |
 | Alt+F | Tracker focus: hide or show the tuning and order rails |
-| Alt+P | Open the piano roll, or return to the pattern |
+| Alt+P | Open the piano scroll, or return to the pattern |
 | ⌘⌥V | Toggle the vertical arranger |
 | 0 | Fit the whole song in the arranger |
 | + / − | Zoom the arranger |
@@ -199,6 +207,10 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | --- | --- |
 | ↑ ↓ ← → | Move the pattern cursor |
 | Shift + arrows | Extend the block selection |
+| Shift+Home / Shift+End | Extend the selection to the first / last row |
+| Alt+Shift+N / D | New pattern / duplicate the current pattern |
+| Alt+Shift+O / X | Add the current pattern to the order / remove the selected order slot (keep at least one) |
+| Alt+PageUp / PageDown | Previous / next order slot (wraps at both ends) |
 | Tab / Shift+Tab | Next / previous track |
 | PgUp / PgDn | Move 16 rows |
 | Home / End | First / last row |
@@ -206,35 +218,46 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | 0 / 1 | Note cut / note off in the note column |
 | Z–M, Q–P | Write the computer-keyboard note map |
 | Delete / Backspace | Clear the cursor field |
-| ⌘C / ⌘V | Copy / paste the block |
+| ⌘C / ⌘X / ⌘V | Copy / cut / paste the selected cells |
+| ⌘D | Duplicate the cell at the next edit step, or the selected block directly below (overwrites rows below; clips at the pattern end) |
+| ⌘A | Select the whole pattern |
+| Alt+Shift+T / L / A | Select the whole cursor track / row (line); collapse the selection |
+| Alt+Enter / Alt+Shift+Enter | Insert an empty row at the cursor on the current track / all tracks |
+| Alt+Backspace / Alt+Shift+Backspace | Delete the cursor row on the current track / all tracks (rows below move up) |
+| Alt+Shift+→ / ← | Add / remove a note column (voice) on the cursor track, 1–8 |
+| Alt+Shift+M / S | Mute / solo the cursor track |
+| Alt+. / Alt+, | Increase / decrease the edit step (0–16) |
 | Alt+↑ / Alt+↓ | Transpose the block by one degree (Shift: period) |
 | ⌘E / ⌘G | Open, switch or close the Euclid / PolyMetatron tab |
 | Alt+I | Interpolate volume and FX across the block |
 | Alt+[ / Alt+] | Shrink / expand the block |
 | Alt+Shift+R / I / G / H | Reverse / invert / glissando / humanize the selected note cells |
 
-### Chord wheel, spiral and piano roll
+### Chordomat, Snail Keys and piano scroll
 
 | Keys | Action |
 | --- | --- |
-| ⌘K | Open / close the chord wheel |
-| ⌘3 / Alt+P | Open the vertical piano roll, or return to the pattern |
-| Roll click | Write a note in an empty cell |
-| Roll drag after a click | Set the new note’s gate |
-| Roll drag on a bar | Move the note to another row or pitch |
-| Roll ⌥click | Add an attack on a bar’s pitch below its head |
-| Roll right-drag / ⇧click | Erase notes (or a note-off gate) under the pointer |
-| Roll ⌘click | Add or remove a note in the selection |
-| Roll Del / ⌥↑↓ | Erase or transpose the selected notes (Shift: one period) |
-| Roll ⇧wheel / ⌘wheel | Slide the pitch window an octave / zoom the rows |
-| ⌘J | Open / close the spiral keyboard |
+| ⌘K | Open / close Chordomat |
+| ⌘3 / Alt+P | Open the vertical piano scroll, or return to the pattern |
+| Scroll click | Write a note in an empty cell |
+| Scroll drag after a click | Set the new note’s gate |
+| Scroll drag on a bar | Move the note to another row or pitch |
+| Scroll ⌥click | Add an attack on a bar’s pitch below its head |
+| Scroll right-drag / ⇧click | Erase notes (or a note-off gate) under the pointer |
+| Scroll ⌘click | Add or remove a note in the selection |
+| Scroll Del / ⌥↑↓ | Erase or transpose the selected notes (Shift: one period) |
+| Scroll ⇧wheel / ⌘wheel | Slide the pitch window an octave / zoom the rows |
+| ⌘J | Open / close Snail Keys |
 | Chord ↑ ↓ ← → | Walk the shapes |
 | Chord Enter | Write the focused shape |
 | Spiral [ / ] | Walk one key |
 | Spiral { / } | Jump one octave |
-| Spiral Shift+Enter | Write the hovered key |
+| Spiral Shift+Enter | Write the hovered key; with Hold on, toggle it in the held chord |
+| Spiral Return | With Hold on, commit the held keys as one chord cell and advance the row |
 | Spiral arrows / PgUp PgDn | Navigate the sequence while the spiral stays open |
+| Length selector | Chordomat or Snail Keys: choose Auto or a row length (1/2, 1, 2, 4, 8, 16 rows) for committed notes and chords; every voice stays on the selected track |
 | rec switch | Write the hovered note or chord at the playhead |
+| hold switch | Hold the chosen chord or key(s) indefinitely; in Snail Keys, click toggles held keys and Return commits the held chord |
 
 ### Automation and arrangement
 

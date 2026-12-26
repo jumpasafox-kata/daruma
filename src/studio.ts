@@ -244,7 +244,7 @@ export class Studio {
         'p',
         'studio-copy',
         `A row is still a row, but a note can start anywhere inside it and end on its own gate. ` +
-          `One tick is ${at} ms (one row is ${Math.round(rowMs)} ms) at ${song.bpm} BPM and speed ${speed}. Drag either time edge of a bar in the piano roll (the top moves the start, crossing rows when there is room, and the bottom sets the gate), ` +
+          `One tick is ${at} ms (one row is ${Math.round(rowMs)} ms) at ${song.bpm} BPM and speed ${speed}. Drag either time edge of a bar in the piano scroll (the top moves the start, crossing rows when there is room, and the bottom sets the gate), ` +
           `or type exact ticks here.`,
       ),
     );

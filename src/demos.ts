@@ -741,7 +741,7 @@ export const TUTORIALS: readonly TutorialInfo[] = [
     guide: {
       listen: 'A is drums and bass; B adds pad and lead.',
       view: 'Arranger: the form is A A B A.',
-      edit: 'Roll: drag the Pad’s top voice up one degree.',
+      edit: 'Scroll: drag the Pad’s top voice up one degree.',
       openView: 'arranger',
       editView: 'roll',
       focus: { pattern: 1, row: 0, track: 5 },
@@ -751,10 +751,10 @@ export const TUTORIALS: readonly TutorialInfo[] = [
     kind: 'tutorial-color',
     label: '2 · Color',
     title: 'Tutorial 02 · 31 Steps of Color',
-    note: 'near-just chords in one cell, micro-time, gates and note echoes; open Roll (⌘3) and Studio',
+    note: 'near-just chords in one cell, micro-time, gates and note echoes; open Scroll (⌘3) and Studio',
     guide: {
       listen: 'A is near-just Cm–Ab–Eb–Bb; B walks eight 38.7¢ steps.',
-      view: 'Roll for the gates; Studio for Start and Length.',
+      view: 'Scroll for the gates; Studio for Start and Length.',
       edit: 'Pluck cell 2: set Start to 3 in Studio.',
       openView: 'roll',
       editView: 'studio',

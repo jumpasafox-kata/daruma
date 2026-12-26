@@ -1,9 +1,9 @@
 // Turn a saved progression into pattern copies for the order. This is kept
 // separate from the app shell so the whole copy-and-write path can be tested
 // without a DOM, a song, or the order panel.
-import { voicedCents, writeChordCell, writeChordTracks, type ChordWrite } from './chords';
+import { noteLengthTicks, writeChordCell, type ChordWrite } from './chords';
 import { progressionRoots, resolveSavedChord, writeFor, type SavedProgression } from './chordlibrary';
-import { cloneCell, type Pattern } from './song';
+import { MAX_VOICES, cloneCell, type Pattern } from './song';
 import type { Tuning } from './tuning';
 
 export interface ProgressionWriteContext {
@@ -14,6 +14,8 @@ export interface ProgressionWriteContext {
   startTrack: number;
   instrument: number;
   chordWrite: ChordWrite;
+  /** Song speed in ticks per row; converts the selected note length to ticks. */
+  speed: number;
   /** The voice count of each track, in order. */
   trackVoices: readonly number[];
 }
@@ -24,38 +26,8 @@ export interface ProgressionWriteResult {
   /** Steps that did not fit the tuning or the available tracks. */
   skipped: number;
   roots: number[];
-}
-
-/**
- * Clear the old chord at the target track before the new one lands. A chord
- * written across tracks has no per-track link, so the writer leaves a
- * `voiceSpan` marker; older patterns fall back to the run of occupied cells
- * from the start. This is the difference between replacing a chord and stacking
- * a smaller new chord on top of the old upper voices.
- */
-function clearOldChord(line: Array<{ note: number | null; chord?: number[]; voiceSpan?: number }>, start: number): void {
-  const first = line[start];
-  if (!first) return;
-  let from = start;
-  let to = start;
-  const marked = first.voiceSpan ?? 0;
-  if (marked > 0) {
-    to = start + marked - 1;
-  } else if (first.chord && first.chord.length > 0) {
-    to = start;
-  } else if (first.note !== null) {
-    // Older patterns have no span marker: the contiguous occupied run around
-    // the target track is the old chord. A gap keeps an independent hit.
-    while (from > 0 && line[from - 1]?.note !== null && line[from - 1]?.note !== undefined) from--;
-    while (to + 1 < line.length && line[to + 1]?.note !== null && line[to + 1]?.note !== undefined) to++;
-  }
-  for (let i = from; i <= to && i < line.length; i++) {
-    const cell = line[i];
-    if (!cell) break;
-    cell.note = null;
-    cell.chord = undefined;
-    cell.voiceSpan = undefined;
-  }
+  /** Most voices any step wrote; the caller raises the target track to fit. */
+  voices: number;
 }
 
 /**
@@ -72,6 +44,7 @@ export function writeProgression(
   const roots = progressionRoots(context.tuning, context.baseRoot, progression.steps);
   const patterns: Pattern[] = [];
   let skipped = 0;
+  let mostVoices = 0;
 
   progression.steps.forEach((step, index) => {
     const root = roots[index] ?? context.baseRoot;
@@ -95,47 +68,35 @@ export function writeProgression(
       return;
     }
     const write = writeFor(step.chord, context.chordWrite);
-    const start = Math.max(
-      0,
-      Math.min(context.trackVoices.length - 1, write.start ?? context.startTrack),
+    // Always the selected track: old saved voicings may still carry a start
+    // track, but the writer now keeps the whole chord in one cell there.
+    const start = Math.max(0, Math.min(context.trackVoices.length - 1, context.startTrack));
+    // The selected Length applies to progression copies too; Auto removes any
+    // old gate cloned from the source cell. Clamp the gate at the pattern end.
+    const speed = Math.max(1, context.speed);
+    const ticks = noteLengthTicks(write.length, speed);
+    const len =
+      ticks === undefined
+        ? undefined
+        : Math.max(1, Math.min(Math.round(ticks), Math.round(copy.lines * speed)));
+    const written = writeChordCell(
+      line,
+      start,
+      root,
+      shape,
+      context.tuning,
+      context.instrument,
+      write,
+      MAX_VOICES,
+      len,
     );
-    clearOldChord(line, start);
-    const voices = voicedCents(context.tuning, root, shape, write).length;
-    let written = 0;
-    if ((context.trackVoices[start] ?? 1) > 1) {
-      written = writeChordCell(
-        line,
-        start,
-        root,
-        shape,
-        context.tuning,
-        context.instrument,
-        write,
-        context.trackVoices[start]!,
-      );
-    } else {
-      const trackList: number[] = [];
-      for (let voice = 0; voice < voices; voice++) {
-        const track = start + voice * write.step;
-        if (track >= context.trackVoices.length) break;
-        trackList.push(track);
-      }
-      written = writeChordTracks(
-        line,
-        trackList,
-        root,
-        shape,
-        context.tuning,
-        context.instrument,
-        write,
-      );
-    }
     if (written === 0) {
       skipped += 1;
       return;
     }
+    mostVoices = Math.max(mostVoices, written);
     patterns.push(copy);
   });
 
-  return { patterns, skipped, roots };
+  return { patterns, skipped, roots, voices: mostVoices };
 }

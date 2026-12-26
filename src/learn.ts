@@ -24,7 +24,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'guide', label: 'Open the Guide', defaultKey: 'F1' },
   { id: 'pattern', label: 'Pattern view', defaultKey: 'Meta+1' },
   { id: 'arranger', label: 'Arranger view', defaultKey: 'Meta+2' },
-  { id: 'roll', label: 'Piano roll', defaultKey: 'Meta+3' },
+  { id: 'roll', label: 'Piano scroll', defaultKey: 'Meta+3' },
   { id: 'automation', label: 'Automation canvas', defaultKey: '' },
   { id: 'studio', label: 'Studio panel', defaultKey: '' },
 ];

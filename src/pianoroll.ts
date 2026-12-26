@@ -1,9 +1,9 @@
-// The vertical piano roll: time runs down, the tuning runs across, and every
+// The vertical piano scroll: time runs down, the tuning runs across, and every
 // note a tracker cell writes is a bar whose length is what the sequence makes
 // it — from its row to the next note or gate on that track.
 //
-// A horizontal piano roll reads like a score: time to the right, pitch up the
-// page. A tracker reads time down the page, and Radium's piano roll keeps that
+// A horizontal piano scroll reads like a score: time to the right, pitch up the
+// page. A tracker reads time down the page, and Radium's piano scroll keeps that
 // direction: bars grow downward, the keyboard is a strip across the top, and a
 // row of the roll is the row the tracker is on. That is the whole point of the
 // view here — the grid and the roll are two readings of one pattern, not two
@@ -16,7 +16,7 @@
 // The dark keys are the degrees nearest a piano's five black-key cents, the
 // same rule the spiral uses, so the two keyboards agree about the tuning.
 //
-// Gestures follow FL Studio's piano roll, read down the page: click an empty
+// Gestures follow FL Studio's piano scroll, read down the page: click an empty
 // cell to write a note, and keep dragging after the click to set its gate; a
 // press on a bar picks it up, so a plain click only auditions it and a drag
 // moves it in pitch and time. Drag with the right button (or shift-click) to
@@ -26,16 +26,26 @@
 // the bar, so the row beside a note still writes instead of grabbing a handle;
 // a short gate keeps a little reach below its tail. Option-click below a bar's
 // head writes an attack on its pitch. A resize always writes at least one
-// tick; the Studio's Clear timing button restores the next-event length. Adding
-// a note on another pitch holds the notes already sounding at that row at their
-// current length, so a new voice does not shorten the bars above it; a new
-// attack on the same pitch still retriggers it. The bar always shows what the
-// engine will play.
+// tick; the Studio's Clear timing button restores the next-event length. Every
+// edit that adds, moves or removes an event holds the notes before it at their
+// current length, so one note's edit never changes its neighbours' bars; a new
+// attack on the same pitch still retriggers it, and on a chord the chord bar
+// keeps its current end while the attack is added below it.
 
 import { rowChord, type RowChord } from './chords';
-import type { PatternView } from './pattern';
+import {
+  barEndAt,
+  barGateAt,
+  gateBeforeAdd,
+  gateBeforeRow,
+  pinGate,
+  projectMove,
+  retriggerGate,
+  startOfRow,
+  type PatternView,
+} from './pattern';
 import { cellNotes, trackNum, trackVoices, type Cell, type Pattern, type Song } from './song';
-import { cellLengthTicks, cellStartTicks, swingTicks } from './timing';
+import { swingTicks } from './timing';
 import { patternPalette } from './theme';
 import { centsOf, noteName, type Tuning } from './tuning';
 
@@ -133,6 +143,8 @@ interface MoveDrag {
   offset: number;
   toRow: number;
   toDegree: number;
+  /** The bar's source length in rows, kept when it lands on a fresh cell. */
+  length: number;
   /** The grab point, so a shaky click does not become a one-row move. */
   anchorX: number;
   anchorY: number;
@@ -252,8 +264,12 @@ export function timeEdgeAt(
  */
 export function drawnEnd(start: number, pointer: number, speed: number, lines: number): number {
   const s = Math.max(1, speed);
-  const snapped = Math.round(pointer * s) / s;
-  return Math.max(start + 1 / s, Math.min(lines, snapped));
+  // Snap the length itself to whole ticks from the note's own start, not to an
+  // absolute row tick. A swung or micro-timed head then gets the exact gate the
+  // preview draws, with no half-tick drift on release.
+  const maxLen = Math.max(1, Math.floor((lines - start) * s + 1e-9));
+  const len = Math.max(1, Math.min(maxLen, Math.round((pointer - start) * s)));
+  return start + len / s;
 }
 
 /**
@@ -264,114 +280,6 @@ export function drawnEnd(start: number, pointer: number, speed: number, lines: n
 const DRAW_DEADZONE = 14;
 export function drawArmed(anchorY: number, y: number): boolean {
   return Math.abs(y - anchorY) >= DRAW_DEADZONE;
-}
-
-/** The exact place a row's event starts, including micro-time and swing. */
-function startOfRow(pat: Pattern, track: number, row: number, speed: number, song: Song): number {
-  const cell = pat.rows[row]?.[track];
-  return row + (cellStartTicks(cell, speed) + swingTicks(song, song.tracks[track], row)) / speed;
-}
-
-/**
- * The end of one event's bar: its explicit gate, or the next event on its
- * track, or the pattern end. The search starts at the row after the event, not
- * after its fractional start; `start + 1` skipped the row right below a
- * micro-timed note.
- */
-export function barEndAt(pat: Pattern, track: number, row: number, song: Song): number {
-  const speed = Math.max(1, song.speed);
-  const start = startOfRow(pat, track, row, speed, song);
-  const len = cellLengthTicks(pat.rows[row]?.[track]);
-  if (len !== null) return start + len / speed;
-  for (let r = row + 1; r < pat.lines; r++) {
-    const next = pat.rows[r]?.[track];
-    if (next && next.note !== null) return startOfRow(pat, track, r, speed, song);
-  }
-  return pat.lines;
-}
-
-/**
- * The explicit gate that keeps the last note before `row` at its current end
- * when a new note is written there. A tracker note otherwise ends at the new
- * event, so adding a note on another pitch would shorten the bars above it.
- * The target cell must still be free: an event on that row is a chord add or a
- * same-pitch retrigger, which owns the end itself. Returns null when the note
- * already has a gate, when the last event is a note-off, or when no note is
- * sounding. A full track is not held: its engine steals the oldest voice when
- * the new note starts, so showing the whole old bar would be a lie.
- */
-export function gateBeforeAdd(
-  pat: Pattern | null,
-  track: number,
-  row: number,
-  song: Song,
-): { row: number; len: number } | null {
-  if (!pat || row <= 0) return null;
-  const target = pat.rows[row]?.[track];
-  if (target && target.note !== null) return null;
-  let source = -1;
-  for (let r = row - 1; r >= 0; r--) {
-    const cell = pat.rows[r]?.[track];
-    if (cell && cell.note !== null) {
-      source = r;
-      break;
-    }
-  }
-  if (source < 0) return null;
-  const cell = pat.rows[source]?.[track];
-  if (!cell || cellNotes(cell).length === 0) return null;
-  if (cellLengthTicks(cell) !== null) return null;
-  // A mono instrument sounds one note whatever the track's voice count says,
-  // so the new note cuts the old one and a held bar would be a lie.
-  const cellInst = typeof cell.inst === 'number' && Number.isInteger(cell.inst) ? cell.inst : undefined;
-  const instIndex = song.tracks[track]?.inst ?? cellInst;
-  if (instIndex !== undefined && song.instruments[instIndex]?.mono) return null;
-  // The engine holds only trackVoices notes. With a mono track, or a source
-  // chord already at the limit, the new note steals a voice instead of adding
-  // one, so the shorter next-event bar is the truth.
-  if (cellNotes(cell).length >= trackVoices(song.tracks[track])) return null;
-
-  const speed = Math.max(1, song.speed);
-  const start = startOfRow(pat, track, source, speed, song);
-  const end = barEndAt(pat, track, source, song);
-  if (end <= row) return null;
-  return { row: source, len: Math.max(1, Math.round((end - start) * speed)) };
-}
-
-/**
- * Trim the source bar's explicit gate to the new attack's start when an
- * Option-click retriggers the same pitch. Without this, a bar held by
- * `gateBeforeAdd` would keep sounding over the retrigger that replaced it.
- */
-export function retriggerGate(
-  pat: Pattern | null,
-  track: number,
-  sourceRow: number,
-  row: number,
-  song: Song,
-): { row: number; len: number } | null {
-  if (!pat || row <= sourceRow) return null;
-  const source = pat.rows[sourceRow]?.[track];
-  const oldLen = cellLengthTicks(source);
-  if (!source || cellNotes(source).length === 0 || oldLen === null) return null;
-  const speed = Math.max(1, song.speed);
-  const start = startOfRow(pat, track, sourceRow, speed, song);
-  const target = startOfRow(pat, track, row, speed, song);
-  const len = Math.max(1, Math.round((target - start) * speed));
-  return len < oldLen ? { row: sourceRow, len } : null;
-}
-
-/**
- * Write a gate and return the undo for it. A refused note write calls the undo
- * so a click that changed nothing leaves no timing behind.
- */
-export function pinGate(cell: Cell, len: number): () => void {
-  const old = cell.len;
-  cell.len = len;
-  return () => {
-    if (old === undefined) delete cell.len;
-    else cell.len = old;
-  };
 }
 
 /**
@@ -1025,12 +933,20 @@ export class PianoRoll {
       const d = this.drag;
       const x = this.degreeX(d.toDegree);
       const y0 = this.rowY(d.toRow);
-      // The drop's length is the next event after the new row, not the length
-      // the bar had where it came from. If the moved voice was alone in its old
-      // cell, that row stops being an event once the drop removes it.
-      const fromCell = pat?.rows[d.fromRow]?.[d.track];
-      const skip = cellNotes(fromCell).length === 1 ? d.fromRow : -1;
-      const end = this.endAfter(pat, d.toRow, d.track, skip);
+      // Moving a bar keeps its length: the drop becomes an explicit gate of the
+      // source bar's size, clamped to the pattern end from the destination's
+      // own start and swing. A voice dropped into a free chord cell instead
+      // shares that chord cell's end. Project the same move the model will
+      // apply so the ghost cannot disagree with the drop.
+      const projected = pat
+        ? projectMove(
+            pat,
+            song,
+            { row: d.fromRow, track: d.track, degree: d.degree },
+            { row: d.toRow, track: d.track, degree: d.toDegree },
+          )
+        : null;
+      const end = projected?.end ?? Math.min(pat?.lines ?? d.toRow + d.length, d.toRow + d.length);
       const height = Math.max(1, Math.min(end, last + 1) - d.toRow) * this.rowH;
       ctx.save();
       ctx.beginPath();
@@ -1272,7 +1188,7 @@ export class PianoRoll {
       ctx.textAlign = 'left';
       ctx.fillStyle = accent;
       ctx.font = `bold 9px ${MONO}`;
-      ctx.fillText('ROLL', 7, CHIP_H + 10);
+      ctx.fillText('SCROLL', 7, CHIP_H + 10);
       ctx.fillStyle = dim;
       ctx.font = `8px ${MONO}`;
       const name = pat?.name || 'no pattern';
@@ -1350,17 +1266,6 @@ export class PianoRoll {
       }
     }
     return out;
-  }
-
-  /** The next event on a track after a row, ignoring a row the drop removes. */
-  private endAfter(pat: Pattern | null, row: number, track: number, skipRow: number): number {
-    if (!pat) return row + 1;
-    for (let r = row + 1; r < pat.lines; r++) {
-      if (r === skipRow) continue;
-      const cell = pat.rows[r]?.[track];
-      if (cell && cell.note !== null) return r;
-    }
-    return pat.lines;
   }
 
   /** Earliest row a note head may move to: just after the previous event on
@@ -1512,8 +1417,11 @@ export class PianoRoll {
 
   /**
    * Write an attack on a sounding bar's pitch at a row below its head: the
-   * modifier click. A same-pitch attack retriggers the bar, so an explicit gate
-   * from an earlier hold is trimmed to the new attack's start first.
+   * modifier click. A same-pitch attack retriggers a single-note bar, so an
+   * explicit gate from an earlier hold is trimmed to the new attack's start
+   * first. A chord cell shares one gate across its voices, so attacking one
+   * voice keeps the whole chord bar at its current end instead of shortening
+   * the other voices with it.
    */
   private addAttack(bar: Bar, row: number): void {
     const pat = this.host.pattern();
@@ -1526,18 +1434,38 @@ export class PianoRoll {
     }
     const notesBefore = cellNotes(cell).length;
     const voicesBefore = trackVoices(song.tracks[bar.track]);
-    const trim = retriggerGate(pat, bar.track, bar.row, row, song);
     const source = pat.rows[bar.row]?.[bar.track];
-    const restore = trim && source ? pinGate(source, trim.len) : null;
+    const chord = cellNotes(source).length > 1;
+    const pin = chord
+      ? barGateAt(pat, bar.track, bar.row, song)
+      : retriggerGate(pat, bar.track, bar.row, row, song);
+    // An intermediate note between the bar and the new attack keeps its end:
+    // the attack is a new event and would otherwise shorten that note.
+    const extraRaw = notesBefore === 0 ? gateBeforeRow(pat, bar.track, row, song, bar.row) : null;
+    const extra = extraRaw && extraRaw.row > bar.row ? extraRaw : null;
+    const restores: Array<() => void> = [];
+    if (pin && source) restores.push(pinGate(source, pin.len));
+    const extraCell = extra ? pat.rows[extra.row]?.[bar.track] : undefined;
+    if (extra && extraCell) restores.push(pinGate(extraCell, extra.len));
+    const restore = (): void => {
+      for (const undo of restores.reverse()) undo();
+    };
     if (!this.host.write(row, bar.track, bar.degree)) {
-      restore?.();
+      restore();
       this.host.status('That cell already holds the most notes it can');
       return;
     }
     this.host.placeCursor(row, bar.track);
     this.host.audition(bar.degree);
     this.ensurePitchVisible([bar.degree]);
-    this.announceAdded(row, bar.track, bar.degree, notesBefore, voicesBefore);
+    this.announceAdded(
+      row,
+      bar.track,
+      bar.degree,
+      notesBefore,
+      voicesBefore,
+      (chord && pin !== null) || extra !== null,
+    );
   }
 
   /** Commit the note a draw gesture drafted, with the gate the drag drew. */
@@ -1737,6 +1665,7 @@ export class PianoRoll {
         offset: Math.max(0, Math.round(row - hit.start)),
         toRow: hit.row,
         toDegree: hit.degree,
+        length: Math.max(hit.end - hit.start, 1 / Math.max(1, this.host.song().speed)),
         anchorX: x,
         anchorY: y,
         moved: false,
@@ -1865,9 +1794,12 @@ export class PianoRoll {
       // the fastest speed; the old fixed threshold made fine edits impossible.
       const deadzone = Math.min(3, Math.max(0.25, (this.rowH / speed) * RESIZE_TICK_DEADZONE));
       if (!drag.moved && Math.abs(y - drag.anchorY) < deadzone) return;
-      const snapped = Math.round(exact * speed) / speed;
       if (drag.edge === 'end') {
-        const end = Math.max(drag.start + tick, snapped);
+        // Snap the length itself to whole ticks from the bar's start and clamp
+        // it at the pattern end, the same way a drawn gate snaps. Snapping the
+        // pointer to an absolute row tick left a fractional head with a
+        // different committed length and could push the end past the pattern.
+        const end = drawnEnd(drag.start, exact, speed, this.lines);
         if (Math.abs(end - drag.end) > 0.001) {
           drag.end = end;
           drag.moved = true;
@@ -1875,6 +1807,7 @@ export class PianoRoll {
         }
         return;
       }
+      const snapped = Math.round(exact * speed) / speed;
 
       const pat = this.host.pattern();
       const minRow = this.startRowFloor(pat, drag.row, drag.track);

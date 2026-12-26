@@ -361,7 +361,7 @@ fn build_menu() -> BuiltMenu {
         true,
         &[
             &item(MenuAction::View(Tab::Pattern), "Pattern", cmd(Code::Digit1)),
-            &item(MenuAction::View(Tab::Roll), "Piano Roll", cmd(Code::Digit2)),
+            &item(MenuAction::View(Tab::Roll), "Piano Scroll", cmd(Code::Digit2)),
             &item(MenuAction::View(Tab::Arranger), "Arranger", cmd(Code::Digit3)),
             &item(MenuAction::View(Tab::Mixer), "Mixer", cmd(Code::Digit4)),
             &item(MenuAction::View(Tab::Studio), "Studio", cmd(Code::Digit5)),
@@ -380,10 +380,10 @@ fn build_menu() -> BuiltMenu {
         &tr("Pattern"),
         true,
         &[
-            &item(MenuAction::ChordWheel, "Chord Wheel", cmd(Code::KeyK)),
+            &item(MenuAction::ChordWheel, "Chordomat", cmd(Code::KeyK)),
             &item(MenuAction::ChordLibrary, "Chord Library…", None),
             &sep(),
-            &item(MenuAction::SpiralKeyboard, "Spiral Keyboard", cmd(Code::KeyJ)),
+            &item(MenuAction::SpiralKeyboard, "Snail Keys", cmd(Code::KeyJ)),
             &item(MenuAction::EuclidGenerator, "Euclidean Generator…", cmd(Code::KeyE)),
             &item(MenuAction::PolyMetatron, "PolyMetatron…", cmd(Code::KeyG)),
             &sep(),
@@ -577,6 +577,7 @@ impl NativeApp {
                     self.chord_wheel.open = !self.chord_wheel.open;
                 }
                 if self.chord_wheel.open {
+                    self.drop_spiral_hold();
                     self.close_spiral();
                     self.close_rhythm();
                     self.scale_explorer.open = false;
@@ -584,21 +585,25 @@ impl NativeApp {
                 self.chord_wheel.hover = -1;
             }
             MenuAction::ChordLibrary => {
+                self.drop_spiral_hold();
                 self.close_spiral();
                 self.close_rhythm();
                 self.scale_explorer.open = false;
                 self.chord_wheel.open = false;
                 self.chord_wheel.hover = -1;
-                self.stop_chord_audition();
+                if !self.chord_wheel.hold {
+                    self.stop_chord_audition();
+                }
                 self.chord_library.open = true;
             }
             MenuAction::SpiralKeyboard => self.toggle_spiral(),
             MenuAction::EuclidGenerator => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
             MenuAction::PolyMetatron => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
             MenuAction::ScaleExplorer => {
+                self.drop_spiral_hold();
                 self.close_spiral();
                 self.close_rhythm();
-                self.stop_chord_audition();
+                self.drop_chord_hold();
                 self.chord_wheel.open = false;
                 self.chord_wheel.hover = -1;
                 self.chord_library.open = false;
@@ -657,13 +662,14 @@ impl NativeApp {
         self.show_prefs = false;
         self.show_guide = false;
         self.tuning_editor = None;
+        self.drop_spiral_hold();
         self.close_spiral();
         self.close_rhythm();
         self.scale_explorer.open = false;
         self.chord_wheel.open = false;
         self.chord_wheel.hover = -1;
         self.chord_library.open = false;
-        self.stop_chord_audition();
+        self.drop_chord_hold();
     }
 
     /// Clear every field (note, instrument, volume and FX) on the cursor
@@ -683,6 +689,9 @@ impl NativeApp {
     /// Append the current pattern to the order, shared by the toolbar buttons
     /// and Pattern > Add to Order.
     pub(crate) fn add_current_to_order(&mut self) {
+        if self.pattern >= self.project.pattern_count() {
+            return;
+        }
         self.push_undo();
         if self.project.add_order_slot(self.pattern) {
             self.selected_order = self.project.order().len() - 1;
@@ -691,9 +700,14 @@ impl NativeApp {
         }
     }
 
-    /// Remove the selected order slot, shared by the toolbar buttons and
-    /// Pattern > Remove from Order.
+    /// Remove the selected order slot, shared by the toolbar buttons, Pattern >
+    /// Remove from Order and Alt+Shift+X. A single remaining slot is refused
+    /// before push_undo so the redo stack stays intact.
     pub(crate) fn remove_selected_order(&mut self) {
+        if self.project.order().len() <= 1 {
+            self.status = "Keep at least one order slot".into();
+            return;
+        }
         self.push_undo();
         if self.project.remove_order_slot(self.selected_order) {
             self.clamp_state();
@@ -737,7 +751,7 @@ impl NativeApp {
     /// Sound the current instrument once for the Instrument > Test Note
     /// command: the first unmuted sample zone's root, or middle C.
     fn test_current_instrument(&mut self) {
-        self.stop_chord_audition();
+        self.release_picker_holds();
         self.stop_roll_audition();
         self.stop_test_note();
         let inst = self.instrument;

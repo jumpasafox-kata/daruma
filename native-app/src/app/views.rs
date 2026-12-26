@@ -1,4 +1,4 @@
-//! Central workspace: Pattern grid, Piano Roll and Arranger.
+//! Central workspace: Pattern grid, Piano Scroll and Arranger.
 
 use super::*;
 use crate::automation::{value_at, AutoTarget, TargetGroup};
@@ -167,6 +167,7 @@ impl NativeApp {
                     });
                 });
                 ui.add_space(4.0);
+                self.sync_roll_with_tab();
                 match self.tab {
                     Tab::Pattern => self.pattern_view(ui),
                     Tab::Roll => self.roll_view(ui),
@@ -179,7 +180,7 @@ impl NativeApp {
 
     // ------------------------------------------------------------- pattern
 
-    fn pattern_view(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn pattern_view(&mut self, ui: &mut egui::Ui) {
         if self.project.pattern_count() == 0 {
             card(ui, |ui| {
                 empty_state(ui, "No patterns", "Create a pattern to start writing notes.");
@@ -256,20 +257,41 @@ impl NativeApp {
                         Some(shape) => format!("Chord {}", shape.name),
                         None => "Chord -".to_string(),
                     },
-                    None => "Chord -".to_string(),
+                    None => "Chordomat".to_string(),
                 };
-                if btn(ui, &chord_label, self.chord_wheel.open)
-                    .on_hover_text("Chord wheel (Cmd+K): every shape drawn as its Lissajous signature; clicking one writes it at the cursor")
-                    .clicked()
+                if tool_icon_button(
+                    ui,
+                    ToolIcon::Chordomat,
+                    &chord_label,
+                    self.chord_wheel.open,
+                    "Chordomat (Cmd+K): every shape drawn as its Lissajous signature; clicking one writes the whole chord on the selected track",
+                )
+                .clicked()
                 {
-                    self.chord_wheel.open = !self.chord_wheel.open;
-                    if self.chord_wheel.open {
-                        self.close_spiral();
-                        self.close_rhythm();
-                        self.scale_explorer.open = false;
-                        self.chord_library.open = false;
-                    }
-                    self.chord_wheel.hover = -1;
+                    self.toggle_chord_wheel();
+                }
+                if tool_icon_button(
+                    ui,
+                    ToolIcon::SnailKeys,
+                    "Snail Keys",
+                    self.spiral.open,
+                    "Snail Keys (Cmd+J): rest on a key to hear it, click to write it; Hold builds a chord of up to four keys, shows its signature, and Return commits it at the cursor",
+                )
+                .clicked()
+                {
+                    self.toggle_spiral();
+                }
+                let poly_open = self.rhythm.open && self.rhythm.tab == rhythm::RhythmTab::PolyMetatron;
+                if tool_icon_button(
+                    ui,
+                    ToolIcon::PolyMetatron,
+                    "PolyMetatron",
+                    poly_open,
+                    "PolyMetatron (Cmd+G): seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats",
+                )
+                .clicked()
+                {
+                    self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron);
                 }
             });
             ui.add_space(4.0);

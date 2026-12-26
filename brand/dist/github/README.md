@@ -1,7 +1,7 @@
 # GitHub Releases runbook
 
 `.github/workflows/release.yml` publishes one GitHub Release when a version tag
-such as `v0.2.0` is pushed. The repository must be public so anyone can download
+such as `v0.3.0` is pushed. The repository must be public so anyone can download
 the assets without signing in. The canonical URL, used in the launch copy, is
 <https://github.com/jumpasafox-kata/daruma/releases>.
 
@@ -16,23 +16,23 @@ the assets without signing in. The canonical URL, used in the launch copy, is
 | `macos` | `macos-15` (Apple silicon) | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
 | `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py`, builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
 
-Release assets for 0.2.0:
+Release assets for 0.3.0:
 
-- `Daruma-0.2.0.dmg`
-- `Daruma_0.2.0_x64-setup.exe`
-- `Daruma_0.2.0_amd64.deb`, `Daruma_0.2.0_arm64.deb`
-- `Daruma-0.2.0-x86_64.flatpak`, `Daruma-0.2.0-aarch64.flatpak`
-- `daruma-native-0.2.0-macos-arm64.tar.gz`, `daruma-native-0.2.0-linux-x86_64.tar.gz`, `daruma-native-0.2.0-windows-x86_64.zip`
-- `daruma-web-0.2.0.tar.gz`
-- `daruma-0.2.0-source.tar.gz`
+- `Daruma-0.3.0.dmg`
+- `Daruma_0.3.0_x64-setup.exe`
+- `Daruma_0.3.0_amd64.deb`, `Daruma_0.3.0_arm64.deb`
+- `Daruma-0.3.0-x86_64.flatpak`, `Daruma-0.3.0-aarch64.flatpak`
+- `daruma-native-0.3.0-macos-arm64.tar.gz`, `daruma-native-0.3.0-linux-x86_64.tar.gz`, `daruma-native-0.3.0-windows-x86_64.zip`
+- `daruma-web-0.3.0.tar.gz`
+- `daruma-0.3.0-source.tar.gz`
 - `SHA256SUMS`
 
-The v0.2.0 release is published on GitHub Releases with these 12 files: the 10
-build files, `daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The 0.1.0 release
-stays online with its own 8 files and `SHA256SUMS`. The release body is
-`brand/dist/github/RELEASE_NOTES.md`, the 0.2.0 text. The workflow publishes
-with `GITHUB_TOKEN` (`contents: write` on the `release` job). It reads the
-version from `package.json`, so no workflow edit is needed for 0.2.0.
+The v0.3.0 release is published on GitHub Releases with these 12 files: the 10
+build files, `daruma-0.3.0-source.tar.gz` and `SHA256SUMS`. The `v0.2.0` and
+`v0.1.0` releases stay online with their own files and `SHA256SUMS`. The release
+body is `brand/dist/github/RELEASE_NOTES.md`, the 0.3.0 text. The workflow
+publishes with `GITHUB_TOKEN` (`contents: write` on the `release` job). It reads
+the version from `package.json`, so no workflow edit is needed for 0.3.0.
 
 Push tags do not trigger `linux.yml` or `windows.yml` directly; both workflows
 listen to branches only on `push`, and expose `workflow_call` for the release
@@ -75,24 +75,48 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 `https://github.com/jumpasafox-kata/daruma/releases`. If the repository lands
 under a different owner, update those links before launch.
 
-Release status: the 0.2.0 GitHub Release (`v0.2.0`) is live, published
-2026-12-24, with the 12 files listed above, including
-`daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The 0.1.0 GitHub Release stays
-online with its 8 files and `SHA256SUMS`; all 0.1.0 assets were checked without
-login on 2026-12-22. The Gumroad listing is published and carries earlier 0.1.0
-files. The Yandex Disk mirror and the private Gitee mirror also carry earlier
-0.1.0 files. `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
-`src-tauri/Cargo.lock` and `native-app/Cargo.toml` are at 0.2.0, and
+Release status: the 0.3.0 GitHub Release (`v0.3.0`) is live, published
+2026-12-26, with the 12 files listed above, including
+`daruma-0.3.0-source.tar.gz` and `SHA256SUMS`. The `v0.2.0` and `v0.1.0` GitHub
+Releases stay online with their own files and `SHA256SUMS`; all 0.1.0 assets
+were checked without login on 2026-12-22. The Gumroad listing is published and
+carries earlier 0.1.0 files. The Yandex Disk mirror and the private Gitee mirror
+also carry earlier 0.1.0 files. `package.json`, `src-tauri/tauri.conf.json`,
+`src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `native-app/Cargo.toml` and
+`native-app/Cargo.lock` are at 0.3.0, and
 `brand/dist/github/RELEASE_NOTES.md` holds the release body. The Gitee mirror
 stays private until the Gitee account binds a phone number; do not link it
 until the repository is public and the files download without login. The
 project page at <https://daruma-releases.vercel.app/> is live, shows Daruma
-0.2.0 and links the v0.2.0 downloads from GitHub Releases for all builds and
+0.3.0 and links the v0.3.0 downloads from GitHub Releases for all builds and
 source, plus the earlier 0.1.0 Yandex Disk mirror and optional Gumroad listing.
 The live page labels both mirrors as earlier 0.1.0 builds and has no old Catbox
-links (checked 2026-12-25). The mirror inventory and the Africa-friendly mirror
-plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
+links (checked 2026-12-26; all six live i18n catalogs matched local and the old
+local archive URLs returned 404). The mirror inventory and the Africa-friendly
+mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 `brand/dist/MIRRORS.md`.
+
+## 0.3.0 release record (published 2026-12-26)
+
+Status: `v0.3.0` is published on GitHub Releases with the 12 files listed above.
+The earlier `v0.2.0` and `v0.1.0` releases stay online with their own files.
+
+Tag `v0.3.0` points to commit `0e3c6c9` (tag object `af2de81`). Release run
+`51888972482` succeeded. Earlier attempts: run `51884229064` failed native
+macOS unit tests because the test build made the menu bar on worker threads
+(commit `d2de2ff` skips it under `cfg(test)`); run `51885351969` was cancelled
+for a commit footer typo; run `51885388830` built every other job but the macOS
+universal DMG job timed out twice waiting for a macOS arm64 hosted runner.
+Commit `0e3c6c9` moves the DMG job to `macos-15-intel`; the universal build
+compiles and joins both slices on either host architecture.
+
+The source archive, build files and `SHA256SUMS` are on the release. On
+2026-12-26 all 12 assets answered anonymous range requests, every GitHub API
+SHA-256 digest matched `SHA256SUMS` (`SHA256SUMS` matched its own digest), and
+the published Linux assets downloaded locally matched `SHA256SUMS`. The source
+archive holds `LICENSE`, `CREDITS.md` and
+`native/vendor/mi-plaits-dsp/Cargo.toml`. The workflow steps are the same as the
+0.2.0 record below; replace the version where it names 0.2.0.
 
 ## 0.2.0 release record (published 2026-12-24)
 
@@ -230,7 +254,7 @@ the release tree. The local source archive from `HEAD` contains `README.md`,
 `LICENSE`, and `CREDITS.md` only after the release tree is committed.
 
 `assemble-github-release.py` reads the version from `package.json` and expects
-one `.dmg`, one Windows installer named `Daruma_0.2.0_x64-setup.exe`, two
+one `.dmg`, one Windows installer named `Daruma_0.3.0_x64-setup.exe`, two
 `.deb`, and two `.flatpak` files in its downloads folder; it builds
-`daruma-0.2.0-source.tar.gz` and `SHA256SUMS`. The real Windows installer can
+`daruma-0.3.0-source.tar.gz` and `SHA256SUMS`. The real Windows installer can
 only be built on Windows or in the GitHub workflow.

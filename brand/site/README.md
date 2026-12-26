@@ -7,8 +7,9 @@ source archive and `SHA256SUMS`. The top Yandex Disk button and the archive
 section label the Yandex Disk mirror as an earlier 0.1.0 copy with its own
 `SHA256SUMS`; the archive section labels the optional Gumroad listing as the
 earlier 0.1.0 macOS DMG and 0.1.0 source archive. It does not link Catbox or
-bundle local release archives. These labels were checked on the live page in the
-HTML and all six language catalogs on 2026-12-25.
+bundle local release archives. These labels and all six live language catalogs
+were checked on 2026-12-26 after `main` was pushed to commit `0e3c6c9` and
+Vercel deployed the folder.
 
 ## Files
 
@@ -74,9 +75,16 @@ rm -rf "$tmp"
 That path deployed only the site files (`17` site files). The latest run created
 production deployment `dpl_9sxrH9UXb26nf3MgcJ72ymsGkVzT` at
 <https://daruma-releases-2md6mlo0y-strange-loops.vercel.app> and aliased
-<https://daruma-releases.vercel.app>. The site edits are deployed but were not
-committed or pushed to `main` in that session; the GitHub `main` branch still
-has the earlier page copy until the edits are committed and pushed.
+<https://daruma-releases.vercel.app>. Those site edits were later committed and
+pushed to `main` on 2026-12-26 with the 0.3.0 release.
+
+On 2026-12-26 the 0.3.0 release commits were pushed to `main` at `0e3c6c9` and
+Vercel deployed this folder automatically. The live page shows Daruma 0.3.0
+with 8 `v0.3.0` download links, no Catbox links, and earlier 0.1.0 labels for
+the Yandex Disk (including the top button) and Gumroad mirrors. All six live
+`i18n/*.json` catalogs matched the local files byte for byte, and `/README.md`,
+`/.env.local` and the three old local `daruma-0.1.0-*.tar.gz` URLs returned 404
+(checked 2026-12-26).
 
 If the CLI session expires, sign in with the account that owns `strange-loops`,
 then link the existing project and redeploy:
@@ -95,22 +103,21 @@ contains `"projectName": "daruma-releases"` before you deploy.
 Check the live page:
 
 ```
-curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.2.0/'
+curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.3.0/'
 curl -sS https://daruma-releases.vercel.app/ | grep -ci catbox
 ```
 
 The first command must print `8` (the seven files and `SHA256SUMS`); the second
-must print `0`. The page in this folder links `v0.2.0` archives; the `v0.2.0`
-GitHub Release is live, and the live page had 8 `v0.2.0` download links, no
+must print `0`. The page in this folder links `v0.3.0` archives; the `v0.3.0`
+GitHub Release is live, and the live page had 8 `v0.3.0` download links, no
 Catbox links, and earlier 0.1.0 labels for the Yandex Disk and Gumroad mirrors
-(including the top Yandex Disk button) on 2026-12-25. All six live
-`i18n/*.json` catalogs matched the local files. The
-production deployment is newer than `main` until these site edits are committed
-and pushed. Also check that `/README.md`, `/.env.local` and
-`/daruma-0.1.0-x86_64.tar.gz` return 404.
+(including the top Yandex Disk button) on 2026-12-26. All six live
+`i18n/*.json` catalogs matched the local files. The production deployment is
+aligned with `main` (commit `0e3c6c9` for the site files). Also check that
+`/README.md`, `/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` return 404.
 
 The old deployment also served three local archives
 (`daruma-0.1.0-x86_64.tar.gz`, `daruma-0.1.0-aarch64.tar.gz` and
 `daruma-0.1.0-source.tar.gz`). They are not part of this source; those URLs now
-return 404. GitHub Releases carries the current 0.2.0 builds and source archive;
+return 404. GitHub Releases carries the current 0.3.0 builds and source archive;
 the Yandex Disk mirror carries earlier 0.1.0 files with its own `SHA256SUMS`.

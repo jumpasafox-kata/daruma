@@ -796,9 +796,89 @@ links, no Catbox links, and earlier 0.1.0 labels for the Yandex Disk and Gumroad
 mirrors, including the top Yandex Disk button (checked 2026-12-25). It was
 redeployed on 2026-12-25 with a Vercel CLI production deployment; all six live
 `i18n/*.json` catalogs matched local. See `brand/site/README.md` for the
-deployment record. Those site edits are deployed but still uncommitted and not
-pushed to `main`. Download and checksum verification of every 0.2.0 asset is not
-recorded here yet.
+deployment record. Those site edits were committed and pushed to `main` on
+2026-12-26 with the 0.3.0 release. Download and checksum verification of every
+0.2.0 asset is not recorded here yet.
+
+### GitHub Releases (0.3.0)
+
+The 0.3.0 editing update is published at
+<https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.0> (tag `v0.3.0`,
+annotated tag object `af2de81`, commit `0e3c6c9`, published
+2026-12-26T03:40:13Z, not a draft or prerelease). The GitHub API lists 12
+assets: the 10 build files in `brand/dist/github/README.md`,
+`daruma-0.3.0-source.tar.gz` and `SHA256SUMS`. The release body is
+`brand/dist/github/RELEASE_NOTES.md` and matches the published body. The
+`v0.2.0` and `v0.1.0` releases stay online with their 12 and 8 files.
+
+Release run `51888972482` succeeded on commit `0e3c6c9`. Earlier attempts:
+run `51884229064` failed native macOS unit tests (the test build made the muda
+menu bar on worker threads); commit `d2de2ff` adds the `cfg(test)` guard. Run
+`51885351969` was cancelled for a commit footer typo. Run `51885388830` on
+`d2de2ff` built every other job, but the macOS universal DMG job timed out
+twice waiting for a macOS arm64 hosted runner. Commit `0e3c6c9` moves the DMG
+job to `macos-15-intel`; the universal build compiles and joins both slices on
+either host architecture.
+
+On 2026-12-26 all 12 release assets answered anonymous range requests (HTTP
+206), every GitHub API SHA-256 digest matched `SHA256SUMS` (`SHA256SUMS` itself
+matched its API digest), and the published source archive was checked to hold
+`LICENSE`, `CREDITS.md` and `native/vendor/mi-plaits-dsp/Cargo.toml`. The
+published `daruma-native-0.3.0-linux-x86_64.tar.gz`,
+`Daruma_0.3.0_amd64.deb` and `Daruma-0.3.0-x86_64.flatpak` were downloaded and
+matched `SHA256SUMS` (`907364b8707cc15680c5ac32446f2b24ee4aaf84dc59fb0154fba4fca91aae7a`,
+`7192d4ad93dbd3ae0ef9fa88e5cac36f4443dec5f5353482eb20386d84c7b7fb`,
+`411498d9a9a455c738bcfd950e29308c9e348aae61867ed8a1bac782b05cc266`).
+
+Linux install (2026-12-26):
+
+- Native app: the published `daruma-native-0.3.0-linux-x86_64.tar.gz` is
+  extracted to `~/.local/opt/daruma-native-0.3.0/`, with `launch.sh` and
+  `daruma.png` copied from the 0.2.0 install. Desktop entry:
+  `~/.local/share/applications/daruma-native-0.3.0.desktop`. Symlinks
+  `~/.local/bin/daruma-native` and `~/.local/bin/edo-host` point into the new
+  directory. Installed hashes: `daruma-native`
+  `b2552aed2748214823ebfbb0a58bd35f412134f3a13bf04aea30ba6e80bab73c`,
+  `edo-host` `decaf91bb126a3b5f6804612c1261ebf554c7534fb302a5d0fd871461daca1ce`,
+  `edo-host-windows.exe`
+  `e332383f502ee4e4f139a1479454378c5ebba29027111a7de9e99931fc498594`. The
+  0.2.0 directory stays in place.
+- Tauri package: the published `Daruma_0.3.0_amd64.deb` is extracted with
+  `dpkg-deb -x` to `~/.local/opt/daruma-0.3.0/`. Desktop entry:
+  `~/.local/share/applications/daruma-0.3.0.desktop`. `~/.local/bin/daruma`
+  points to `~/.local/opt/daruma-0.3.0/usr/bin/daruma`. Installed hashes:
+  `daruma`
+  `52c292fba0aab56f13c5c92fc877fbee64913d32bd7fc5c75bafb99777b5c65c`,
+  `edo-host` `decaf91bb126a3b5f6804612c1261ebf554c7534fb302a5d0fd871461daca1ce`,
+  `edo-host-wine.exe`
+  `7b1a30a59c6d6d7907d7dad9d94b843cd69b671d691467bc7ec2da096521c04d`. The
+  0.2.0 directory stays in place.
+- Flatpak: user install `com.roseaudio.daruma` reinstalled from the published
+  `Daruma-0.3.0-x86_64.flatpak` with `flatpak install --user -y --reinstall`.
+  Deployment commit
+  `2a21c772b79563bb855091cf0a30d1f748bff8dfee9c35129a885d8b9ad2e161`; installed
+  hashes: `daruma`
+  `75a6e783a470a1ef87d482b86e1f4caed8f95f278f07ea830a51fd97b21c9e29`,
+  `edo-host` `164222827419f1a01d33cb7f38b9782ded909b612b2bc71a4af82d14628f5c1c`,
+  `edo-host-wine.exe`
+  `7b1a30a59c6d6d7907d7dad9d94b843cd69b671d691467bc7ec2da096521c04d`. The
+  previous 0.1.0 deployment was replaced. `flatpak info --user` shows no
+  `Version:` line for either build; the install used the 0.3.0 bundle.
+- The apps were not launched; GUI behavior and sound are unverified.
+
+Project page: `main` was pushed to `0e3c6c9` on 2026-12-26 and Vercel deployed
+`brand/site` automatically. The live page <https://daruma-releases.vercel.app/>
+shows Daruma 0.3.0 with 8 `v0.3.0` download links, no Catbox links, and earlier
+0.1.0 labels for the Yandex Disk (including the top button) and Gumroad
+mirrors. All six live `i18n/*.json` catalogs matched local files byte for byte;
+`/README.md`, `/.env.local` and the old local `daruma-0.1.0-*.tar.gz` URLs
+returned 404 (checked 2026-12-26). The post-release docs commit comes after
+`0e3c6c9` on `main`.
+
+Mac install: not done. The workspace sees only the Vercel MCP on the Mac; no
+shell or computer control route is available from Linux. Install
+`Daruma-0.3.0.dmg` (or `daruma-native-0.3.0-macos-arm64.tar.gz`) on the Mac when
+it reconnects.
 
 ### Gitee account
 

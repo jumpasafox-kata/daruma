@@ -53,6 +53,7 @@ REQUIRED = (
     "native-app/Cargo.lock",
     "native-app/src/main.rs",
     "native-app/src/model.rs",
+    "native-app/src/app/keymap.rs",
     "docs/NATIVE_APP.md",
     "docs/PAULSTRETCH.md",
     "scripts/make-source-archive.py",

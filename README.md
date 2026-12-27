@@ -26,10 +26,10 @@ The `com.roseaudio.daruma` app ID is a legacy identifier kept for compatibility.
 
 ## Releases and source
 
-- **All builds (0.3.0 published):** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the 0.3.0 macOS, Windows and Linux builds, the 0.3.0 source archive, and the 0.3.0 `SHA256SUMS`. The `v0.2.0` and `v0.1.0` GitHub Releases stay online with their own files and `SHA256SUMS`.
+- **All builds (0.3.1 published):** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the 0.3.1 macOS, Windows and Linux builds, the 0.3.1 source archive, and the 0.3.1 `SHA256SUMS`. The `v0.3.0`, `v0.2.0` and `v0.1.0` GitHub Releases stay online with their own files and `SHA256SUMS`.
 - Downloads and project page: <https://daruma-releases.vercel.app/>
 - **Earlier mirror builds with their own checksums (0.1.0):** The [Yandex Disk mirror](https://disk.yandex.ru/d/FoTy6WKyVnLP1A) carries earlier 0.1.0 macOS, Linux and source files (no Windows installer), with its own `SHA256SUMS`. The optional [Gumroad listing](https://strangeloops.gumroad.com/l/daruma) carries an earlier 0.1.0 macOS DMG and the 0.1.0 source archive, with its own checksums on the listing page.
-- Source archive: `daruma-0.3.0-source.tar.gz` is on GitHub Releases for 0.3.0; the 0.2.0 and 0.1.0 source archives stay on their GitHub Releases, and `daruma-0.1.0-source.tar.gz` stays on the Gumroad listing. The Yandex Disk mirror carries an earlier 0.1.0 source archive with its own `SHA256SUMS`.
+- Source archive: `daruma-0.3.1-source.tar.gz` is on GitHub Releases for 0.3.1; the 0.3.0, 0.2.0 and 0.1.0 source archives stay on their GitHub Releases, and `daruma-0.1.0-source.tar.gz` stays on the Gumroad listing. The Yandex Disk mirror carries an earlier 0.1.0 source archive with its own `SHA256SUMS`.
 
 The reference folders `inspiration/` and `research/` are not part of Daruma.
 They keep their own terms and are excluded from the source archive.

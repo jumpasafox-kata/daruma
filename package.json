@@ -1,7 +1,7 @@
 {
   "name": "daruma",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "GPL-3.0-or-later",
   "author": "Rose and Daruma contributors",
   "type": "module",

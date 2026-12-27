@@ -1,30 +1,30 @@
 # Daruma mirrors and download hosts
 
-Canonical download and checksums for the current 0.3.0 release: GitHub Releases
-at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.0>. Every 0.3.0
-mirror must hold files whose SHA-256 matches the 0.3.0 release `SHA256SUMS`.
-Earlier releases are 0.2.0 and 0.1.0 copies with their own `SHA256SUMS`; do not
-mix them with the 0.3.0 files or call them 0.3.0.
+Canonical download and checksums for the current 0.3.1 release: GitHub Releases
+at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>. Every 0.3.1
+mirror must hold files whose SHA-256 matches the 0.3.1 release `SHA256SUMS`.
+Earlier releases are 0.3.0, 0.2.0 and 0.1.0 copies with their own `SHA256SUMS`;
+do not mix them with the 0.3.1 files or call them 0.3.1.
 
-## Live now (2026-12-25)
+## Live now (2026-12-27)
 
 | Host | Contents | Status | Notes |
 | --- | --- | --- | --- |
-| GitHub Releases | 0.3.0: 12 files (10 builds + source + `SHA256SUMS`), published 2026-12-26 on `v0.3.0`. 0.2.0 and 0.1.0: 12 and 8 files on the earlier `v0.2.0` and `v0.1.0` releases | Live, canonical | Public, no login. The v0.3.0 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.0>; the 0.2.0 and 0.1.0 releases stay online. All 0.3.0 assets were reachable without login and their GitHub SHA-256 digests match `SHA256SUMS` (checked 2026-12-26); all 0.1.0 assets were checked 2026-12-22. Global CDN. |
-| Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.3.0. |
-| Gumroad | Earlier 0.1.0 builds: macOS DMG and 0.1.0 source archive; checksums on the listing | Live (0.1.0) | Optional listing; macOS-only storefront copy. Still 0.1.0; not updated to 0.3.0. |
-| Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.3.0. |
-| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.3.0 and links the 0.3.0 downloads (8 download links checked 2026-12-26); labels the Yandex Disk and Gumroad mirrors as earlier 0.1.0 builds; no Catbox links. |
-| itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.3.0. |
+| GitHub Releases | 0.3.1: 12 files (10 builds + source + `SHA256SUMS`), published 2026-12-27 on `v0.3.1`. 0.3.0, 0.2.0 and 0.1.0: 12, 12 and 8 files on the earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases | Live, canonical | Public, no login. The v0.3.1 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>; the 0.3.0, 0.2.0 and 0.1.0 releases stay online. All 0.3.1 assets were reachable without login and their GitHub SHA-256 digests match `SHA256SUMS` (checked 2026-12-27); all 0.1.0 assets were checked 2026-12-22. Global CDN. |
+| Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.3.1. |
+| Gumroad | Earlier 0.1.0 builds: macOS DMG and 0.1.0 source archive; checksums on the listing | Live (0.1.0) | Optional listing; macOS-only storefront copy. Still 0.1.0; not updated to 0.3.1. |
+| Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.3.1. |
+| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.3.1 and links the 0.3.1 downloads (8 download links checked 2026-12-27); labels the Yandex Disk and Gumroad mirrors as earlier 0.1.0 builds; no Catbox links. |
+| itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.3.1. |
 
-The 0.3.0 editing update is published on GitHub Releases (`v0.3.0`, published
-2026-12-26, 12 assets including `daruma-0.3.0-source.tar.gz` and `SHA256SUMS`).
-GitHub Releases is the only host for the 0.3.0 builds and source archive. The
-0.2.0 and 0.1.0 releases stay online with their own files and `SHA256SUMS`.
-Yandex Disk, Gumroad and Gitee still hold earlier 0.1.0 builds with their own
-checksums, and the planned itch.io page is also for the 0.1.0 files. They stay
-labelled as 0.1.0 until new files are uploaded, checked against a matching
-`SHA256SUMS`, and recorded here.
+The 0.3.1 native update is published on GitHub Releases (`v0.3.1`, published
+2026-12-27, 12 assets including `daruma-0.3.1-source.tar.gz` and `SHA256SUMS`).
+GitHub Releases is the only host for the 0.3.1 builds and source archive. The
+0.3.0, 0.2.0 and 0.1.0 releases stay online with their own files and
+`SHA256SUMS`. Yandex Disk, Gumroad and Gitee still hold earlier 0.1.0 builds
+with their own checksums, and the planned itch.io page is also for the 0.1.0
+files. They stay labelled as 0.1.0 until new files are uploaded, checked
+against a matching `SHA256SUMS`, and recorded here.
 
 No live mirror is hosted or operated for Africa. GitHub Releases uses a global
 CDN, but it is not an Africa-local mirror.
@@ -67,7 +67,7 @@ Best fit when "the mirror is in Africa" must be true.
   storage zones exist yet; account sign-up, email confirmation and the browser
   login are the next step. Planned names: storage zone and Pull Zone
   `darumareleases` (`darumareleases.b-cdn.net`); if that name is taken, use
-  `darumareleasesza` and record the real hostname here. No 0.3.0 mirror files are
+  `darumareleasesza` and record the real hostname here. No 0.3.1 mirror files are
   staged yet.
 - **Why it fits:** no new domain is required, the files are stored in Africa,
   and the African delivery list is strong.
@@ -109,7 +109,7 @@ first; see `brand/dist/itch/README.md`.
   checking `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`).
 - Upload `SHA256SUMS` with the files. For earlier 0.1.0 builds, label them
   clearly as 0.1.0 and keep their own checksum file; do not mix them with the
-  current 0.3.0 GitHub files.
+  current 0.3.1 GitHub files.
 - Do not use anonymous paste sites or Catbox. Do not link Gitee until it is
   public and tested without login.
 - Add the URL to root `README.md`, `brand/site/index.html`,
@@ -125,5 +125,5 @@ no payment card) and confirm the email. Then reply "account ready"; the next
 step is a fresh `bunny login`, then create the storage zone and Pull Zone,
 upload the eight staged 0.1.0 files, verify every Pull Zone download against
 `SHA256SUMS`, and record the URL here and in the public copy. Option B
-(Cloudflare R2) stays the fallback. No new mirror is live yet; the 0.3.0 release
+(Cloudflare R2) stays the fallback. No new mirror is live yet; the 0.3.1 release
 is on GitHub Releases only.

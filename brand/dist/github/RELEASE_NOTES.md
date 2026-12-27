@@ -1,48 +1,40 @@
-# Daruma 0.3.0
+# Daruma 0.3.1
 
-Release date: 2026-12-25
+Release date: 2026-12-27
 
 License: GPL-3.0-or-later
 
-Daruma 0.3.0 is the **editing update**. It makes tracker editing faster from the keyboard and adds Mac and PC keyboard maps. It also brings Chordomat and Snail Keys chord writing on one track with a shared note Length and HOLD, chord editing in the Piano Scroll, and colour and crosshair controls for Lissajous art. Every feature from 0.2.0 is still here: a free, open-source microtonal tracker sequencer with any-EDO tuning and an interface in six languages.
+Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyboard map with Mac and PC layouts, and its Pattern tab has block selection, a block clipboard, block duplicate and block transforms. Every feature from 0.3.0 is still here: a free, open-source microtonal tracker sequencer with any-EDO tuning, keyboard-first tracker editing, Chordomat, Snail Keys, Piano Scroll chord editing, Lissajous art controls and an interface in six languages.
 
-## What's new in 0.3.0
+## What's new in 0.3.1
 
-- **Keyboard-first tracker editing.** Insert or delete rows on the cursor track or all tracks (`Alt+Enter` / `Alt+Backspace` and their `Shift` forms), duplicate a cell or block (`Cmd/Ctrl+D`), cut a block (`Cmd/Ctrl+X`), change the cursor track's note columns / voices (`Alt+Shift+→/←`), mute or solo (`Alt+Shift+M/S`), select the track, row or all (`Alt+Shift+T/L/A`), extend with `Shift+Home` / `Shift+End`, change the edit step (`Alt+.` / `Alt+,`), and edit the pattern order: new pattern (`Alt+Shift+N`), duplicate pattern (`Alt+Shift+D`), add to order (`Alt+Shift+O`), remove the selected order slot (`Alt+Shift+X`), and previous / next order slot (`Alt+PageUp` / `Alt+PageDown`).
-- **Keyboard maps.** New Mac and PC keyboard image maps show the pattern editing keys and hotkeys. Open **Guide** (`F1`) → **Keymap**, press `?` and choose **Keyboard maps: Mac / PC**, or read `docs/KEYBOARD.md`. The maps are generated from the app's note keys and key table.
-- **Chordomat.** Chordomat (the chord wheel, `Cmd+K`) now writes the whole chord into one cell on the selected track and raises that track's voice count to fit; it never spreads voices across tracks. It has its own signature icon in the Pattern toolbar. **HOLD** keeps the chosen or hovered chord sounding until HOLD is off or playback stops. The centre figure now eases into a new shape and shows a slow, soft glow while the chord sounds; the trace head and jittery dots are gone.
-- **Shared note Length.** Chordomat and Snail Keys share a **Length** selector: Auto, 1/2 row, or 1, 2, 4, 8 or 16 rows. Auto keeps the tracker rule. Any other choice writes an explicit gate in ticks at the current song speed, clamped at the pattern end, and the choice is remembered. Chord library progressions write their chords on the selected track with the same Length.
-- **Snail Keys.** Snail Keys (the spiral keyboard, `Cmd+J`) has its own spiral icon and **HOLD** builds a chord from up to four held keys. When two or more keys are held, a chord card in the empty corner draws the chord's Lissajous signature, names its shape and mood (or says `unclassified` with the real intervals), and lists each voice's cents and nearest just ratio. **Return** commits the held keys as one chord cell on the cursor track and advances the row. Clicks and `Shift+Enter` toggle held keys in and out, and the held set stays lit and sounding so it can be changed and committed again.
-- **Piano Scroll.** The vertical view (formerly Piano Roll) keeps the length of every other note when you add, move or remove a note. Drawn gates snap to whole ticks from the note's own start, a moved bar keeps its length up to the pattern end, and a note without an explicit gate ends at the next event's micro-timed or swung frame. Daruma Native's Piano Scroll adds full chord editing: stacked voices in one cell, drag a voice, erase one voice, shared gate resizing, `Cmd`-click selection with `Delete` / `Backspace` and `Option+Up/Down` transpose, and a gutter that names the chord each row spells.
-- **Lissajous art controls.** Every Lissajous device now has **Foreground** and **Background** colour pickers, a **Crosshair** switch and **Reset**, in the FX card and in a detached window. The colours and crosshair are saved with the device. Rainbow mode keeps its own spectrum and disables the foreground picker. The eight device presets, scale, trail and swap controls remain.
-- **Instruments.** Adding or duplicating an instrument in the Instruments card now adds a track that uses it and widens every pattern, so the new instrument appears at once in the Pattern, Piano Scroll and the Mixer. Removing an instrument remaps or clears its track default and route, like its pattern cells.
-- **Tool icons.** Chordomat, Snail Keys and PolyMetatron each have their own icon in the Pattern toolbar and menu.
-- **Daruma Native.** The native Rust app follows the Chordomat, Snail Keys, Piano Scroll, Lissajous, instrument-list and keyboard changes, and its Guide lists the new shortcuts.
-- **Fixes.** Fixed-size CLAP editors are no longer asked to resize (this avoids aborts in plugins such as ACE). CLAP instruments load on the main window thread, so JUCE editors open. The audio host now accepts WebSocket messages up to 1 GiB so large sample banks and WAV imports arrive, and it joins or exits client threads with a deadline so a stuck plugin cannot hold the audio port on quit.
-- **Languages.** The interface in English, Russian, Simplified Chinese, Spanish, French and Arabic (right to left) covers the new controls. The translations are still a first draft and need native review.
+- **Guide keyboard map in Daruma Native.** Open **Guide** (`F1`) → **Keyboard map** to see the native key layout. The **Mac** / **PC** buttons switch layouts. The map shows a base action on each key, a modifier legend and shortcut cards for tracker editing, block selection, block transforms, row insert/delete, pattern and order keys, Piano Scroll, Chordomat and Snail Keys. **Shortcuts** holds the full text guide.
+- **Block selection and clipboard in Daruma Native.** On the Pattern tab, a plain click starts a block and `Shift`-click extends it. `Shift`+arrows and `Shift+Home` / `Shift+End` extend the selection; `Cmd+A` selects the whole pattern; `Alt+Shift+T` / `L` select the cursor track / row and `Alt+Shift+A` collapses the selection back to the cursor. `Cmd+C` copies, `Cmd+X` cuts, `Cmd+V` pastes at the cursor, `Cmd+D` duplicates a block directly below itself, and `Delete` / `Backspace` clears the block. Cut, Copy, Paste and Select All in the menu bar act on the block when no text field is focused.
+- **Block transforms in Daruma Native.** `Alt+↑` / `Alt+↓` transpose the block one degree (`Alt+Shift` moves one tuning period). `Alt+I` interpolates the volume or FX column between the block's ends. `Alt+[` / `Alt+]` shrink or expand the rows. `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the block. Each transform works in one undo step.
+- **Docs.** `docs/KEYBOARD.md` and `docs/NATIVE_APP.md` describe the native keys and the Guide keyboard map.
 
 ## Downloads
 
 | File | Platform | Notes |
 | --- | --- | --- |
-| `Daruma-0.3.0.dmg` | macOS 12+ (Apple silicon and Intel) | Universal build. Unsigned and not notarized. Read the install steps below. |
-| `Daruma_0.3.0_x64-setup.exe` | Windows x86_64 | NSIS installer. Unsigned; Windows may show a SmartScreen warning. |
-| `Daruma_0.3.0_amd64.deb` | Debian / Ubuntu x86_64 | Intel or AMD. |
-| `Daruma_0.3.0_arm64.deb` | Debian / Ubuntu arm64 | ARM (aarch64). |
-| `Daruma-0.3.0-x86_64.flatpak` | Linux x86_64 | Flatpak bundle. Not on Flathub. |
-| `Daruma-0.3.0-aarch64.flatpak` | Linux arm64 | Flatpak bundle. Not on Flathub. |
-| `daruma-native-0.3.0-macos-arm64.tar.gz` | macOS arm64 | Daruma Native (the native Rust desktop app) and `edo-host`. Unzip, then run `./daruma-native`. |
-| `daruma-native-0.3.0-linux-x86_64.tar.gz` | Linux x86_64 | Daruma Native and `edo-host`. Extract, then run `./daruma-native`. |
-| `daruma-native-0.3.0-windows-x86_64.zip` | Windows x86_64 | Daruma Native and `edo-host.exe`. Unzip, then run `daruma-native.exe`. |
-| `daruma-web-0.3.0.tar.gz` | Web app | Static HTML web app. Unpack and serve the folder with any web server. |
-| `daruma-0.3.0-source.tar.gz` | Source | Source code with `LICENSE`, `CREDITS.md`, and the `mi-plaits-dsp` submodule source. |
+| `Daruma-0.3.1.dmg` | macOS 12+ (Apple silicon and Intel) | Universal build. Unsigned and not notarized. Read the install steps below. |
+| `Daruma_0.3.1_x64-setup.exe` | Windows x86_64 | NSIS installer. Unsigned; Windows may show a SmartScreen warning. |
+| `Daruma_0.3.1_amd64.deb` | Debian / Ubuntu x86_64 | Intel or AMD. |
+| `Daruma_0.3.1_arm64.deb` | Debian / Ubuntu arm64 | ARM (aarch64). |
+| `Daruma-0.3.1-x86_64.flatpak` | Linux x86_64 | Flatpak bundle. Not on Flathub. |
+| `Daruma-0.3.1-aarch64.flatpak` | Linux arm64 | Flatpak bundle. Not on Flathub. |
+| `daruma-native-0.3.1-macos-arm64.tar.gz` | macOS arm64 | Daruma Native with the Guide keyboard map and block transforms, and `edo-host`. Unpack, start `./edo-host --serve`, then run `./daruma-native`. |
+| `daruma-native-0.3.1-linux-x86_64.tar.gz` | Linux x86_64 | Daruma Native and `edo-host`. Extract, start `./edo-host --serve`, then run `./daruma-native`. |
+| `daruma-native-0.3.1-windows-x86_64.zip` | Windows x86_64 | Daruma Native and `edo-host.exe`. Unzip, start `edo-host.exe --serve`, then run `daruma-native.exe`. |
+| `daruma-web-0.3.1.tar.gz` | Web app | Static HTML web app. Unpack and serve the folder with any web server. |
+| `daruma-0.3.1-source.tar.gz` | Source | Source code with `LICENSE`, `CREDITS.md`, and the `mi-plaits-dsp` submodule source. |
 | `SHA256SUMS` | Checksums | SHA-256 for every file in this release. |
 
-The Linux, macOS, and Windows files are built from tag `v0.3.0` by the release workflow. The `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
+The Linux, macOS, and Windows files are built from tag `v0.3.1` by the release workflow. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
 
 ## Mirrors
 
-GitHub Releases has the current 0.3.0 builds, the 0.3.0 source archive and the 0.3.0 `SHA256SUMS`. The mirrors still carry earlier 0.1.0 builds with their own checksums. They are not interchangeable with the files in this release:
+GitHub Releases has the current 0.3.1 builds, the 0.3.1 source archive and the 0.3.1 `SHA256SUMS`. The mirrors still carry earlier 0.1.0 builds with their own checksums. They are not interchangeable with the files in this release:
 
 - Yandex Disk (earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS`): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
 - Gumroad listing (optional; earlier macOS DMG and 0.1.0 source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
@@ -54,7 +46,7 @@ The project page at <https://daruma-releases.vercel.app/> links GitHub Releases 
 
 ### macOS (unsigned build)
 
-The macOS 0.3.0 build is not signed with an Apple Developer ID and is not notarized. macOS blocks the first open.
+The macOS 0.3.1 build is not signed with an Apple Developer ID and is not notarized. macOS blocks the first open.
 
 1. Open the DMG.
 2. Drag **Daruma** to **Applications**. Replace any older copy.
@@ -63,28 +55,32 @@ The macOS 0.3.0 build is not signed with an Apple Developer ID and is not notari
 
 The helper is also unsigned. It removes the download flag from Daruma only. It does not prove that the app is safe. If you do not want to use the helper, open **System Settings > Privacy & Security** and choose **Open Anyway** for Daruma.
 
+### Daruma Native (macOS)
+
+Unpack `daruma-native-0.3.1-macos-arm64.tar.gz`. In the unpacked folder, start `./edo-host --serve &` and then run `./daruma-native`. If macOS blocks the app on first start, allow it in **System Settings > Privacy & Security**. To install it as an app bundle with an icon, unpack `daruma-0.3.1-source.tar.gz` and run `sh scripts/install-native-app.sh` in the source folder.
+
 ### Windows
 
-Run `Daruma_0.3.0_x64-setup.exe` and follow the installer. The installer is unsigned, so Windows SmartScreen may warn you.
+Run `Daruma_0.3.1_x64-setup.exe` and follow the installer. The installer is unsigned, so Windows SmartScreen may warn you.
 
 ### Debian or Ubuntu
 
 Use the file for your processor:
 
 ```sh
-sudo apt install ./Daruma_0.3.0_amd64.deb
+sudo apt install ./Daruma_0.3.1_amd64.deb
 ```
 
-For ARM, use `Daruma_0.3.0_arm64.deb`. Start Daruma from the application menu, or run `daruma`.
+For ARM, use `Daruma_0.3.1_arm64.deb`. Start Daruma from the application menu, or run `daruma`.
 
 ### Flatpak
 
 ```sh
-flatpak install --user ./Daruma-0.3.0-x86_64.flatpak
+flatpak install --user ./Daruma-0.3.1-x86_64.flatpak
 flatpak run com.roseaudio.daruma
 ```
 
-For ARM, use `Daruma-0.3.0-aarch64.flatpak`. It is a direct file, not a Flathub listing.
+For ARM, use `Daruma-0.3.1-aarch64.flatpak`. It is a direct file, not a Flathub listing.
 
 ## Verify the downloads
 
@@ -102,10 +98,12 @@ sha256sum -c SHA256SUMS
 
 Each line must end with `OK`. If a line fails, do not open the file. Download it again.
 
-These checks apply only to the files in this 0.3.0 release. The 0.2.0 and 0.1.0 releases have their own `SHA256SUMS`. For Yandex Disk files, use the `SHA256SUMS` in that folder. For Gumroad files, use the checksums on the listing page. Do not check 0.1.0 mirror files against the 0.3.0 `SHA256SUMS`.
+These checks apply only to the files in this 0.3.1 release. The 0.3.0, 0.2.0 and 0.1.0 releases have their own `SHA256SUMS`. For Yandex Disk files, use the `SHA256SUMS` in that folder. For Gumroad files, use the checksums on the listing page. Do not check 0.1.0 mirror files against the 0.3.1 `SHA256SUMS`.
 
 ## Highlights
 
+- Guide keyboard map with Mac and PC layouts, in the app and in Daruma Native.
+- Daruma Native block selection, block clipboard, block duplicate and block transforms on the Pattern tab.
 - Keyboard-first tracker editing with Mac and PC keyboard maps in Guide → Keymap.
 - Chordomat and Snail Keys write chords on one track, with a shared Length and HOLD.
 - Piano Scroll chord editing and stable note lengths while editing.
@@ -127,10 +125,10 @@ These checks apply only to the files in this 0.3.0 release. The 0.2.0 and 0.1.0 
 - An audio output device
 - Plugins that match your platform and plugin format
 
-## Known limits in 0.3.0
+## Known limits in 0.3.1
 
 - The translations are a first draft and need review by native speakers. Some music terms may change in a later update.
-- The macOS build is unsigned and not notarized. macOS blocks the first open until you use `Remove Quarantine.app` or approve the app in System Settings.
+- The macOS build is unsigned and not notarized. macOS blocks the first open until you use `Remove Quarantine.app` or approve the app in System Settings. The Daruma Native archive is also unsigned.
 - The Windows installer is unsigned.
 - There is no auto-update. Return to this releases page or the official release page for new versions.
 - Audio Unit and VST3 hosting are macOS-only. Windows hosts CLAP, VST2 and LADSPA. Linux hosts CLAP and LADSPA natively and Windows VST2 through Wine.
@@ -143,7 +141,7 @@ These checks apply only to the files in this 0.3.0 release. The 0.2.0 and 0.1.0 
 - Official release page: <https://daruma-releases.vercel.app/>
 - Gumroad listing (earlier 0.1.0 macOS DMG and 0.1.0 source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Source code repository: <https://github.com/jumpasafox-kata/daruma>
-- Source archive: `daruma-0.3.0-source.tar.gz` in this release
+- Source archive: `daruma-0.3.1-source.tar.gz` in this release
 - License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`); see `LICENSE` in the source archive and <https://daruma-releases.vercel.app/LICENSE>
 - Credits and notices: `CREDITS.md` in the source archive and <https://daruma-releases.vercel.app/CREDITS.md>
 

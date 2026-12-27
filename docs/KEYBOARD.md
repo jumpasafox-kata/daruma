@@ -63,9 +63,25 @@ existed and remain on the same keys.
 
 ## Native app
 
-Daruma Native shares the row insert/delete, cell duplicate, note-column,
-mute/solo and edit-step shortcuts on its Pattern tab, plus the pattern/order
-keys on its Pattern and Arranger tabs; note-column, mute/solo and edit-step keys
-also work on the Piano Scroll tab. Its full shortcut list is in
-[NATIVE_APP.md](NATIVE_APP.md). The maps show the complete pattern editor
-(the web and Tauri app), which holds the block clipboard and selection surface.
+Daruma Native shares the row insert/delete, cell/block duplicate, note-column,
+mute/solo, edit-step and pattern/order shortcuts on its Pattern tab (pattern
+and order keys also work on its Arranger tab; note-column, mute/solo and
+edit-step keys also work on the Piano Scroll tab). The Pattern tab also has the
+block selection surface: `Shift`+arrows and `Shift+Home` / `Shift+End` extend
+it, `Cmd+A` selects the whole pattern, `Alt+Shift+T` / `L` / `A` select the
+cursor track / row and collapse it, `Cmd+C` / `Cmd+X` / `Cmd+V` copy, cut and
+paste the block, `Cmd+D` duplicates a selected block directly below itself,
+and `Delete` / `Backspace` clears the block. The same block transforms as the
+web block bar work on the Pattern tab: `Alt+↑` / `Alt+↓` transpose one degree
+(`Alt+Shift` moves one tuning period), `Alt+I` interpolates the volume or FX
+column between the block's ends, `Alt+[` / `Alt+]` shrink or expand the rows,
+and `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the
+block. Its full shortcut list is in [NATIVE_APP.md](NATIVE_APP.md).
+
+The image maps above show the complete pattern editor (the web and Tauri app).
+Daruma Native draws its own Mac and PC keyboard maps in the Guide: press `F1`
+or click **Guide**, then **Keyboard map**, and switch with **Mac** / **PC**.
+Those maps show the native key layout (base actions on the keys), the modifier
+legend and shortcut cards for the keys the native app handles; **Shortcuts**
+holds the full text guide. Daruma Native shares block selection, clipboard,
+block duplicate and block transform keys on the Pattern tab.

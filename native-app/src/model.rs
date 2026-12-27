@@ -519,6 +519,272 @@ fn cell_has_content(cell: &Value) -> bool {
     })
 }
 
+// ------------------------------------------------------ block transforms
+// Pure cell rules behind the Pattern tab's block transforms. They mirror
+// `src/blockops.ts` and `PatternEditor` so the native app and the web app
+// change the same cells in the same way.
+
+/// Move every pitched voice in the rectangle by `delta` degrees, clamped to
+/// `0..=max`. Cut and note-off cells stay untouched. Returns the number of
+/// voices whose pitch changed.
+fn transpose_block_cells(block: &mut [Vec<Value>], delta: f64, max: f64) -> usize {
+    let mut changed = 0usize;
+    for row in block {
+        for cell in row {
+            let Some(obj) = cell.as_object_mut() else {
+                continue;
+            };
+            let Some(note) = obj
+                .get("note")
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite() && *n >= 0.0)
+            else {
+                continue;
+            };
+            let next = (note + delta).clamp(0.0, max);
+            if (next - note).abs() > 1e-9 {
+                changed += 1;
+            }
+            let chord = obj.get("chord").and_then(Value::as_array).cloned();
+            obj.insert("note".into(), json!(next));
+            if let Some(chord) = chord {
+                let mut mapped = Vec::with_capacity(chord.len());
+                for value in chord {
+                    if let Some(n) = value.as_f64().filter(|n| n.is_finite()) {
+                        let m = (n + delta).clamp(0.0, max);
+                        if (m - n).abs() > 1e-9 {
+                            changed += 1;
+                        }
+                        mapped.push(json!(m));
+                    } else {
+                        mapped.push(value);
+                    }
+                }
+                obj.insert("chord".into(), Value::Array(mapped));
+            }
+        }
+    }
+    changed
+}
+
+/// Mirror every note in the rectangle around the midpoint of the lowest and
+/// highest pitch in the whole selection. A block with fewer than two distinct
+/// pitches has no axis and stays unchanged.
+fn invert_block_cells(block: &mut [Vec<Value>], max: f64) -> usize {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for row in block.iter() {
+        for cell in row {
+            // Like the web `cellNotes`, a chord only counts toward the axis
+            // when its cell has a valid root note.
+            let Some(root) = cell
+                .get("note")
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite() && *n >= 0.0)
+            else {
+                continue;
+            };
+            lo = lo.min(root);
+            hi = hi.max(root);
+            if let Some(chord) = cell.get("chord").and_then(Value::as_array) {
+                for value in chord {
+                    if let Some(n) = value.as_f64().filter(|n| n.is_finite() && *n >= 0.0) {
+                        lo = lo.min(n);
+                        hi = hi.max(n);
+                    }
+                }
+            }
+        }
+    }
+    if !(hi > lo) {
+        return 0;
+    }
+    let axis = lo + hi;
+    let reflect = |degree: f64| (axis - degree).clamp(0.0, max);
+    let mut changed = 0usize;
+    for row in block {
+        for cell in row {
+            let Some(obj) = cell.as_object_mut() else {
+                continue;
+            };
+            let root = obj
+                .get("note")
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite() && *n >= 0.0);
+            let chord = obj.get("chord").and_then(Value::as_array).cloned();
+            if let Some(n) = root {
+                obj.insert("note".into(), json!(reflect(n)));
+                changed += 1;
+            }
+            if let Some(chord) = chord {
+                let mut mapped = Vec::with_capacity(chord.len());
+                for value in chord {
+                    match value.as_f64().filter(|n| n.is_finite() && *n >= 0.0) {
+                        Some(n) => mapped.push(json!(reflect(n))),
+                        None => mapped.push(value),
+                    }
+                }
+                changed += mapped.len();
+                obj.insert("chord".into(), Value::Array(mapped));
+            }
+        }
+    }
+    changed
+}
+
+/// Fill the empty note slots between a track's first and last note in the
+/// block with a straight line of degrees. Existing notes, chords and
+/// cut/off sentinels stay as landmarks and are never replaced.
+fn glissando_block_cells(block: &mut [Vec<Value>]) -> usize {
+    let tracks = block.iter().map(Vec::len).max().unwrap_or(0);
+    let mut written = 0usize;
+    for t in 0..tracks {
+        let mut note_rows: Vec<usize> = Vec::new();
+        for (r, row) in block.iter().enumerate() {
+            if let Some(n) = row
+                .get(t)
+                .and_then(|cell| cell.get("note"))
+                .and_then(Value::as_f64)
+            {
+                if n.is_finite() && n >= 0.0 {
+                    note_rows.push(r);
+                }
+            }
+        }
+        if note_rows.len() < 2 {
+            continue;
+        }
+        let first = note_rows[0];
+        let last = note_rows[note_rows.len() - 1];
+        let span = last - first;
+        if span < 2 {
+            continue;
+        }
+        let a = block[first][t]["note"].as_f64().unwrap_or(0.0);
+        let b = block[last][t]["note"].as_f64().unwrap_or(a);
+        for r in (first + 1)..last {
+            let Some(cell) = block.get_mut(r).and_then(|row| row.get_mut(t)) else {
+                continue;
+            };
+            let note_empty = cell.get("note").is_none_or(Value::is_null);
+            let chord_used = cell
+                .get("chord")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty());
+            if !note_empty || chord_used {
+                continue;
+            }
+            let Some(obj) = cell.as_object_mut() else {
+                continue;
+            };
+            let value = (a + ((b - a) * (r - first) as f64) / span as f64).round();
+            obj.insert("note".into(), json!(value));
+            written += 1;
+        }
+    }
+    written
+}
+
+/// Vary the volume of every note in the block by a small random jitter.
+/// Cells without a pitched note or with no volume stay untouched.
+fn humanize_block_cells(block: &mut [Vec<Value>], random: &mut impl FnMut() -> f64) -> usize {
+    let mut changed = 0usize;
+    for row in block {
+        for cell in row {
+            let Some(obj) = cell.as_object_mut() else {
+                continue;
+            };
+            let has_note = obj
+                .get("note")
+                .and_then(Value::as_f64)
+                .is_some_and(|n| n.is_finite() && n >= 0.0);
+            let Some(vol) = obj.get("vol").and_then(Value::as_u64) else {
+                continue;
+            };
+            if !has_note {
+                continue;
+            }
+            let jitter = ((random() * 2.0 - 1.0) * 12.0).round();
+            let next = (vol as f64 + jitter).clamp(0.0, 0x40 as f64) as u64;
+            if next != vol {
+                obj.insert("vol".into(), json!(next));
+                changed += 1;
+            }
+        }
+    }
+    changed
+}
+
+/// Fill the intermediate cells of a block linearly between its first and last
+/// rows, per track, in the volume or FX value column. The first row supplies
+/// the FX command for cells that have no effect yet.
+fn interpolate_block_cells(block: &mut [Vec<Value>], volume: bool) -> usize {
+    let rows = block.len();
+    if rows < 3 {
+        return 0;
+    }
+    let steps = rows - 1;
+    let tracks = block.iter().map(Vec::len).max().unwrap_or(0);
+    let mut touched = 0usize;
+    for t in 0..tracks {
+        let Some(first) = block[0].get(t) else {
+            continue;
+        };
+        let Some(last) = block[rows - 1].get(t) else {
+            continue;
+        };
+        let fx_end = |cell: &Value| -> Option<(u64, f64)> {
+            let fx = cell.get("fx")?.as_object()?;
+            let val = fx.get("val")?.as_f64().filter(|v| v.is_finite())?;
+            let cmd = fx
+                .get("cmd")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+                .round()
+                .clamp(0.0, 31.0) as u64;
+            Some((cmd, val))
+        };
+        let (a, b, cmd) = if volume {
+            let a = first.get("vol").and_then(Value::as_u64);
+            let b = last.get("vol").and_then(Value::as_u64);
+            let (Some(a), Some(b)) = (a, b) else {
+                continue;
+            };
+            (a as f64, b as f64, 0u64)
+        } else {
+            // Like the web `interpolateBlock`, a missing command defaults to 0
+            // and only the end values are required.
+            let (Some((cmd, a)), Some((_, b))) = (fx_end(first), fx_end(last)) else {
+                continue;
+            };
+            (a, b, cmd)
+        };
+        for i in 1..steps {
+            let Some(cell) = block.get_mut(i).and_then(|row| row.get_mut(t)) else {
+                continue;
+            };
+            let Some(obj) = cell.as_object_mut() else {
+                continue;
+            };
+            let value = (a + ((b - a) * i as f64) / steps as f64).round();
+            if volume {
+                obj.insert("vol".into(), json!(value.clamp(0.0, 0x40 as f64) as u64));
+            } else {
+                if !obj.get("fx").is_some_and(Value::is_object) {
+                    obj.insert("fx".into(), json!({ "cmd": cmd, "val": 0 }));
+                }
+                let Some(fx) = obj.get_mut("fx").and_then(Value::as_object_mut) else {
+                    continue;
+                };
+                fx.insert("val".into(), json!(value.clamp(0.0, 0xff as f64) as u64));
+            }
+            touched += 1;
+        }
+    }
+    touched
+}
+
 /// Most notes one cell can hold, matching the HTML song model.
 pub const MAX_VOICES: usize = 8;
 
@@ -3053,6 +3319,319 @@ impl Project {
         let dest = self.cell_mut(pattern, target, track)?;
         *dest = src;
         Some(target)
+    }
+
+    /// Clone a rectangle of cells: rows `r0..=r1`, tracks `t0..=t1`. Returns
+    /// None when the bounds are reversed or outside the pattern.
+    pub fn block_cells(
+        &self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> Option<Vec<Vec<Value>>> {
+        let rows = self.pattern_rows(pattern);
+        let tracks = self.track_count(pattern);
+        if r0 > r1 || t0 > t1 || r1 >= rows || t1 >= tracks {
+            return None;
+        }
+        let mut block = Vec::with_capacity(r1 - r0 + 1);
+        for row in r0..=r1 {
+            let mut line = Vec::with_capacity(t1 - t0 + 1);
+            for track in t0..=t1 {
+                line.push(
+                    self.cell_value(pattern, row, track)
+                        .cloned()
+                        .unwrap_or_else(empty_cell),
+                );
+            }
+            block.push(line);
+        }
+        Some(block)
+    }
+
+    /// True when any cell in the rectangle holds note, effect, timing or
+    /// chord data.
+    pub fn block_has_content(
+        &self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> bool {
+        let rows = self.pattern_rows(pattern);
+        let tracks = self.track_count(pattern);
+        if r0 > r1 || t0 > t1 || r1 >= rows || t1 >= tracks {
+            return false;
+        }
+        (r0..=r1).any(|row| {
+            (t0..=t1).any(|track| self.cell_has_content_at(pattern, row, track))
+        })
+    }
+
+    /// Put a cloned block at `row` / `track`, clipped at the pattern's last
+    /// row and last track. Returns the rows and tracks written: one track when
+    /// the block starts at the last track, and so on.
+    pub fn paste_block(
+        &mut self,
+        pattern: usize,
+        row: usize,
+        track: usize,
+        block: &[Vec<Value>],
+    ) -> (usize, usize) {
+        let rows = self.pattern_rows(pattern);
+        let tracks = self.track_count(pattern);
+        if block.is_empty() || row >= rows || track >= tracks {
+            return (0, 0);
+        }
+        let mut written_rows = 0usize;
+        let mut written_tracks = 0usize;
+        for (dr, line) in block.iter().enumerate() {
+            let Some(dst_row) = row.checked_add(dr) else {
+                break;
+            };
+            if dst_row >= rows || line.is_empty() {
+                break;
+            }
+            let mut wrote = 0usize;
+            for (dt, cell) in line.iter().enumerate() {
+                let Some(dst_track) = track.checked_add(dt) else {
+                    break;
+                };
+                if dst_track >= tracks {
+                    break;
+                }
+                if let Some(dst) = self.cell_mut(pattern, dst_row, dst_track) {
+                    *dst = cell.clone();
+                    wrote += 1;
+                }
+            }
+            if wrote > 0 {
+                written_rows += 1;
+                written_tracks = written_tracks.max(wrote);
+            }
+        }
+        (written_rows, written_tracks)
+    }
+
+    /// Blank every cell in the rectangle in place. Returns how many cells had
+    /// content before the clear.
+    pub fn clear_block(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> usize {
+        let rows = self.pattern_rows(pattern);
+        let tracks = self.track_count(pattern);
+        if r0 > r1 || t0 > t1 || r1 >= rows || t1 >= tracks {
+            return 0;
+        }
+        let mut cleared = 0usize;
+        for row in r0..=r1 {
+            for track in t0..=t1 {
+                if self.cell_has_content_at(pattern, row, track) {
+                    cleared += 1;
+                }
+                if let Some(cell) = self.cell_mut(pattern, row, track) {
+                    *cell = empty_cell();
+                }
+            }
+        }
+        cleared
+    }
+
+    /// Move every pitched voice in the selected block by `delta` degrees,
+    /// clamped to the tuning range. Cut and note-off cells stay untouched.
+    /// Returns how many voices changed pitch.
+    pub fn block_transpose(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+        delta: f64,
+    ) -> usize {
+        if delta == 0.0 || !delta.is_finite() {
+            return 0;
+        }
+        let max = self.tuning_divisions() * 12.0;
+        self.transform_block(pattern, r0, r1, t0, t1, |block| {
+            transpose_block_cells(block, delta, max)
+        })
+    }
+
+    /// Mirror every note in the selected block around one pitch axis taken
+    /// from the whole block. Returns how many note voices were written, or 0
+    /// when the block has fewer than two pitches.
+    pub fn block_invert(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> usize {
+        let max = self.tuning_divisions() * 12.0;
+        self.transform_block(pattern, r0, r1, t0, t1, |block| {
+            invert_block_cells(block, max)
+        })
+    }
+
+    /// Fill empty note slots between the first and last note of each track in
+    /// the selected block with a straight line of degrees. Returns the number
+    /// of rows written.
+    pub fn block_glissando(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> usize {
+        self.transform_block(pattern, r0, r1, t0, t1, glissando_block_cells)
+    }
+
+    /// Vary the volume of every note in the selected block by a small jitter
+    /// derived from `seed`. Returns how many note volumes changed.
+    pub fn block_humanize(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+        seed: u64,
+    ) -> usize {
+        self.transform_block(pattern, r0, r1, t0, t1, |block| {
+            let mut state = seed ^ 0x9E37_79B9_7F4A_7C15;
+            let mut random = || {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                ((state >> 11) as f64) / ((1u64 << 53) as f64)
+            };
+            humanize_block_cells(block, &mut random)
+        })
+    }
+
+    /// Interpolate the volume or FX value column between the first and last
+    /// rows of the selected block, per track. Returns how many intermediate
+    /// cells were written; 0 when a track lacks an end value or the block has
+    /// fewer than three rows.
+    pub fn block_interpolate(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+        volume: bool,
+    ) -> usize {
+        self.transform_block(pattern, r0, r1, t0, t1, |block| {
+            interpolate_block_cells(block, volume)
+        })
+    }
+
+    /// Reverse the rows of the selected block, keeping every cell field with
+    /// its row. Returns the number of rows reversed, or 0 for fewer than two.
+    pub fn block_reverse(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+    ) -> usize {
+        self.transform_block(pattern, r0, r1, t0, t1, |block| {
+            if block.len() < 2 {
+                return 0;
+            }
+            block.reverse();
+            block.len()
+        })
+    }
+
+    /// Read a rectangle, let `op` change its cells, and write it back when
+    /// `op` reports a change. Returns what `op` returned.
+    fn transform_block<F>(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        t0: usize,
+        t1: usize,
+        op: F,
+    ) -> usize
+    where
+        F: FnOnce(&mut [Vec<Value>]) -> usize,
+    {
+        let Some(mut block) = self.block_cells(pattern, r0, r1, t0, t1) else {
+            return 0;
+        };
+        let changed = op(&mut block);
+        if changed > 0 {
+            self.paste_block(pattern, r0, t0, &block);
+        }
+        changed
+    }
+
+    /// Halve or double the selected rows in place. The pattern keeps its
+    /// length: rows after the block follow the scaled rows, rows past the end
+    /// fall off when expanding, and rows missing at the end are padded empty
+    /// when shrinking. Returns `(scaled_rows, lost_rows)`, or None when the
+    /// row bounds are outside the pattern.
+    pub fn scale_block_rows(
+        &mut self,
+        pattern: usize,
+        r0: usize,
+        r1: usize,
+        expand: bool,
+    ) -> Option<(usize, usize)> {
+        let lines = self.pattern_rows(pattern);
+        if r0 > r1 || r1 >= lines {
+            return None;
+        }
+        let tracks = self.track_count(pattern).max(1);
+        let (before, block, after) = {
+            let rows = self.json["patterns"]
+                .get(pattern)?
+                .get("rows")?
+                .as_array()?;
+            (
+                rows[..r0].to_vec(),
+                rows[r0..=r1].to_vec(),
+                rows[(r1 + 1)..].to_vec(),
+            )
+        };
+        let mut scaled: Vec<Value> = Vec::new();
+        if expand {
+            for row in block {
+                scaled.push(row.clone());
+                scaled.push(row);
+            }
+        } else {
+            for row in block.into_iter().step_by(2) {
+                scaled.push(row);
+            }
+        }
+        let scaled_len = scaled.len();
+        let mut merged = Vec::with_capacity(before.len() + scaled.len() + after.len());
+        merged.extend(before);
+        merged.extend(scaled);
+        merged.extend(after);
+        let lost = merged.len().saturating_sub(lines);
+        merged.truncate(lines);
+        while merged.len() < lines {
+            merged.push(Value::Array((0..tracks).map(|_| empty_cell()).collect()));
+        }
+        self.json["patterns"][pattern]["rows"] = Value::Array(merged);
+        Some((scaled_len, lost))
     }
 
     /// Clear every field on one track of a pattern: note, instrument, volume
@@ -8926,5 +9505,494 @@ mod schedule_tests {
             Some(12.0)
         );
         assert!(!d.cell_has_content_at(0, 2, 1));
+    }
+
+    #[test]
+    fn block_edits_copy_paste_clip_and_clear_whole_cells() {
+        let cell = |note: f64| json!({ "note": note, "inst": 0, "vol": 48, "fx": null });
+        let rows = || {
+            json!([
+                [
+                    json!({ "note": 36.0, "inst": 0, "vol": 48, "fx": { "cmd": 16, "val": 64 } }),
+                    blank_cell()
+                ],
+                [
+                    json!({ "note": null, "inst": null, "vol": null, "fx": null, "len": 12 }),
+                    json!({ "note": 48.0, "chord": [52.0, 55.0], "inst": 2, "vol": 40, "fx": null })
+                ],
+                [cell(38.0), blank_cell()],
+                [blank_cell(), cell(50.0)]
+            ])
+        };
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({ "name": "P0", "lines": 4, "rows": rows() });
+
+        // Copy is a deep clone of the rectangle, timing and chord included.
+        let block = p.block_cells(0, 0, 1, 0, 1).expect("block");
+        assert_eq!(block.len(), 2);
+        assert_eq!(block[0].len(), 2);
+        assert_eq!(block[0][0]["fx"]["cmd"], 16);
+        assert_eq!(block[1][0]["len"], 12);
+        assert_eq!(block[1][1]["chord"], json!([52.0, 55.0]));
+        assert!(p.block_has_content(0, 0, 1, 0, 1));
+        assert!(!p.block_has_content(0, 2, 2, 1, 1));
+        // Bounds outside the pattern or reversed give nothing.
+        assert!(p.block_cells(0, 0, 1, 0, 2).is_none());
+        assert!(p.block_cells(0, 2, 1, 0, 0).is_none());
+        assert!(!p.block_has_content(0, 0, 4, 0, 0));
+        assert_eq!(p.paste_block(0, 4, 0, &block), (0, 0));
+
+        // Paste at the last row and last track clips to what fits.
+        assert_eq!(p.paste_block(0, 3, 1, &block), (1, 1));
+        assert_eq!(p.cell_note(0, 3, 1), Some(36.0));
+        assert_eq!(p.cell_fx_pair(0, 3, 1), Some((16, 64)));
+        // Paste overwrites the whole destination cell, dropping old fields.
+        assert_eq!(p.paste_block(0, 0, 0, &[vec![cell(60.0)]]), (1, 1));
+        assert_eq!(p.cell_note(0, 0, 0), Some(60.0));
+        assert!(p.cell_fx_pair(0, 0, 0).is_none());
+
+        // Clear blanks each cell in the rectangle and counts the ones that held data.
+        let mut c = demo();
+        c.add_track("Second");
+        c.json["patterns"][0] = json!({ "name": "P0", "lines": 4, "rows": rows() });
+        assert_eq!(c.clear_block(0, 0, 1, 0, 1), 3);
+        assert_eq!(c.cell_note(0, 0, 0), None);
+        assert_eq!(c.cell_fx_pair(0, 0, 0), None);
+        assert!(!c.cell_has_timing(0, 1, 0));
+        assert_eq!(c.cell_note(0, 2, 0), Some(38.0));
+        assert_eq!(c.clear_block(0, 0, 1, 0, 1), 0);
+    }
+
+    #[test]
+    fn block_transpose_moves_chords_and_clamps_to_the_tuning_range() {
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({
+            "name": "P0",
+            "lines": 5,
+            "rows": [
+                [
+                    { "note": 143.0, "chord": [140.0, 144.0], "inst": 2, "vol": 48, "fx": { "cmd": 16, "val": 64 } },
+                    blank_cell()
+                ],
+                [
+                    { "note": 1.0, "inst": 0, "vol": null, "fx": null },
+                    { "note": 143.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    { "note": -2.0, "inst": 0, "vol": null, "fx": null },
+                    { "note": -1.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    { "note": 36.0, "inst": 0, "vol": null, "fx": null },
+                    blank_cell()
+                ],
+                [
+                    { "note": 60.0, "inst": 0, "vol": null, "fx": null },
+                    blank_cell()
+                ]
+            ]
+        });
+        // Rows 0..=2 on both tracks; rows 3 and 4 stay outside.
+        assert_eq!(p.block_transpose(0, 0, 2, 0, 1, 1.0), 4);
+        assert_eq!(p.cell_note(0, 0, 0), Some(144.0));
+        assert_eq!(
+            p.cell_value(0, 0, 0).unwrap()["chord"],
+            json!([141.0, 144.0])
+        );
+        assert_eq!(p.cell_inst(0, 0, 0), Some(2));
+        assert_eq!(p.cell_vol(0, 0, 0), Some(48));
+        assert_eq!(p.cell_fx_pair(0, 0, 0), Some((16, 64)));
+        assert_eq!(p.cell_note(0, 1, 0), Some(2.0));
+        assert_eq!(p.cell_note(0, 1, 1), Some(144.0));
+        // Cut and note-off sentinels never move.
+        assert_eq!(p.cell_note(0, 2, 0), Some(-2.0));
+        assert_eq!(p.cell_note(0, 2, 1), Some(-1.0));
+        assert_eq!(p.cell_note(0, 3, 0), Some(36.0));
+        assert_eq!(p.cell_note(0, 4, 0), Some(60.0));
+
+        // Chords clamp at the top too: only the root moves at 143 -> 144.
+        p.json["patterns"][0]["rows"][4][1] =
+            json!({ "note": 143.0, "chord": [144.0], "inst": 0, "vol": null, "fx": null });
+        assert_eq!(p.block_transpose(0, 4, 4, 1, 1, 5.0), 1);
+        assert_eq!(p.cell_note(0, 4, 1), Some(144.0));
+        assert_eq!(p.cell_value(0, 4, 1).unwrap()["chord"], json!([144.0]));
+
+        // Clamps at the bottom; cut cells and zero deltas move nothing.
+        assert_eq!(p.block_transpose(0, 3, 3, 0, 0, -100.0), 1);
+        assert_eq!(p.cell_note(0, 3, 0), Some(0.0));
+        assert_eq!(p.block_transpose(0, 3, 3, 0, 0, -1.0), 0);
+        assert_eq!(p.block_transpose(0, 2, 2, 0, 0, -5.0), 0);
+        assert_eq!(p.cell_note(0, 2, 0), Some(-2.0));
+        assert_eq!(p.block_transpose(0, 1, 1, 0, 0, 0.0), 0);
+        assert_eq!(p.cell_note(0, 1, 0), Some(2.0));
+        assert_eq!(p.block_transpose(0, 1, 1, 0, 0, f64::NAN), 0);
+        assert_eq!(p.block_transpose(0, 0, 9, 0, 0, 1.0), 0);
+    }
+
+    #[test]
+    fn block_invert_mirrors_around_one_axis_for_the_whole_block() {
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({
+            "name": "P0",
+            "lines": 4,
+            "rows": [
+                [
+                    { "note": 10.0, "chord": [20.0], "inst": 0, "vol": 48, "fx": null },
+                    { "note": 30.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    { "note": 20.0, "inst": 0, "vol": null, "fx": null },
+                    { "note": 40.0, "inst": 0, "vol": 56, "fx": { "cmd": 16, "val": 4 } }
+                ],
+                [
+                    { "note": 36.0, "inst": 0, "vol": null, "fx": null },
+                    blank_cell()
+                ],
+                [ blank_cell(), blank_cell() ]
+            ]
+        });
+        // Rows 0..=1 across both tracks: lo 10, hi 40, axis 50.
+        assert_eq!(p.block_invert(0, 0, 1, 0, 1), 5);
+        assert_eq!(p.cell_note(0, 0, 0), Some(40.0));
+        assert_eq!(p.cell_value(0, 0, 0).unwrap()["chord"], json!([30.0]));
+        assert_eq!(p.cell_vol(0, 0, 0), Some(48));
+        assert_eq!(p.cell_note(0, 0, 1), Some(20.0));
+        assert_eq!(p.cell_note(0, 1, 0), Some(30.0));
+        assert_eq!(p.cell_note(0, 1, 1), Some(10.0));
+        assert_eq!(p.cell_vol(0, 1, 1), Some(56));
+        assert_eq!(p.cell_fx_pair(0, 1, 1), Some((16, 4)));
+        assert_eq!(p.cell_note(0, 2, 0), Some(36.0));
+
+        // One pitch has no axis; an empty block has nothing to mirror.
+        assert_eq!(p.block_invert(0, 2, 2, 0, 0), 0);
+        assert_eq!(p.cell_note(0, 2, 0), Some(36.0));
+        assert_eq!(p.block_invert(0, 3, 3, 0, 1), 0);
+        // A chord on the same pitch as its root still has only one pitch.
+        let mut c = demo();
+        c.json["patterns"][0]["rows"][0][0] =
+            json!({ "note": 12.0, "chord": [12.0], "inst": 0, "vol": null, "fx": null });
+        c.json["patterns"][0]["rows"][1][0] =
+            json!({ "note": 12.0, "inst": 0, "vol": null, "fx": null });
+        assert_eq!(c.block_invert(0, 0, 1, 0, 0), 0);
+        assert_eq!(c.cell_note(0, 0, 0), Some(12.0));
+        // A chord on a cell with no root note does not add a pitch to the axis.
+        let mut d = demo();
+        d.json["patterns"][0]["rows"][0][0] =
+            json!({ "note": 10.0, "inst": 0, "vol": null, "fx": null });
+        d.json["patterns"][0]["rows"][1][0] =
+            json!({ "note": null, "chord": [100.0], "inst": 0, "vol": null, "fx": null });
+        assert_eq!(d.block_invert(0, 0, 1, 0, 0), 0);
+        assert_eq!(d.cell_note(0, 0, 0), Some(10.0));
+        assert_eq!(d.cell_value(0, 1, 0).unwrap()["chord"], json!([100.0]));
+    }
+
+    #[test]
+    fn block_glissando_fills_gaps_and_keeps_landmarks() {
+        let rows = || {
+            json!([
+                [
+                    { "note": 10.0, "inst": 0, "vol": null, "fx": null },
+                    { "note": 5.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    blank_cell(),
+                    { "note": -2.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    { "note": null, "chord": [30.0], "inst": 0, "vol": null, "fx": null },
+                    blank_cell()
+                ],
+                [
+                    blank_cell(),
+                    { "note": 17.0, "inst": 0, "vol": null, "fx": null }
+                ],
+                [
+                    { "note": 20.0, "inst": 0, "vol": null, "fx": null },
+                    blank_cell()
+                ]
+            ])
+        };
+        let mut block: Vec<Vec<Value>> = rows()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row.as_array().unwrap().clone())
+            .collect();
+        // Track 0: rows 0 and 4 are the ends; row 2 has a chord and is skipped.
+        // Track 1: rows 0 and 3 are the ends; the row-1 cut stays put.
+        assert_eq!(glissando_block_cells(&mut block), 3);
+        assert_eq!(block[1][0]["note"], 13.0);
+        assert!(block[2][0]["note"].is_null());
+        assert_eq!(block[2][0]["chord"], json!([30.0]));
+        assert_eq!(block[3][0]["note"], 18.0);
+        assert_eq!(block[1][1]["note"], -2.0);
+        assert_eq!(block[2][1]["note"], 13.0);
+        assert!(block[4][1]["note"].is_null());
+
+        // The project method writes the same line and leaves other tracks alone.
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({ "name": "P0", "lines": 5, "rows": rows() });
+        p.json["patterns"][0]["rows"][0][1]["note"] = json!(60.0);
+        assert_eq!(p.block_glissando(0, 0, 4, 0, 1), 3);
+        assert_eq!(p.cell_note(0, 1, 0), Some(13.0));
+        assert_eq!(p.cell_note(0, 2, 0), None);
+        assert_eq!(p.cell_value(0, 2, 0).unwrap()["chord"], json!([30.0]));
+        // Track 1 runs from the raised row-0 note (60) to row 3 (17).
+        assert_eq!(p.cell_note(0, 2, 1), Some(31.0));
+        assert_eq!(p.cell_note(0, 1, 1), Some(-2.0));
+        assert_eq!(p.block_glissando(0, 0, 4, 0, 1), 0);
+        // Fewer than two notes, or notes on adjacent rows, fill nothing.
+        assert_eq!(p.block_glissando(0, 3, 4, 1, 1), 0);
+        assert_eq!(p.block_glissando(0, 0, 9, 0, 0), 0);
+    }
+
+    #[test]
+    fn humanize_block_cells_varies_only_notes_with_volume() {
+        let mut block = vec![vec![
+            json!({ "note": 36.0, "inst": 0, "vol": 32, "fx": null }),
+            json!({ "note": 40.0, "inst": 0, "vol": 4, "fx": null }),
+            json!({ "note": 44.0, "inst": 0, "vol": 60, "fx": null }),
+            json!({ "note": 48.0, "inst": 0, "vol": 20, "fx": null }),
+            json!({ "note": null, "inst": 0, "vol": 20, "fx": null }),
+            json!({ "note": -2.0, "inst": 0, "vol": 20, "fx": null }),
+            json!({ "note": 50.0, "inst": 0, "vol": null, "fx": null }),
+        ]];
+        let values = [0.0, 0.0, 1.0, 0.5];
+        let call = std::cell::Cell::new(0usize);
+        let mut random = || {
+            let i = call.get();
+            call.set(i + 1);
+            values[i % values.len()]
+        };
+        // Down 12, down to 0, up to 64, then 0.5 leaves 20 unchanged.
+        assert_eq!(humanize_block_cells(&mut block, &mut random), 3);
+        assert_eq!(call.get(), 4);
+        assert_eq!(block[0][0]["vol"], 20);
+        assert_eq!(block[0][1]["vol"], 0);
+        assert_eq!(block[0][2]["vol"], 64);
+        assert_eq!(block[0][3]["vol"], 20);
+        assert_eq!(block[0][4]["vol"], 20);
+        assert_eq!(block[0][5]["vol"], 20);
+        assert!(block[0][6]["vol"].is_null());
+        assert_eq!(block[0][0]["note"], 36.0);
+        assert_eq!(block[0][0]["inst"], 0);
+
+        // Project::block_humanize is deterministic for a seed and stays inside
+        // 0..=64; no-note cells, null volumes and other fields do not move.
+        let make = || {
+            let mut p = demo();
+            p.add_track("Second");
+            p.json["patterns"][0] = json!({
+                "name": "P0",
+                "lines": 3,
+                "rows": [
+                    [
+                        { "note": 36.0, "inst": 0, "vol": 32, "fx": null },
+                        blank_cell()
+                    ],
+                    [
+                        { "note": 40.0, "inst": 0, "vol": null, "fx": null },
+                        { "note": null, "inst": 0, "vol": 24, "fx": null }
+                    ],
+                    [
+                        { "note": 44.0, "inst": 0, "vol": 64, "fx": null },
+                        { "note": -1.0, "inst": 0, "vol": 24, "fx": null }
+                    ]
+                ]
+            });
+            p
+        };
+        let mut a = make();
+        let mut b = make();
+        let changed_a = a.block_humanize(0, 0, 2, 0, 1, 0x5EED);
+        let changed_b = b.block_humanize(0, 0, 2, 0, 1, 0x5EED);
+        assert_eq!(changed_a, changed_b);
+        assert_eq!(
+            a.json["patterns"][0]["rows"],
+            b.json["patterns"][0]["rows"]
+        );
+        assert_eq!(a.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(a.cell_inst(0, 0, 0), Some(0));
+        assert_eq!(a.cell_vol(0, 1, 0), None);
+        assert_eq!(a.cell_vol(0, 1, 1), Some(24));
+        assert_eq!(a.cell_vol(0, 2, 1), Some(24));
+        for row in [0usize, 2] {
+            let v = a.cell_vol(0, row, 0).unwrap();
+            assert!(v <= 0x40);
+        }
+        // Some seeds move a velocity, and none touch the protected cells.
+        let mut saw_change = false;
+        for seed in 0..16u64 {
+            let mut c = make();
+            if c.block_humanize(0, 0, 2, 0, 1, seed) > 0 {
+                saw_change = true;
+            }
+            assert_eq!(c.cell_vol(0, 1, 0), None);
+            assert_eq!(c.cell_vol(0, 1, 1), Some(24));
+            assert_eq!(c.cell_vol(0, 2, 1), Some(24));
+            assert_eq!(c.cell_note(0, 0, 0), Some(36.0));
+        }
+        assert!(saw_change);
+        // Out-of-range selections do nothing.
+        assert_eq!(a.block_humanize(0, 0, 9, 0, 1, 5), 0);
+    }
+
+    #[test]
+    fn block_interpolate_fills_volume_and_fx_between_the_ends() {
+        let mut p = demo();
+        p.add_track("Second");
+        p.add_track("Third");
+        p.json["patterns"][0] = json!({
+            "name": "P0",
+            "lines": 4,
+            "rows": [
+                [
+                    { "note": 36.0, "inst": 0, "vol": 0, "fx": { "cmd": 16, "val": 0 } },
+                    { "note": 40.0, "inst": 0, "vol": 16, "fx": { "val": 0 } },
+                    { "note": 44.0, "inst": 0, "vol": 8, "fx": { "cmd": 10, "val": 0 } }
+                ],
+                [ blank_cell(), blank_cell(), blank_cell() ],
+                [
+                    { "note": null, "inst": null, "vol": null, "fx": { "cmd": 12, "val": 5 } },
+                    blank_cell(),
+                    blank_cell()
+                ],
+                [
+                    { "note": 48.0, "inst": 1, "vol": 64, "fx": { "cmd": 16, "val": 255 } },
+                    { "note": 52.0, "inst": 1, "vol": 16, "fx": { "val": 255 } },
+                    { "note": 56.0, "inst": 1, "vol": null, "fx": null }
+                ]
+            ]
+        });
+        // Volume: tracks 0 and 1 have ends (0 -> 64 and 16 -> 16); track 2
+        // has no value at the last row.
+        assert_eq!(p.block_interpolate(0, 0, 3, 0, 2, true), 4);
+        assert_eq!(p.cell_vol(0, 0, 0), Some(0));
+        assert_eq!(p.cell_vol(0, 1, 0), Some(21));
+        assert_eq!(p.cell_vol(0, 2, 0), Some(43));
+        assert_eq!(p.cell_vol(0, 3, 0), Some(64));
+        assert_eq!(p.cell_vol(0, 1, 1), Some(16));
+        assert_eq!(p.cell_vol(0, 2, 1), Some(16));
+        assert_eq!(p.cell_vol(0, 1, 2), None);
+        assert_eq!(p.cell_vol(0, 2, 2), None);
+        assert_eq!(p.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(p.cell_fx_pair(0, 1, 0), None);
+        assert_eq!(p.cell_fx_pair(0, 2, 0), Some((12, 5)));
+
+        // FX: tracks 0 and 1 have end values; track 2 lacks a last-row effect.
+        // Empty FX cells take the first row's command; existing commands stay.
+        assert_eq!(p.block_interpolate(0, 0, 3, 0, 2, false), 4);
+        assert_eq!(p.cell_fx_pair(0, 0, 0), Some((16, 0)));
+        assert_eq!(p.cell_fx_pair(0, 1, 0), Some((16, 85)));
+        assert_eq!(p.cell_fx_pair(0, 2, 0), Some((12, 170)));
+        assert_eq!(p.cell_fx_pair(0, 3, 0), Some((16, 255)));
+        // Track 1's end effects have a value without a command; the web rule
+        // defaults the missing command to 0.
+        assert_eq!(p.cell_fx_pair(0, 1, 1), Some((0, 85)));
+        assert_eq!(p.cell_fx_pair(0, 2, 1), Some((0, 170)));
+        assert_eq!(p.cell_fx_pair(0, 1, 2), None);
+        assert_eq!(p.cell_fx_pair(0, 2, 2), None);
+        assert_eq!(p.cell_vol(0, 1, 0), Some(21));
+
+        // Fewer than three rows and missing end values write nothing.
+        assert_eq!(p.block_interpolate(0, 0, 1, 0, 2, true), 0);
+        assert_eq!(p.block_interpolate(0, 1, 3, 2, 2, true), 0);
+        assert_eq!(p.block_interpolate(0, 0, 9, 0, 2, true), 0);
+        let mut short = vec![
+            vec![json!({ "note": 36.0, "inst": 0, "vol": 0, "fx": null })],
+            vec![json!({ "note": 36.0, "inst": 0, "vol": 64, "fx": null })],
+        ];
+        assert_eq!(interpolate_block_cells(&mut short, true), 0);
+        assert_eq!(short[1][0]["vol"], 64);
+    }
+
+    #[test]
+    fn block_reverse_flips_rows_and_scale_resizes_in_place() {
+        let marker_rows = |with_fields: bool| -> Value {
+            (0..6)
+                .map(|r| {
+                    let first = if with_fields && r == 1 {
+                        json!({ "note": 10.0 + r as f64, "inst": 2, "vol": 48, "fx": { "cmd": 16, "val": 64 } })
+                    } else {
+                        json!({ "note": 10.0 + r as f64, "inst": 0, "vol": null, "fx": null })
+                    };
+                    let second = json!({ "note": 20.0 + r as f64, "inst": 0, "vol": null, "fx": null });
+                    json!([first, second])
+                })
+                .collect::<Vec<_>>()
+                .into()
+        };
+
+        // Reverse rows 1..=3 across both tracks; fields move with their row.
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({ "name": "P0", "lines": 6, "rows": marker_rows(true) });
+        assert_eq!(p.block_reverse(0, 1, 3, 0, 1), 3);
+        let notes0: Vec<Option<f64>> = (0..6).map(|r| p.cell_note(0, r, 0)).collect();
+        assert_eq!(
+            notes0,
+            vec![Some(10.0), Some(13.0), Some(12.0), Some(11.0), Some(14.0), Some(15.0)]
+        );
+        let notes1: Vec<Option<f64>> = (0..6).map(|r| p.cell_note(0, r, 1)).collect();
+        assert_eq!(
+            notes1,
+            vec![Some(20.0), Some(23.0), Some(22.0), Some(21.0), Some(24.0), Some(25.0)]
+        );
+        assert_eq!(p.cell_inst(0, 1, 0), Some(0));
+        assert_eq!(p.cell_vol(0, 1, 0), None);
+        assert_eq!(p.cell_inst(0, 3, 0), Some(2));
+        assert_eq!(p.cell_vol(0, 3, 0), Some(48));
+        assert_eq!(p.cell_fx_pair(0, 3, 0), Some((16, 64)));
+        assert_eq!(p.block_reverse(0, 2, 2, 0, 0), 0);
+        assert_eq!(p.block_reverse(0, 0, 9, 0, 0), 0);
+
+        // Expand rows 1..=2: [11, 12] -> [11, 11, 12, 12], rows after shift
+        // down, and two rows fall off the 6-row end.
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({ "name": "P0", "lines": 6, "rows": marker_rows(true) });
+        assert_eq!(p.scale_block_rows(0, 1, 2, true), Some((4, 2)));
+        assert_eq!(p.pattern_rows(0), 6);
+        let notes0: Vec<Option<f64>> = (0..6).map(|r| p.cell_note(0, r, 0)).collect();
+        assert_eq!(
+            notes0,
+            vec![Some(10.0), Some(11.0), Some(11.0), Some(12.0), Some(12.0), Some(13.0)]
+        );
+        let notes1: Vec<Option<f64>> = (0..6).map(|r| p.cell_note(0, r, 1)).collect();
+        assert_eq!(
+            notes1,
+            vec![Some(20.0), Some(21.0), Some(21.0), Some(22.0), Some(22.0), Some(23.0)]
+        );
+        // The duplicated row keeps its whole cell (inst/vol/fx).
+        assert_eq!(p.cell_inst(0, 1, 0), Some(2));
+        assert_eq!(p.cell_inst(0, 2, 0), Some(2));
+        assert_eq!(p.cell_vol(0, 2, 0), Some(48));
+        assert_eq!(p.cell_fx_pair(0, 2, 0), Some((16, 64)));
+        assert_eq!(p.cell_fx_pair(0, 3, 0), None);
+
+        // Shrink rows 0..=3: [10,11,12,13] -> [10,12], rows 4..5 follow and
+        // the pattern is padded empty at the end.
+        let mut p = demo();
+        p.add_track("Second");
+        p.json["patterns"][0] = json!({ "name": "P0", "lines": 6, "rows": marker_rows(false) });
+        assert_eq!(p.scale_block_rows(0, 0, 3, false), Some((2, 0)));
+        assert_eq!(p.pattern_rows(0), 6);
+        let notes0: Vec<Option<f64>> = (0..6).map(|r| p.cell_note(0, r, 0)).collect();
+        assert_eq!(
+            notes0,
+            vec![Some(10.0), Some(12.0), Some(14.0), Some(15.0), None, None]
+        );
+        assert_eq!(p.track_count(0), 2);
+        assert!(p.block_has_content(0, 0, 3, 0, 1));
+        assert!(!p.block_has_content(0, 4, 5, 0, 1));
+
+        // Out-of-bounds, reversed and bad pattern indices are ignored.
+        assert_eq!(p.scale_block_rows(0, 4, 6, true), None);
+        assert_eq!(p.scale_block_rows(0, 3, 2, true), None);
+        assert_eq!(p.scale_block_rows(9, 0, 1, true), None);
     }
 }

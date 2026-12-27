@@ -196,7 +196,7 @@ impl NativeApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 ui.label(RichText::new("PATTERN").size(9.5).strong().color(pal().dim))
-                    .on_hover_text("Z-M / Q-U notes · Tab track · Enter step · Backspace clear · FX: command then two hex digits");
+                    .on_hover_text("Z-M / Q-U notes · Tab track · Enter step · Backspace clear · Shift+arrows select block · Alt+↑↓ transpose · Alt+I interpolate · Alt+[ / Alt+] shrink / expand · Alt+Shift+R/I/G/H reverse / invert / glissando / humanize · FX: command then two hex digits");
                 let count = self.project.pattern_count();
                 let current = format!("{:02} · {}", self.pattern, self.project.pattern_name(self.pattern));
                 egui::ComboBox::from_id_salt("pat_toolbar_pick")
@@ -435,6 +435,11 @@ impl NativeApp {
         let mut drag_row = self.auto_drag_row;
         let mut lane_actions: Vec<AutoLaneAction> = Vec::new();
         let mut clear_scroll_flag = false;
+        let shift_click = ui.input(|i| i.modifiers.shift);
+        let block_selection = {
+            let sel = self.selection_bounds();
+            if sel.single() { None } else { Some(sel) }
+        };
 
         let mut pattern_scroll = egui::ScrollArea::horizontal()
             .id_salt("pattern_h")
@@ -609,6 +614,22 @@ impl NativeApp {
                                     c.pat_num
                                 },
                             );
+                            if let Some(sel) = block_selection {
+                                if row >= sel.r0 && row <= sel.r1 {
+                                    let x0 = rect.left() + tracks_x + sel.t0 as f32 * col_w;
+                                    let x1 = rect.left()
+                                        + tracks_x
+                                        + (sel.t1 + 1) as f32 * col_w;
+                                    p.rect_filled(
+                                        Rect::from_min_size(
+                                            egui::pos2(x0, y),
+                                            Vec2::new(x1 - x0, row_h),
+                                        ),
+                                        CornerRadius::ZERO,
+                                        with_alpha(c.accent, 38),
+                                    );
+                                }
+                            }
                             let empty_col = c.pat_empty;
                             for tr in 0..tracks {
                                 let x = rect.left() + tracks_x + tr as f32 * col_w;
@@ -981,8 +1002,15 @@ impl NativeApp {
         self.auto_drag_row = drag_row;
         if let Some(tr) = header_click {
             self.select_track(tr, Field::Note);
+            self.reset_anchor();
         }
         if let Some((row, tr, field)) = clicked {
+            // A plain click starts a new block anchor; Shift-click keeps the
+            // old one and extends the selection to the clicked cell.
+            if !shift_click {
+                self.anchor_row = row;
+                self.anchor_track = tr;
+            }
             if row != self.cursor_row || tr != self.cursor_track || field != self.edit_field {
                 self.cursor_row = row;
                 self.select_track(tr, field);

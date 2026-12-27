@@ -5,6 +5,13 @@ use crate::i18n::{self, tr};
 use crate::model::row_seconds;
 use egui::{Align2, CornerRadius, Frame, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
 
+/// The two pages of the Guide window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum GuideTab {
+    Keymap,
+    Shortcuts,
+}
+
 pub(super) fn vsep(ui: &mut egui::Ui) {
     ui.add_space(2.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 24.0), Sense::hover());
@@ -1653,15 +1660,36 @@ impl NativeApp {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(true)
-                .default_width(620.0)
+                .default_width(1060.0)
+                .min_width(680.0)
+                .max_width(1060.0)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Daruma Native").size(18.0).strong().color(pal().accent));
-                        ui.label(RichText::new("quick guide").size(12.0).color(pal().dim));
+                        ui.label(RichText::new("keyboard map and quick guide").size(12.0).color(pal().dim));
                     });
                     ui.add_space(4.0);
-                    egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if btn(ui, "Keyboard map", self.guide_tab == GuideTab::Keymap).clicked() {
+                            self.guide_tab = GuideTab::Keymap;
+                        }
+                        if btn(ui, "Shortcuts", self.guide_tab == GuideTab::Shortcuts).clicked() {
+                            self.guide_tab = GuideTab::Shortcuts;
+                        }
+                        ui.label(
+                            RichText::new("F1 opens this window · Esc closes it")
+                                .size(10.5)
+                                .color(pal().dim),
+                        );
+                    });
+                    ui.add_space(4.0);
+                    let max_h = (ctx.screen_rect().height() - 180.0).clamp(300.0, 840.0);
+                    egui::ScrollArea::vertical().id_salt("guide_scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                        if self.guide_tab == GuideTab::Keymap {
+                            keymap::show(ui, &mut self.keymap_platform);
+                            return;
+                        }
                         guide_section(
                             ui,
                             "Transport",
@@ -1684,17 +1712,27 @@ impl NativeApp {
                                 ("Left/Right", "Move between note, instrument, volume and FX fields"),
                                 ("Hex digits", "Edit instrument and volume in two nibbles"),
                                 ("FX field", "Type a command (0–9, A–F, G–V), then two hex digits for its value"),
-                                ("Backspace / Delete", "Clear the current note, instrument, volume or FX field"),
+                                ("Backspace / Delete", "Clear the current field, or every cell of the selected block"),
                                 ("Cmd+Z / Cmd+Shift+Z", "Undo / redo"),
                                 ("Cmd+N / Cmd+S / Cmd+Shift+S / Cmd+O", "New project, Save, Save As and Open"),
                                 ("Cmd+Backspace / Cmd+,", "Clear the track lane (notes and FX) / open Settings"),
+                                ("Shift+Arrows / Shift+Home / Shift+End", "Extend the block selection; Shift+Home / End reach the first / last row"),
+                                ("Cmd+A", "Select the whole pattern"),
+                                ("Alt+Shift+T / L / A", "Select the cursor track / row; collapse the selection to the cursor"),
+                                ("Cmd+C / Cmd+X / Cmd+V", "Copy / cut / paste the selected block (clipped at the pattern edges)"),
+                                ("Cmd+D", "Duplicate the cursor cell at the next edit step, or the selected block directly below (overwrites; clips at the pattern end)"),
+                                ("Alt+↑ / Alt+↓", "Transpose the selected block up / down one degree; notes clamp to the tuning range"),
+                                ("Alt+Shift+↑ / Alt+Shift+↓", "Transpose the selected block up / down one tuning period"),
+                                ("Alt+I", "Interpolate volume or FX between the block's first and last rows (cursor in the volume or FX column; at least three rows)"),
+                                ("Alt+[ / Alt+]", "Shrink / expand the selected block rows; the selection follows the scaled rows"),
+                                ("Alt+Shift+R / Alt+Shift+I", "Reverse the block rows / invert its notes around the block pitch axis"),
+                                ("Alt+Shift+G / Alt+Shift+H", "Glissando fills empty rows between notes / humanize varies note velocities"),
                                 ("Alt+Enter / Alt+Shift+Enter", "Insert an empty row on the cursor track / all tracks"),
                                 ("Alt+Backspace / Alt+Shift+Backspace", "Delete the cursor row on the cursor track / all tracks"),
-                                ("Cmd+D", "Duplicate the cursor cell at the next edit step and follow the copy"),
                                 ("Alt+Shift+Right / Left", "Add / remove a note column (voice) on the cursor track"),
                                 ("Alt+Shift+M / Alt+Shift+S", "Mute / solo the cursor track"),
                                 ("Alt+. / Alt+,", "Increase / decrease the edit step (0–16)"),
-                                ("Cut / Copy / Paste / Select All", "Edit text in the focused field from the Edit menu"),
+                                ("Cut / Copy / Paste / Select All", "Edit text in the focused field from the Edit menu; with no text field they act on the Pattern block selection"),
                                 ("F1", "Open this guide"),
                             ],
                         );

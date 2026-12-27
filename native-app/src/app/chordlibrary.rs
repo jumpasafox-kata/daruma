@@ -588,6 +588,7 @@ impl NativeApp {
         self.selected_order = self.project.order().len().saturating_sub(1);
         self.cursor_row = 0;
         self.cursor_track = target;
+        self.reset_anchor();
         self.edit_field = Field::Note;
         self.hex_first = false;
         self.dirty = true;

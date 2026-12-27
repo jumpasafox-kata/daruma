@@ -440,6 +440,7 @@ impl NativeApp {
         if row < self.project.pattern_rows(pattern) {
             self.cursor_row = row;
         }
+        self.reset_anchor();
         self.sync_roll_pattern();
     }
 

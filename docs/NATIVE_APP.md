@@ -80,7 +80,19 @@ Escape closes it. `--open FILE` skips the start screen.
 - **Pattern**: pattern picker, rows, New / Dup / Clear lane / row count buttons,
   and the tracker grid. Cells hold note, instrument, volume and FX; the
   selected field is highlighted. Clicking a cell selects row, track and field
-  (note, instrument, volume or FX). Typing tracker keys writes notes and
+  (note, instrument, volume or FX). A plain click starts a new block at that
+  cell and `Shift`-click extends the block to it. `Shift` with the arrow keys
+  extends a block selection from the clicked or cursor cell; `Shift+Home` / `Shift+End` reach the
+  first / last row, `Cmd+A` selects the whole pattern, and `Alt+Shift+T` / `L` / `A`
+  select the cursor track / row and collapse the selection back to the cursor.
+  A block selection is tinted in the grid. `Cmd+C` copies it, `Cmd+X` cuts it
+  (whole cells, timing included), `Cmd+V` pastes at the cursor (clipped at the
+  pattern edges), and `Backspace` / `Delete` clears the whole block in one undo
+  step. `Alt+↑` / `Alt+↓` transpose the block one degree (`Alt+Shift` moves one
+  tuning period), `Alt+I` interpolates the volume or FX column between the
+  block's ends, `Alt+[` / `Alt+]` shrink or expand its rows, and
+  `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the
+  block; each works in one undo step. Typing tracker keys writes notes and
   advances; hex digits edit instrument and volume in two nibbles. The FX column
   works as in the HTML app: on an empty effect a key picks the command — digits
   `0`–`9`, letters `A`–`F` for 10–15 and `G`–`V` for 16–31 — then two hex digits
@@ -100,8 +112,8 @@ Escape closes it. `--open FILE` skips the start screen.
   the next note on the track. The cursor moves between fields with Left / Right
   (note → instrument → volume → FX → next track) and between rows with the up /
   down arrow keys and Page Up / Page Down. The Guide (F1) lists every FX
-  command and its value range. Cells show one label per selected notation
-  column: `C-3` / `C#4` in plain 12-EDO and zero-padded `step.octave` pairs
+  command and its value range (Guide → Shortcuts). Cells show one label per
+  selected notation column: `C-3` / `C#4` in plain 12-EDO and zero-padded `step.octave` pairs
   (for example `17.1` in 31-EDO) in every other tuning, with a separator
   between columns and a short tag (`nms`, `brl`, `ich`, …) in the track head
   when more than one column is on. Hovering a note cell reads its label in the
@@ -495,7 +507,8 @@ On macOS the app installs a native menu bar that follows the desktop shell:
   (`Cmd+C`), Paste (`Cmd+V`), Select All (`Cmd+A`), Clear Lane…
   (`Cmd+Backspace`) and Settings… (`Cmd+,`; the Preferences window). Cut,
   Copy, Paste, Select All and Undo / Redo act on the focused text field when
-  one is active; otherwise Undo / Redo edit the song.
+  one is active; with no text field, Cut, Copy, Paste and Select All act on the
+  Pattern tab block selection and Undo / Redo edit the song.
 - **View**: Pattern (`Cmd+1`), Piano Scroll (`Cmd+2`), Arranger (`Cmd+3`), Mixer
   (`Cmd+4`), Studio (`Cmd+5`), Start Screen, and the Language submenu
   (English, Русский, 简体中文, Español, Français, العربية). Picking a language
@@ -525,14 +538,25 @@ the in-window toolbar and shortcuts remain.
 | `Q 2 W 3 E R 5 T 6 Y 7 U` | Upper-octave tracker notes |
 | `-` / `=` | Octave down / up |
 | Arrows | Move cursor row / track; Left / Right select note, instrument, volume or FX |
+| `Shift+Arrows` | Extend the block selection (Left / Right walk fields and cross tracks) |
+| `Shift+Home` / `Shift+End` | Extend the selection to the first / last row |
+| `Cmd+A` | Select the whole pattern |
+| `Alt+Shift+T` / `Alt+Shift+L` / `Alt+Shift+A` | Select the cursor track / row (line); collapse the selection to the cursor |
 | Page Up / Page Down | Move cursor 16 rows |
 | Home / End | First / last row |
 | Enter | Advance one row |
-| Backspace / Delete | Clear cell or the current field (FX included) |
+| Backspace / Delete | Clear the current field (FX included), or every cell of the selected block |
 | `0` / `1` | Note cut / note off in the note field |
+| `Cmd+C` / `Cmd+X` / `Cmd+V` | Copy / cut / paste the selected block; paste clips at the pattern edges |
+| `Cmd+D` | Duplicate the cursor cell at the next edit step, or the selected block directly below (overwrites rows below; clips at the pattern end) |
+| `Alt+↑` / `Alt+↓` | Transpose the selected block up / down one degree; notes clamp to the tuning range |
+| `Alt+Shift+↑` / `Alt+Shift+↓` | Transpose the selected block up / down one tuning period |
+| `Alt+I` | Interpolate volume or FX between the block's first and last rows (cursor in the volume or FX column; at least three rows) |
+| `Alt+[` / `Alt+]` | Shrink / expand the selected block rows; the pattern keeps its length and the selection follows the scaled rows |
+| `Alt+Shift+R` / `Alt+Shift+I` | Reverse the block rows / invert its notes around the block's pitch axis |
+| `Alt+Shift+G` / `Alt+Shift+H` | Glissando fills empty rows between each track's first and last note / humanize varies note velocities |
 | `Alt+Enter` / `Alt+Shift+Enter` | Insert an empty row at the cursor on the current track / all tracks |
 | `Alt+Backspace` / `Alt+Shift+Backspace` (or `Delete`) | Delete the cursor row on the current track / all tracks |
-| `Cmd+D` | Duplicate the cursor cell at the next edit step and follow the copy |
 | `Alt+Shift+Right` / `Alt+Shift+Left` | Add / remove a note column (voice) on the cursor track |
 | `Alt+Shift+M` / `Alt+Shift+S` | Mute / solo the cursor track |
 | `Alt+.` / `Alt+,` | Increase / decrease the edit step (0–16) |
@@ -561,11 +585,21 @@ the in-window toolbar and shortcuts remain.
 | `Cmd+Alt+M` / `Cmd+Alt+P` | Modulation Matrix / Plugin Parameters |
 | `F1` | Open the Guide |
 | `Cmd+W` | Close the window |
-| `Cmd+X` / `Cmd+C` / `Cmd+V` / `Cmd+A` | Cut / Copy / Paste / Select All in the focused text field |
+| `Cmd+X` / `Cmd+C` / `Cmd+V` / `Cmd+A` | Cut / Copy / Paste / Select All in the focused text field, or the Pattern block selection when no text field is focused |
 
-The shortcuts from `Cmd+N` onward, plus the Cut / Copy / Paste / Select All
-items, are delivered by the native menu bar on macOS. Edit → Settings… holds
-the same options as the Preferences window (macOS labels the item Settings…).
+The shortcuts from `Cmd+N` onward, apart from `F1`, plus the Cut / Copy /
+Paste / Select All items, are delivered by the native menu bar on macOS. `F1`
+opens the Guide on every platform. Edit → Settings… holds the same options as
+the Preferences window (macOS labels the item Settings…).
+
+**Guide (F1).** The Guide window has two pages. **Keyboard map** draws the
+Apple or PC keyboard with a base action on each key, a modifier legend and
+shortcut cards, including block selection, clipboard, block transforms
+(transpose, interpolate, shrink/expand, reverse, invert, glissando and
+humanize), row insert/delete, pattern/order, Piano Scroll, Chordomat and Snail
+Keys controls; the **Mac** / **PC** buttons switch layouts. **Shortcuts** holds the full text guide (tracker editing, FX
+commands, Piano Scroll, Chords and views). `Esc` or **Close** closes the
+window.
 
 Add these scroll keys when a scroll selection is active:
 

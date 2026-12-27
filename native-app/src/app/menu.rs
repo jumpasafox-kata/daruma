@@ -533,7 +533,8 @@ impl NativeApp {
             _ => {}
         }
 
-        // Editing commands edit the focused text field when one is active.
+        // Editing commands edit the focused text field when one is active;
+        // with no text field they act on the Pattern tab's block selection.
         if matches!(
             action,
             MenuAction::Cut
@@ -543,6 +544,16 @@ impl NativeApp {
         ) {
             if ctx.wants_keyboard_input() {
                 apply_text_edit_action(ctx, action);
+                return;
+            }
+            if self.pattern_block_active() {
+                match action {
+                    MenuAction::Cut => self.cut_block(ctx),
+                    MenuAction::Copy => self.copy_block(ctx),
+                    MenuAction::Paste => self.paste_selection(),
+                    MenuAction::SelectAll => self.select_all_pattern(),
+                    _ => {}
+                }
             }
             return;
         }

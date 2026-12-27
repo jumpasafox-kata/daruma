@@ -6,6 +6,7 @@ mod chordlibrary;
 mod chordwheel;
 mod fxfig;
 mod inspector;
+mod keymap;
 mod menu;
 mod midi;
 mod panels;
@@ -136,6 +137,30 @@ pub(crate) enum Field {
     Inst,
     Vol,
     Fx,
+}
+
+/// The Pattern tab's block selection: a rectangle from the anchor to the
+/// cursor. The two points are equal when no block is selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BlockSel {
+    pub(crate) r0: usize,
+    pub(crate) r1: usize,
+    pub(crate) t0: usize,
+    pub(crate) t1: usize,
+}
+
+impl BlockSel {
+    pub(crate) fn rows(self) -> usize {
+        self.r1 - self.r0 + 1
+    }
+
+    pub(crate) fn tracks(self) -> usize {
+        self.t1 - self.t0 + 1
+    }
+
+    pub(crate) fn single(self) -> bool {
+        self.r0 == self.r1 && self.t0 == self.t1
+    }
 }
 
 /// What the start screen should do once unsaved work is confirmed for discard.
@@ -828,6 +853,12 @@ pub(crate) struct NativeApp {
     pub(crate) selected_order: usize,
     pub(crate) cursor_row: usize,
     pub(crate) cursor_track: usize,
+    /// Pattern block selection anchor. Equal to the cursor when no block is
+    /// selected.
+    pub(crate) anchor_row: usize,
+    pub(crate) anchor_track: usize,
+    /// Pattern block clipboard: one row of cloned cells per entry.
+    pub(crate) clipboard: Option<Vec<Vec<Value>>>,
     /// The automation lane open in the pattern view, if any.
     pub(crate) auto_target: Option<crate::automation::AutoTarget>,
     /// The row whose automation point is being dragged.
@@ -855,6 +886,11 @@ pub(crate) struct NativeApp {
     pub(crate) loop_pattern: bool,
     pub(crate) show_prefs: bool,
     pub(crate) show_guide: bool,
+    /// Which page the Guide window shows: the visual keyboard map or the text
+    /// shortcut reference.
+    pub(crate) guide_tab: panels::GuideTab,
+    /// Keyboard layout drawn in the Guide's visual keyboard map.
+    pub(crate) keymap_platform: keymap::Platform,
     /// Side panel fold state: both rails and the four left cards.
     pub(crate) panels: crate::settings::PanelLayout,
     pub(crate) undo: Vec<Value>,
@@ -1028,6 +1064,9 @@ impl NativeApp {
             selected_order: 0,
             cursor_row: saved.cursor_row,
             cursor_track: saved.cursor_track,
+            anchor_row: saved.cursor_row,
+            anchor_track: saved.cursor_track,
+            clipboard: None,
             auto_target: None,
             auto_drag_row: None,
             auto_reset_scroll: false,
@@ -1051,6 +1090,8 @@ impl NativeApp {
             loop_pattern,
             show_prefs: false,
             show_guide: false,
+            guide_tab: panels::GuideTab::Keymap,
+            keymap_platform: keymap::Platform::for_host(),
             panels: saved.panels,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1181,7 +1222,13 @@ impl NativeApp {
     }
 
     pub(crate) fn push_undo(&mut self) {
-        self.undo.push(self.snapshot());
+        let snap = self.snapshot();
+        self.push_undo_snapshot(snap);
+    }
+
+    /// Record an already-taken snapshot as one undo step.
+    fn push_undo_snapshot(&mut self, snap: Value) {
+        self.undo.push(snap);
         if self.undo.len() > 64 {
             self.undo.remove(0);
         }
@@ -1431,13 +1478,17 @@ impl NativeApp {
             let tracks = self.project.track_count(self.pattern);
             if rows > 0 {
                 self.cursor_row = self.cursor_row.min(rows - 1);
+                self.anchor_row = self.anchor_row.min(rows - 1);
             } else {
                 self.cursor_row = 0;
+                self.anchor_row = 0;
             }
             if tracks > 0 {
                 self.cursor_track = self.cursor_track.min(tracks - 1);
+                self.anchor_track = self.anchor_track.min(tracks - 1);
             } else {
                 self.cursor_track = 0;
+                self.anchor_track = 0;
             }
         }
         if self.roll_track >= self.project.track_count_song() as i64 {
@@ -1504,6 +1555,9 @@ impl NativeApp {
         self.selected_order = 0;
         self.cursor_row = 0;
         self.cursor_track = 0;
+        self.anchor_row = 0;
+        self.anchor_track = 0;
+        self.clipboard = None;
         self.edit_field = Field::Note;
         self.instrument = 0;
         self.dirty = false;
@@ -1931,6 +1985,7 @@ impl NativeApp {
         }
         let step = self.step.max(1) as usize;
         self.cursor_row = (self.cursor_row + step) % rows;
+        self.reset_anchor();
         self.hex_first = false;
         self.scroll_cursor = true;
     }
@@ -2043,12 +2098,15 @@ impl NativeApp {
         }
     }
 
-    pub(crate) fn move_cursor_row(&mut self, delta: isize) {
+    pub(crate) fn move_cursor_row(&mut self, delta: isize, extend: bool) {
         let rows = self.project.pattern_rows(self.pattern) as isize;
         if rows <= 0 {
             return;
         }
         self.cursor_row = (self.cursor_row as isize + delta).clamp(0, rows - 1) as usize;
+        if !extend {
+            self.reset_anchor();
+        }
         self.hex_first = false;
         self.scroll_cursor = true;
     }
@@ -2084,6 +2142,269 @@ impl NativeApp {
         ) {
             self.instrument = i;
         }
+    }
+
+    /// Collapse the block selection onto the cursor without a status message.
+    pub(crate) fn reset_anchor(&mut self) {
+        self.anchor_row = self.cursor_row;
+        self.anchor_track = self.cursor_track;
+    }
+
+    /// The Pattern tab's block selection rectangle, clamped to the pattern.
+    pub(crate) fn selection_bounds(&self) -> BlockSel {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        let max_row = rows.saturating_sub(1);
+        let max_track = tracks.saturating_sub(1);
+        let ar = self.anchor_row.min(max_row);
+        let at = self.anchor_track.min(max_track);
+        let cr = self.cursor_row.min(max_row);
+        let ct = self.cursor_track.min(max_track);
+        BlockSel {
+            r0: ar.min(cr),
+            r1: ar.max(cr),
+            t0: at.min(ct),
+            t1: at.max(ct),
+        }
+    }
+
+    /// True when the Pattern tab owns the keyboard: no start screen, dialog,
+    /// modal sheet or floating tool is open. The caller checks text focus.
+    pub(crate) fn pattern_block_active(&self) -> bool {
+        self.tab == Tab::Pattern
+            && !self.show_welcome
+            && self.midi_take_view.is_none()
+            && self.tuning_editor.is_none()
+            && !self.browser.open
+            && self.param_sheet.is_none()
+            && !self.show_prefs
+            && !self.show_guide
+            && !self.rhythm.open
+            && !self.chord_library.open
+            && !self.chord_wheel.open
+            && !self.spiral.open
+            && !self.scale_explorer.open
+    }
+
+    /// Extend the block selection to every cell of the current pattern.
+    pub(crate) fn select_all_pattern(&mut self) {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        self.anchor_row = 0;
+        self.anchor_track = 0;
+        self.cursor_row = rows - 1;
+        let field = self.edit_field;
+        self.select_track(tracks - 1, field);
+        self.scroll_cursor = true;
+        self.status = format!("Selected the whole pattern · {rows} × {tracks}");
+    }
+
+    /// Select every row of the cursor track.
+    pub(crate) fn select_whole_track(&mut self) {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let track = self.cursor_track.min(tracks - 1);
+        self.anchor_row = 0;
+        self.anchor_track = track;
+        self.cursor_row = rows - 1;
+        self.hex_first = false;
+        self.scroll_cursor = true;
+        self.status = format!("Selected track {}", track + 1);
+    }
+
+    /// Select every track of the cursor row.
+    pub(crate) fn select_whole_row(&mut self) {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let row = self.cursor_row.min(rows - 1);
+        self.anchor_row = row;
+        self.anchor_track = 0;
+        let field = self.edit_field;
+        self.select_track(tracks - 1, field);
+        self.status = format!("Selected row {row}");
+    }
+
+    /// Collapse the block selection back to the cursor.
+    pub(crate) fn collapse_selection(&mut self) {
+        self.reset_anchor();
+        self.status = "Selection cleared".into();
+    }
+
+    /// Marker put on the system clipboard when a block is copied or cut.
+    /// egui-winit turns Cmd/Ctrl+C, X and V into Copy, Cut and Paste events
+    /// instead of key presses, and only sends Paste when the system clipboard
+    /// has text. The block itself stays in `self.clipboard`.
+    const BLOCK_CLIPBOARD_MARKER: &'static str = "Daruma pattern block";
+
+    /// Copy the block selection (keyboard or Edit menu) and put the marker on
+    /// the system clipboard so Ctrl+V reaches the Pattern tab as a Paste event.
+    pub(crate) fn copy_block(&mut self, ctx: &egui::Context) {
+        self.copy_selection();
+        if self.clipboard.is_some() {
+            ctx.copy_text(Self::BLOCK_CLIPBOARD_MARKER.to_owned());
+        }
+    }
+
+    /// Copy the selected block to the in-app block clipboard.
+    pub(crate) fn copy_selection(&mut self) {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        let Some(block) = self
+            .project
+            .block_cells(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        else {
+            return;
+        };
+        self.clipboard = Some(block);
+        self.status = format!("Copied {} × {} block", sel.rows(), sel.tracks());
+    }
+
+    /// Cut the block selection (keyboard or Edit menu) and refresh the system
+    /// clipboard marker so Ctrl+V still arrives when the system clipboard was empty.
+    pub(crate) fn cut_block(&mut self, ctx: &egui::Context) {
+        if self.cut_selection() {
+            ctx.copy_text(Self::BLOCK_CLIPBOARD_MARKER.to_owned());
+        }
+    }
+
+    /// Cut the selected block: copy it, then blank every cell in one undo step.
+    /// Returns true when at least one cell was cleared.
+    pub(crate) fn cut_selection(&mut self) -> bool {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return false;
+        }
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return false;
+        }
+        let sel = self.selection_bounds();
+        if !self
+            .project
+            .block_has_content(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        {
+            self.status = "Nothing to cut in the selection".into();
+            return false;
+        }
+        let Some(block) = self
+            .project
+            .block_cells(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        else {
+            return false;
+        };
+        self.clipboard = Some(block);
+        self.push_undo();
+        let cleared = self
+            .project
+            .clear_block(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1);
+        if cleared == 0 {
+            self.undo.pop();
+            return false;
+        }
+        self.dirty = true;
+        self.hex_first = false;
+        self.status = format!("Cut {cleared} cell(s)");
+        true
+    }
+
+    /// Paste the block clipboard at the cursor, clipped at the pattern edges.
+    pub(crate) fn paste_selection(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let Some(block) = self.clipboard.clone() else {
+            self.status = "Paste: the clipboard is empty".into();
+            return;
+        };
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 || block.is_empty() {
+            return;
+        }
+        let block_rows = block.len();
+        let block_tracks = block.iter().map(|line| line.len()).max().unwrap_or(0);
+        if block_tracks == 0 {
+            return;
+        }
+        let (row, track) = (self.cursor_row, self.cursor_track);
+        if row >= rows || track >= tracks {
+            return;
+        }
+        self.push_undo();
+        let (written_rows, written_tracks) = self
+            .project
+            .paste_block(self.pattern, row, track, &block);
+        if written_rows == 0 || written_tracks == 0 {
+            self.undo.pop();
+            self.status = "Paste: no room at the cursor".into();
+            return;
+        }
+        self.dirty = true;
+        self.hex_first = false;
+        let clipped_rows = block_rows.saturating_sub(written_rows);
+        let clipped_tracks = block_tracks.saturating_sub(written_tracks);
+        let mut status = format!("Pasted {written_rows} × {written_tracks} block at row {row}");
+        if clipped_rows > 0 {
+            status.push_str(&format!(
+                " · {clipped_rows} row(s) clipped at the pattern end"
+            ));
+        }
+        if clipped_tracks > 0 {
+            status.push_str(&format!(
+                " · {clipped_tracks} track(s) clipped at the last track"
+            ));
+        }
+        self.status = status;
+    }
+
+    /// Clear every cell of a multi-cell block selection as one undo step.
+    /// Returns false when the selection is a single cell, so the caller can
+    /// clear only the cursor field instead.
+    pub(crate) fn clear_selected_block(&mut self) -> bool {
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
+            return false;
+        }
+        let sel = self.selection_bounds();
+        if sel.single() {
+            return false;
+        }
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return true;
+        }
+        if !self
+            .project
+            .block_has_content(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        {
+            self.status = "Nothing to clear in the selection".into();
+            return true;
+        }
+        self.push_undo();
+        let cleared = self
+            .project
+            .clear_block(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1);
+        if cleared == 0 {
+            self.undo.pop();
+            return true;
+        }
+        self.dirty = true;
+        self.hex_first = false;
+        self.status = format!("Cleared {cleared} cell(s)");
+        true
     }
 
     /// Focus a new instrument and the exact track that was added for it, so
@@ -2175,39 +2496,320 @@ impl NativeApp {
         }
     }
 
-    /// Duplicate the cursor cell at the next edit step and follow the copy.
-    pub(crate) fn duplicate_current_cell(&mut self) {
+    /// Duplicate the selected cell at the next edit step, or the selected block
+    /// directly below itself. Rows below the copy are overwritten, and the
+    /// pattern end clips the copy.
+    pub(crate) fn duplicate_selection(&mut self) {
         if !self.edit_mode || self.project.pattern_count() == 0 {
             return;
         }
-        let (p, r, t) = (self.pattern, self.cursor_row, self.cursor_track);
-        let lines = self.project.pattern_rows(p);
-        let step = self.step.max(1) as usize;
-        let target_row = r.saturating_add(step);
-        // Check before push_undo so a no-op never clears the redo stack.
-        if target_row >= lines {
-            self.status = "Duplicate: no room below the cursor row".into();
+        let rows = self.project.pattern_rows(self.pattern);
+        let tracks = self.project.track_count(self.pattern);
+        if rows == 0 || tracks == 0 {
             return;
         }
-        if !self.project.cell_has_content_at(p, r, t) {
-            self.status = "Duplicate: the cell is empty".into();
+        let sel = self.selection_bounds();
+        if sel.single() {
+            let (p, r, t) = (self.pattern, sel.r0, sel.t0);
+            let lines = self.project.pattern_rows(p);
+            let step = self.step.max(1) as usize;
+            let target_row = r.saturating_add(step);
+            // Check before push_undo so a no-op never clears the redo stack.
+            if target_row >= lines {
+                self.status = "Duplicate: no room below the cursor row".into();
+                return;
+            }
+            if !self.project.cell_has_content_at(p, r, t) {
+                self.status = "Duplicate: the cell is empty".into();
+                return;
+            }
+            let replaced = self.project.cell_has_content_at(p, target_row, t);
+            self.push_undo();
+            if let Some(target) = self.project.duplicate_cell(p, r, t, step) {
+                self.cursor_row = target;
+                self.anchor_row = target;
+                self.anchor_track = t;
+                self.hex_first = false;
+                self.scroll_cursor = true;
+                self.dirty = true;
+                self.status = format!(
+                    "Duplicated cell to row {target}{}",
+                    if replaced { " (overwrites)" } else { "" }
+                );
+            } else {
+                self.undo.pop();
+                self.status = "Duplicate: the cell is empty".into();
+            }
             return;
         }
-        let replaced = self.project.cell_has_content_at(p, target_row, t);
+        let start = sel.r1 + 1;
+        if start >= rows {
+            self.status = "Duplicate: the selection ends at the last row".into();
+            return;
+        }
+        if !self
+            .project
+            .block_has_content(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        {
+            self.status = "Duplicate: the block is empty".into();
+            return;
+        }
+        let Some(block) = self
+            .project
+            .block_cells(self.pattern, sel.r0, sel.r1, sel.t0, sel.t1)
+        else {
+            return;
+        };
         self.push_undo();
-        if let Some(target) = self.project.duplicate_cell(p, r, t, step) {
-            self.cursor_row = target;
-            self.hex_first = false;
-            self.scroll_cursor = true;
-            self.dirty = true;
-            self.status = format!(
-                "Duplicated cell to row {target}{}",
-                if replaced { " (overwrites)" } else { "" }
-            );
-        } else {
+        let (written, _) = self
+            .project
+            .paste_block(self.pattern, start, sel.t0, &block);
+        if written == 0 {
             self.undo.pop();
-            self.status = "Duplicate: the cell is empty".into();
+            self.status = "Duplicate: the selection ends at the last row".into();
+            return;
         }
+        let clipped = block.len().saturating_sub(written);
+        self.anchor_row = start;
+        self.anchor_track = sel.t0;
+        self.cursor_row = start + written - 1;
+        let field = self.edit_field;
+        self.select_track(sel.t1, field);
+        self.hex_first = false;
+        self.scroll_cursor = true;
+        self.dirty = true;
+        self.status = if clipped > 0 {
+            format!(
+                "Duplicated {written} row(s) at row {start} — {clipped} row(s) clipped at the pattern end"
+            )
+        } else {
+            format!("Duplicated {written} row(s) at row {start}")
+        };
+    }
+
+    // ---------------------------------------------------- block transforms
+
+    /// Run one block transform as a single undo step. `op` returns `Some(result)`
+    /// when it changed the project, or `None` when nothing changed. A no-op
+    /// leaves the undo stack, redo history and dirty flag untouched.
+    fn commit_block_op<T, F>(&mut self, op: F) -> Option<T>
+    where
+        F: FnOnce(&mut Project) -> Option<T>,
+    {
+        let snapshot = self.snapshot();
+        let result = op(&mut self.project)?;
+        self.push_undo_snapshot(snapshot);
+        self.dirty = true;
+        self.hex_first = false;
+        Some(result)
+    }
+
+    /// Transpose the selected block by one degree, or one tuning period when
+    /// `period` is set. Chords move with their root and notes clamp to the
+    /// tuning range.
+    pub(crate) fn block_transpose(&mut self, up: bool, period: bool) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let step = if period {
+            self.project.tuning_divisions().max(1.0).round()
+        } else {
+            1.0
+        };
+        let delta = if up { step } else { -step };
+        let sel = self.selection_bounds();
+        let Some(changed) = self.commit_block_op(|p| {
+            let n = p.block_transpose(pattern, sel.r0, sel.r1, sel.t0, sel.t1, delta);
+            (n > 0).then_some(n)
+        }) else {
+            self.status = "Transpose: no notes moved in the block".into();
+            return;
+        };
+        self.status = format!(
+            "Transposed {changed} note(s) in {} row(s) by {delta:+.0} degree(s)",
+            sel.rows()
+        );
+    }
+
+    /// Interpolate the cursor column (volume or FX) between the first and
+    /// last rows of the selected block, per track.
+    pub(crate) fn block_interpolate(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let volume = match self.edit_field {
+            Field::Vol => true,
+            Field::Fx => false,
+            _ => {
+                self.status = "Interpolate: put the cursor in the volume or FX column".into();
+                return;
+            }
+        };
+        let sel = self.selection_bounds();
+        let steps = sel.r1.saturating_sub(sel.r0);
+        if steps < 2 {
+            self.status = "Interpolate: select at least three rows".into();
+            return;
+        }
+        let Some(touched) = self.commit_block_op(|p| {
+            let n = p.block_interpolate(pattern, sel.r0, sel.r1, sel.t0, sel.t1, volume);
+            (n > 0).then_some(n)
+        }) else {
+            self.status = "Interpolate: the block ends need a value in this column".into();
+            return;
+        };
+        self.status = format!(
+            "Interpolated {touched} {} cell(s) over {} rows",
+            if volume { "volume" } else { "FX" },
+            steps + 1
+        );
+    }
+
+    /// Halve or double the selected rows in place. The pattern keeps its
+    /// length and the selection follows the scaled block.
+    pub(crate) fn block_scale(&mut self, expand: bool) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        let Some((scaled, lost)) =
+            self.commit_block_op(|p| p.scale_block_rows(pattern, sel.r0, sel.r1, expand))
+        else {
+            return;
+        };
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        self.anchor_row = sel.r0;
+        self.anchor_track = sel.t0.min(tracks.saturating_sub(1));
+        self.cursor_row = (sel.r0 + scaled.saturating_sub(1)).min(rows.saturating_sub(1));
+        self.cursor_track = sel.t1.min(tracks.saturating_sub(1));
+        self.scroll_cursor = true;
+        let tail = if lost > 0 {
+            format!(", {lost} row(s) fell off the end")
+        } else {
+            String::new()
+        };
+        self.status = format!(
+            "{} {} row(s) into {scaled}{tail}",
+            if expand { "Expanded" } else { "Shrank" },
+            sel.rows()
+        );
+    }
+
+    /// Reverse the rows of the selected block, keeping every cell field with
+    /// its row.
+    pub(crate) fn block_reverse(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        if sel.rows() < 2 {
+            self.status = "Reverse: select at least two rows".into();
+            return;
+        }
+        let Some(reversed) = self.commit_block_op(|p| {
+            let n = p.block_reverse(pattern, sel.r0, sel.r1, sel.t0, sel.t1);
+            (n > 0).then_some(n)
+        }) else {
+            return;
+        };
+        self.status = format!(
+            "Reversed {reversed} row(s) across {} track{}",
+            sel.tracks(),
+            if sel.tracks() == 1 { "" } else { "s" }
+        );
+    }
+
+    /// Mirror the notes of the selected block around its own pitch axis.
+    pub(crate) fn block_invert(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        let Some(changed) = self.commit_block_op(|p| {
+            let n = p.block_invert(pattern, sel.r0, sel.r1, sel.t0, sel.t1);
+            (n > 0).then_some(n)
+        }) else {
+            self.status = "Invert: the block needs notes at two or more pitches".into();
+            return;
+        };
+        self.status = format!("Inverted {changed} note(s) around the block's pitch axis");
+    }
+
+    /// Fill empty rows between each track's first and last note in the
+    /// selected block with a straight line of degrees.
+    pub(crate) fn block_glissando(&mut self) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        let Some(written) = self.commit_block_op(|p| {
+            let n = p.block_glissando(pattern, sel.r0, sel.r1, sel.t0, sel.t1);
+            (n > 0).then_some(n)
+        }) else {
+            self.status = "Glissando: put a note at each end of a track in the block".into();
+            return;
+        };
+        self.status = format!("Glissando filled {written} empty row(s) between notes");
+    }
+
+    /// Vary the volume of every note in the selected block. `seed` makes the
+    /// jitter repeatable from the keyboard handler and in tests.
+    pub(crate) fn block_humanize(&mut self, seed: u64) {
+        if !self.edit_mode || self.project.pattern_count() == 0 {
+            return;
+        }
+        let pattern = self.pattern;
+        let rows = self.project.pattern_rows(pattern);
+        let tracks = self.project.track_count(pattern);
+        if rows == 0 || tracks == 0 {
+            return;
+        }
+        let sel = self.selection_bounds();
+        let Some(changed) = self.commit_block_op(|p| {
+            let n = p.block_humanize(pattern, sel.r0, sel.r1, sel.t0, sel.t1, seed);
+            (n > 0).then_some(n)
+        }) else {
+            self.status = "Humanize: no note velocities changed in the block".into();
+            return;
+        };
+        self.status = format!("Humanized {changed} note(s) — ⌘Z to undo");
     }
 
     /// Add or remove one note column (voice) on the cursor track.
@@ -2300,20 +2902,35 @@ impl NativeApp {
             return;
         }
         let mut presses: Vec<(egui::Key, egui::Modifiers)> = Vec::new();
+        let (mut block_copy, mut block_cut, mut block_paste) = (false, false, false);
         ctx.input(|input| {
             for event in &input.events {
-                if let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                {
-                    presses.push((*key, *modifiers));
+                match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => presses.push((*key, *modifiers)),
+                    // egui-winit reports clipboard shortcuts as these events,
+                    // not as Key presses.
+                    egui::Event::Copy => block_copy = true,
+                    egui::Event::Cut => block_cut = true,
+                    egui::Event::Paste(_) => block_paste = true,
+                    _ => {}
                 }
             }
         });
-        if presses.is_empty() {
+        if presses.is_empty() && !block_copy && !block_cut && !block_paste {
+            return;
+        }
+        // F1 opens the Guide from any tab, text field or open tool, as the
+        // macOS menu shortcut does. Pressing it again keeps the Guide open.
+        if presses.iter().any(|(key, _)| *key == egui::Key::F1) {
+            self.close_floating_windows();
+            self.show_welcome = false;
+            self.welcome_pending = None;
+            self.show_guide = true;
             return;
         }
         if self.rhythm.open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -2323,8 +2940,47 @@ impl NativeApp {
         if ctx.wants_keyboard_input() {
             return;
         }
+        if self.pattern_block_active() {
+            if block_copy {
+                self.copy_block(ctx);
+            }
+            if block_cut {
+                self.cut_block(ctx);
+            }
+            if block_paste {
+                self.paste_selection();
+            }
+        }
         for (key, mods) in presses {
             if mods.command {
+                // Pattern block keys: copy, cut, paste, select all and the
+                // block duplicate. They wait while a sheet or floating tool is
+                // open, as the other pattern keys do.
+                if self.pattern_block_active() {
+                    match key {
+                        egui::Key::C => {
+                            self.copy_block(ctx);
+                            continue;
+                        }
+                        egui::Key::X => {
+                            self.cut_block(ctx);
+                            continue;
+                        }
+                        egui::Key::V => {
+                            self.paste_selection();
+                            continue;
+                        }
+                        egui::Key::A => {
+                            self.select_all_pattern();
+                            continue;
+                        }
+                        egui::Key::D => {
+                            self.duplicate_selection();
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 match key {
                     egui::Key::S => self.save(mods.shift),
                     egui::Key::O => self.open_dialog(),
@@ -2345,18 +3001,6 @@ impl NativeApp {
                     egui::Key::J => self.toggle_spiral(),
                     egui::Key::E => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
                     egui::Key::G => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
-                    egui::Key::D => {
-                        let sheet_open = self.rhythm.open
-                            || self.chord_library.open
-                            || self.chord_wheel.open
-                            || self.spiral.open
-                            || self.scale_explorer.open
-                            || self.show_prefs
-                            || self.show_guide;
-                        if self.tab == Tab::Pattern && !sheet_open {
-                            self.duplicate_current_cell();
-                        }
-                    }
                     _ => {}
                 }
                 continue;
@@ -2487,6 +3131,56 @@ impl NativeApp {
                     _ => {}
                 }
             }
+            // Pattern block transforms: transpose by degree or period,
+            // interpolate volume / FX, shrink / expand rows, and the four
+            // transforms under Alt+Shift. Overlays above already took their
+            // keys, and Edit mode gates every change.
+            if self.tab == Tab::Pattern && mods.alt {
+                if mods.shift {
+                    match key {
+                        egui::Key::R => {
+                            self.block_reverse();
+                            continue;
+                        }
+                        egui::Key::I => {
+                            self.block_invert();
+                            continue;
+                        }
+                        egui::Key::G => {
+                            self.block_glissando();
+                            continue;
+                        }
+                        egui::Key::H => {
+                            self.block_humanize(ctx.input(|i| i.time).to_bits());
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+                match key {
+                    egui::Key::ArrowUp => {
+                        self.block_transpose(true, mods.shift);
+                        continue;
+                    }
+                    egui::Key::ArrowDown => {
+                        self.block_transpose(false, mods.shift);
+                        continue;
+                    }
+                    egui::Key::OpenBracket | egui::Key::OpenCurlyBracket => {
+                        self.block_scale(false);
+                        continue;
+                    }
+                    egui::Key::CloseBracket | egui::Key::CloseCurlyBracket => {
+                        self.block_scale(true);
+                        continue;
+                    }
+                    egui::Key::I if !mods.shift => {
+                        self.block_interpolate();
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             if key == egui::Key::Escape {
                 if self.playing {
                     self.stop();
@@ -2506,6 +3200,23 @@ impl NativeApp {
                 continue;
             }
             let pattern_or_roll = matches!(self.tab, Tab::Pattern | Tab::Roll);
+            if self.tab == Tab::Pattern && mods.alt && mods.shift {
+                match key {
+                    egui::Key::T => {
+                        self.select_whole_track();
+                        continue;
+                    }
+                    egui::Key::L => {
+                        self.select_whole_row();
+                        continue;
+                    }
+                    egui::Key::A => {
+                        self.collapse_selection();
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             if pattern_or_roll && mods.alt && mods.shift {
                 match key {
                     egui::Key::ArrowRight => {
@@ -2562,19 +3273,25 @@ impl NativeApp {
             return;
         }
         match key {
-            ArrowUp => self.move_cursor_row(-1),
-            ArrowDown => self.move_cursor_row(1),
-            PageUp => self.move_cursor_row(-16),
-            PageDown => self.move_cursor_row(16),
+            ArrowUp => self.move_cursor_row(-1, shift),
+            ArrowDown => self.move_cursor_row(1, shift),
+            PageUp => self.move_cursor_row(-16, shift),
+            PageDown => self.move_cursor_row(16, shift),
             Home => {
                 self.cursor_row = 0;
                 self.hex_first = false;
                 self.scroll_cursor = true;
+                if !shift {
+                    self.reset_anchor();
+                }
             }
             End => {
                 self.cursor_row = rows - 1;
                 self.hex_first = false;
                 self.scroll_cursor = true;
+                if !shift {
+                    self.reset_anchor();
+                }
             }
             ArrowLeft => {
                 let (field, dt) = step_pattern_field(self.edit_field, -1);
@@ -2584,6 +3301,9 @@ impl NativeApp {
                     }
                 } else {
                     self.set_edit_field(field);
+                }
+                if !shift {
+                    self.reset_anchor();
                 }
             }
             ArrowRight => {
@@ -2595,15 +3315,25 @@ impl NativeApp {
                 } else {
                     self.set_edit_field(field);
                 }
+                if !shift {
+                    self.reset_anchor();
+                }
             }
             Tab => {
                 let delta = if shift { -1 } else { 1 };
                 let track = (self.cursor_track as isize + delta)
                     .rem_euclid(tracks as isize) as usize;
                 self.select_track(track, Field::Note);
+                if !shift {
+                    self.reset_anchor();
+                }
             }
             Enter => self.advance_row(),
-            Backspace | Delete => self.clear_current_field(),
+            Backspace | Delete => {
+                if !self.clear_selected_block() {
+                    self.clear_current_field();
+                }
+            }
             _ => {
                 if self.edit_field == Field::Fx {
                     self.type_fx_key(key);
@@ -2655,10 +3385,10 @@ impl NativeApp {
         }
         let shift = mods.shift;
         match key {
-            ArrowUp => self.move_cursor_row(-1),
-            ArrowDown => self.move_cursor_row(1),
-            PageUp => self.move_cursor_row(-16),
-            PageDown => self.move_cursor_row(16),
+            ArrowUp => self.move_cursor_row(-1, false),
+            ArrowDown => self.move_cursor_row(1, false),
+            PageUp => self.move_cursor_row(-16, false),
+            PageDown => self.move_cursor_row(16, false),
             ArrowLeft | ArrowRight => {
                 let before = self.cursor_track;
                 self.move_cursor_track(if key == ArrowLeft { -1 } else { 1 });
@@ -2738,6 +3468,8 @@ impl NativeApp {
         self.selected_order = order_len;
         self.cursor_row = 0;
         self.cursor_track = 0;
+        self.anchor_row = 0;
+        self.anchor_track = 0;
         self.edit_field = Field::Note;
         self.dirty = true;
         self.status = format!("New pattern {} · added to order", self.project.pattern_name(idx));
@@ -2750,6 +3482,7 @@ impl NativeApp {
             self.project.add_order_slot(idx);
             self.pattern = idx;
             self.selected_order = order_len;
+            self.reset_anchor();
             self.dirty = true;
             self.status = format!("Duplicated pattern -> {}", self.project.pattern_name(idx));
         }
@@ -2836,6 +3569,7 @@ impl NativeApp {
             self.pattern = pat;
             self.cursor_row = 0;
             self.cursor_track = 0;
+            self.reset_anchor();
             self.edit_field = Field::Note;
             self.hex_first = false;
             if let Some(slot) = self.project.order().iter().position(|p| *p == pat) {
@@ -2850,6 +3584,7 @@ impl NativeApp {
             self.pattern = pat;
             self.cursor_row = 0;
             self.cursor_track = 0;
+            self.reset_anchor();
             self.edit_field = Field::Note;
             self.hex_first = false;
         }
@@ -3208,6 +3943,7 @@ impl eframe::App for NativeApp {
                         let rows = self.project.pattern_rows(self.pattern);
                         if row < rows {
                             self.cursor_row = row;
+                            self.reset_anchor();
                         }
                     }
                 }
@@ -4703,5 +5439,1116 @@ mod tests {
         assert_eq!(step_pattern_field(Field::Fx, 1), (Field::Note, 1));
         assert_eq!(step_pattern_field(Field::Fx, -1), (Field::Vol, 0));
         assert_eq!(step_pattern_field(Field::Note, -1), (Field::Fx, -1));
+    }
+
+    fn pattern_keys_project() -> Project {
+        let rows: Vec<Value> = (0..6)
+            .map(|_| {
+                json!([
+                    {"note": null, "inst": null, "vol": null, "fx": null},
+                    {"note": null, "inst": null, "vol": null, "fx": null},
+                    {"note": null, "inst": null, "vol": null, "fx": null}
+                ])
+            })
+            .collect();
+        let json = json!({
+            "title": "Pattern keys",
+            "bpm": 120,
+            "speed": 6,
+            "tuning": {
+                "name": "12-EDO",
+                "divisions": 12,
+                "periodCents": 1200,
+                "rootHz": 16.351597831287414,
+                "steps": null
+            },
+            "tracks": [
+                {"name": "Lead", "gain": 1.0, "pan": 0.5, "voices": 4, "inst": 0},
+                {"name": "Bass", "gain": 1.0, "pan": 0.5, "voices": 1, "inst": 1},
+                {"name": "Pad", "gain": 1.0, "pan": 0.5, "voices": 1, "inst": 0}
+            ],
+            "instruments": [
+                {"name": "Poly", "mono": false},
+                {"name": "Mono", "mono": true}
+            ],
+            "patterns": [{"name": "P0", "lines": 6, "rows": rows}],
+            "order": [0]
+        });
+        Project::from_json_str(&json.to_string()).unwrap_or_else(|_| Project { json })
+    }
+
+    struct PatternKeys {
+        app: NativeApp,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    const NO_MODS: egui::Modifiers = egui::Modifiers::NONE;
+
+    fn shift_mods() -> egui::Modifiers {
+        egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        }
+    }
+
+    fn alt_mods() -> egui::Modifiers {
+        egui::Modifiers {
+            alt: true,
+            ..Default::default()
+        }
+    }
+
+    fn alt_shift_mods() -> egui::Modifiers {
+        egui::Modifiers {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        }
+    }
+
+    fn command_mods() -> egui::Modifiers {
+        egui::Modifiers {
+            command: true,
+            ..Default::default()
+        }
+    }
+
+    impl PatternKeys {
+        fn new() -> PatternKeys {
+            let ctx = egui::Context::default();
+            let mut app = NativeApp::new(
+                &ctx,
+                pattern_keys_project(),
+                None,
+                None,
+                crate::instance::OpenInbox::default(),
+            );
+            app.show_welcome = false;
+            app.tab = Tab::Pattern;
+            app.pattern = 0;
+            app.cursor_row = 0;
+            app.cursor_track = 0;
+            app.anchor_row = 0;
+            app.anchor_track = 0;
+            PatternKeys {
+                app,
+                ctx,
+                time: 1.0,
+            }
+        }
+
+        fn press(&mut self, key: egui::Key, mods: egui::Modifiers) {
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1200.0, 900.0),
+                )),
+                time: Some(self.time),
+                modifiers: mods,
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods,
+                }],
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            let _ = self.ctx.run(input, |ctx| {
+                app.handle_keys(ctx);
+            });
+        }
+
+        fn push_event(&mut self, event: egui::Event) -> egui::FullOutput {
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1200.0, 900.0),
+                )),
+                time: Some(self.time),
+                events: vec![event],
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            self.ctx.run(input, |ctx| {
+                app.handle_keys(ctx);
+            })
+        }
+
+        fn sel(&self) -> BlockSel {
+            self.app.selection_bounds()
+        }
+
+        fn select_block(&mut self, r0: usize, r1: usize, t0: usize, t1: usize) {
+            self.app.anchor_row = r0;
+            self.app.anchor_track = t0;
+            self.app.cursor_row = r1;
+            self.app.cursor_track = t1;
+        }
+    }
+
+    #[test]
+    fn pattern_selection_keys_extend_collapse_and_select_tracks_rows_and_all() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        let rows = h.app.project.pattern_rows(0);
+        let tracks = h.app.project.track_count(0);
+
+        // Shift+Down extends the block from the anchor; a plain move collapses it.
+        h.app.cursor_row = 1;
+        h.app.reset_anchor();
+        h.press(Key::ArrowDown, shift_mods());
+        assert_eq!(h.app.cursor_row, 2);
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 1,
+                r1: 2,
+                t0: 0,
+                t1: 0
+            }
+        );
+        h.press(Key::ArrowDown, shift_mods());
+        assert_eq!(h.sel().rows(), 3);
+        h.press(Key::ArrowUp, NO_MODS);
+        assert!(h.sel().single());
+        assert_eq!(h.app.cursor_row, 2);
+
+        // Shift+Home / Shift+End extend to the pattern ends from the anchor row.
+        h.app.cursor_row = 3;
+        h.app.reset_anchor();
+        h.press(Key::Home, shift_mods());
+        assert_eq!(h.app.cursor_row, 0);
+        assert_eq!((h.sel().r0, h.sel().r1), (0, 3));
+        h.press(Key::End, NO_MODS);
+        assert!(h.sel().single());
+        assert_eq!(h.app.cursor_row, rows - 1);
+        h.press(Key::Home, NO_MODS);
+        h.press(Key::End, shift_mods());
+        assert_eq!((h.sel().r0, h.sel().r1), (0, rows - 1));
+
+        // Shift+Right walks the fields and crosses to the next track without
+        // dropping the anchor.
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 0;
+        h.app.edit_field = Field::Note;
+        h.app.reset_anchor();
+        for _ in 0..4 {
+            h.press(Key::ArrowRight, shift_mods());
+        }
+        assert_eq!((h.app.cursor_track, h.app.edit_field), (1, Field::Note));
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 2,
+                r1: 2,
+                t0: 0,
+                t1: 1
+            }
+        );
+        h.press(Key::Tab, NO_MODS);
+        assert!(h.sel().single());
+
+        // Alt+Shift+T selects the cursor track; L selects the cursor row.
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 1;
+        h.app.edit_field = Field::Vol;
+        h.app.reset_anchor();
+        h.press(Key::T, alt_shift_mods());
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 0,
+                r1: rows - 1,
+                t0: 1,
+                t1: 1
+            }
+        );
+        assert_eq!(h.app.cursor_row, rows - 1);
+        assert_eq!(h.app.cursor_track, 1);
+        assert!(h.app.status.contains("Selected track 2"));
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 1;
+        h.press(Key::L, alt_shift_mods());
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 2,
+                r1: 2,
+                t0: 0,
+                t1: tracks - 1
+            }
+        );
+        assert_eq!(h.app.cursor_track, tracks - 1);
+        assert!(h.app.status.contains("Selected row 2"));
+
+        // Alt+Shift+A collapses the block back to the cursor.
+        h.press(Key::A, alt_shift_mods());
+        assert!(h.sel().single());
+        assert_eq!(h.app.status, "Selection cleared");
+
+        // Cmd+A selects the whole pattern.
+        h.press(Key::A, command_mods());
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 0,
+                r1: rows - 1,
+                t0: 0,
+                t1: tracks - 1
+            }
+        );
+        assert_eq!(h.app.cursor_row, rows - 1);
+        assert_eq!(h.app.cursor_track, tracks - 1);
+    }
+
+    #[test]
+    fn pattern_block_clipboard_and_duplicate_match_the_maps() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        // Seed a 2 × 2 block: rows 1–2 on tracks 0–1.
+        h.app.project.set_note(0, 1, 0, 36.0, 0);
+        h.app.project.set_cell_inst(0, 1, 0, Some(3));
+        h.app.project.set_cell_fx(0, 1, 0, Some((16, 0x40)));
+        h.app.project.set_note(0, 2, 1, 43.0, 1);
+        h.app.project.set_cell_vol(0, 2, 1, Some(0x30));
+        // A note below the block to be overwritten by Cmd+D.
+        h.app.project.set_note(0, 4, 0, 60.0, 0);
+
+        // Select rows 1–2, tracks 0–1 with the keyboard.
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 0;
+        h.app.edit_field = Field::Note;
+        h.app.reset_anchor();
+        h.press(Key::ArrowDown, shift_mods());
+        for _ in 0..4 {
+            h.press(Key::ArrowRight, shift_mods());
+        }
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 1,
+                r1: 2,
+                t0: 0,
+                t1: 1
+            }
+        );
+
+        // Cmd+C copies the block; Cmd+V pastes it at the cursor and clips at
+        // the pattern end.
+        h.press(Key::C, command_mods());
+        assert_eq!(h.app.status, "Copied 2 × 2 block");
+        assert!(h.app.clipboard.is_some());
+        h.app.cursor_row = 5;
+        h.app.cursor_track = 2;
+        h.app.reset_anchor();
+        h.press(Key::V, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 5, 2), Some(36.0));
+        assert_eq!(h.app.project.cell_fx_pair(0, 5, 2), Some((16, 0x40)));
+        assert!(h.app.status.contains("Pasted 1 × 1 block at row 5"));
+        assert!(h.app.status.contains("clipped at the pattern end"));
+        assert!(h.app.status.contains("clipped at the last track"));
+        // A second paste at row 4, track 0 writes the full 2 × 2 block.
+        h.app.cursor_row = 4;
+        h.app.cursor_track = 0;
+        h.press(Key::V, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 4, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 5, 1), Some(43.0));
+        assert_eq!(h.app.project.cell_vol(0, 5, 1), Some(0x30));
+
+        // Cmd+D duplicates the block directly below itself and overwrites the
+        // rows under it; the copy becomes the new selection.
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+        h.press(Key::ArrowDown, shift_mods());
+        for _ in 0..4 {
+            h.press(Key::ArrowRight, shift_mods());
+        }
+        h.press(Key::D, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 3, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 4, 1), Some(43.0));
+        // Row 4's old note on track 0 was overwritten by row 2's empty cell.
+        assert_eq!(h.app.project.cell_note(0, 4, 0), None);
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 3,
+                r1: 4,
+                t0: 0,
+                t1: 1
+            }
+        );
+        assert_eq!(h.app.cursor_row, 4);
+        assert_eq!(h.app.cursor_track, 1);
+        assert_eq!(h.app.status, "Duplicated 2 row(s) at row 3");
+
+        // Cmd+X cuts the selection: copies it, then blanks every cell once.
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+        h.press(Key::ArrowDown, shift_mods());
+        for _ in 0..4 {
+            h.press(Key::ArrowRight, shift_mods());
+        }
+        let undo_before = h.app.undo.len();
+        h.press(Key::X, command_mods());
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert_eq!(h.app.project.cell_note(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_fx_pair(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 2, 1), None);
+        assert_eq!(h.app.status, "Cut 2 cell(s)");
+        // The cut block is on the clipboard and pastes back at another row.
+        h.app.cursor_row = 0;
+        h.app.cursor_track = 0;
+        h.press(Key::V, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(43.0));
+
+        // Backspace on the block clears every cell in one undo step.
+        h.app.cursor_row = 0;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+        h.press(Key::ArrowDown, shift_mods());
+        for _ in 0..4 {
+            h.press(Key::ArrowRight, shift_mods());
+        }
+        let undo_before = h.app.undo.len();
+        h.press(Key::Backspace, NO_MODS);
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert_eq!(h.app.project.cell_note(0, 0, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 1, 1), None);
+        assert_eq!(h.app.status, "Cleared 2 cell(s)");
+
+        // Single-cell Cmd+D copies at the next edit step and follows the copy.
+        h.app.project.set_note(0, 0, 2, 48.0, 0);
+        h.app.cursor_row = 0;
+        h.app.cursor_track = 2;
+        h.app.edit_field = Field::Note;
+        h.app.reset_anchor();
+        h.app.step = 1;
+        h.press(Key::D, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 1, 2), Some(48.0));
+        assert_eq!(h.app.cursor_row, 1);
+        assert!(h.sel().single());
+
+        // Cut with nothing in the selection leaves the clipboard alone.
+        h.app.cursor_row = 3;
+        h.app.cursor_track = 1;
+        h.app.reset_anchor();
+        let clip_before = h.app.clipboard.clone();
+        h.press(Key::X, command_mods());
+        assert_eq!(h.app.status, "Nothing to cut in the selection");
+        assert_eq!(h.app.clipboard, clip_before);
+    }
+
+    #[test]
+    fn pattern_clipboard_shortcut_events_reach_the_block() {
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 1, 0, 36.0, 0);
+        h.app.project.set_note(0, 2, 1, 43.0, 0);
+        h.app.anchor_row = 1;
+        h.app.anchor_track = 0;
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 1;
+        h.app.edit_field = Field::Note;
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 1,
+                r1: 2,
+                t0: 0,
+                t1: 1
+            }
+        );
+
+        // egui-winit reports Ctrl+C as a Copy event, not a Key press.
+        let out = h.push_event(egui::Event::Copy);
+        assert_eq!(h.app.status, "Copied 2 × 2 block");
+        assert!(h.app.clipboard.is_some());
+        assert!(out.platform_output.commands.iter().any(|cmd| matches!(
+            cmd,
+            egui::OutputCommand::CopyText(text) if text == NativeApp::BLOCK_CLIPBOARD_MARKER
+        )));
+
+        // Ctrl+V arrives as Paste with the system clipboard text; the block
+        // clipboard pastes at the cursor.
+        h.app.cursor_row = 4;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+        h.push_event(egui::Event::Paste("system clipboard".into()));
+        assert_eq!(h.app.project.cell_note(0, 4, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 5, 1), Some(43.0));
+        assert_eq!(h.app.status, "Pasted 2 × 2 block at row 4");
+
+        // Ctrl+X arrives as Cut; it blanks the block and refreshes the marker.
+        h.app.anchor_row = 1;
+        h.app.anchor_track = 0;
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 1;
+        let out = h.push_event(egui::Event::Cut);
+        assert_eq!(h.app.project.cell_note(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 2, 1), None);
+        assert_eq!(h.app.status, "Cut 2 cell(s)");
+        assert!(out.platform_output.commands.iter().any(|cmd| matches!(
+            cmd,
+            egui::OutputCommand::CopyText(text) if text == NativeApp::BLOCK_CLIPBOARD_MARKER
+        )));
+
+        // Paste the cut block back at the top.
+        h.app.cursor_row = 0;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+        h.push_event(egui::Event::Paste("system clipboard".into()));
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(43.0));
+
+        // Overlays and floating tools stop clipboard events like the keys.
+        h.app.show_guide = true;
+        let sel_before = h.sel();
+        let clip_before = h.app.clipboard.clone();
+        h.push_event(egui::Event::Cut);
+        h.push_event(egui::Event::Paste("x".into()));
+        assert_eq!(h.sel(), sel_before);
+        assert_eq!(h.app.clipboard, clip_before);
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+        h.app.show_guide = false;
+    }
+
+    #[test]
+    fn pattern_clipboard_events_wait_for_text_fields() {
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 1, 0, 36.0, 0);
+        h.app.anchor_row = 1;
+        h.app.anchor_track = 0;
+        h.app.cursor_row = 2;
+        h.app.cursor_track = 1;
+        // A focused text field owns the clipboard shortcuts.
+        let field = egui::Id::new("pattern_clipboard_text_field");
+        let before = h.app.project.cell_note(0, 1, 0);
+        let before_status = h.app.status.clone();
+        for event in [
+            egui::Event::Copy,
+            egui::Event::Cut,
+            egui::Event::Paste("typed text".into()),
+        ] {
+            h.ctx.memory_mut(|m| m.request_focus(field));
+            assert!(h.ctx.wants_keyboard_input());
+            let out = h.push_event(event);
+            assert_eq!(h.app.project.cell_note(0, 1, 0), before);
+            assert!(h.app.clipboard.is_none());
+            assert_eq!(h.app.status, before_status);
+            assert!(!out.platform_output.commands.iter().any(|cmd| matches!(
+                cmd,
+                egui::OutputCommand::CopyText(_)
+            )));
+        }
+        // Releasing the field lets the same events reach the pattern again.
+        h.ctx.memory_mut(|m| m.surrender_focus(field));
+        assert!(!h.ctx.wants_keyboard_input());
+        h.push_event(egui::Event::Copy);
+        assert_eq!(h.app.status, "Copied 2 × 2 block");
+        assert!(h.app.clipboard.is_some());
+    }
+
+    #[test]
+    fn pattern_block_undo_restores_cut_paste_and_duplicate() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 1, 0, 36.0, 0);
+        h.app.project.set_cell_inst(0, 1, 0, Some(2));
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 0;
+        h.app.reset_anchor();
+
+        // Cut the cell, then undo brings it back.
+        h.press(Key::X, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 1, 0), None);
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_inst(0, 1, 0), Some(2));
+
+        // Paste into row 3, then undo removes it.
+        h.app.cursor_row = 3;
+        h.app.reset_anchor();
+        h.press(Key::V, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 3, 0), Some(36.0));
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 3, 0), None);
+
+        // Block duplicate, then undo removes the copy.
+        h.app.project.set_note(0, 1, 1, 40.0, 0);
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 1;
+        h.app.anchor_row = 1;
+        h.app.anchor_track = 0;
+        h.press(Key::D, command_mods());
+        assert_eq!(h.app.project.cell_note(0, 2, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 2, 1), Some(40.0));
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 2, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 2, 1), None);
+    }
+
+    #[test]
+    fn f1_opens_the_guide_and_keeps_it_open() {
+        let mut h = PatternKeys::new();
+        assert!(!h.app.show_guide);
+        h.press(egui::Key::F1, NO_MODS);
+        assert!(h.app.show_guide);
+        h.press(egui::Key::F1, NO_MODS);
+        assert!(h.app.show_guide);
+        h.press(egui::Key::Escape, NO_MODS);
+        assert!(!h.app.show_guide);
+    }
+
+    #[test]
+    fn pattern_menu_edit_actions_reach_the_block_and_wait_for_overlays() {
+        use menu::MenuAction;
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 1, 0, 36.0, 0);
+        h.app.project.set_note(0, 1, 1, 40.0, 0);
+
+        // Select All from the Edit menu takes the whole pattern.
+        h.app.perform_menu_action(MenuAction::SelectAll, &h.ctx);
+        assert_eq!(
+            h.sel(),
+            BlockSel {
+                r0: 0,
+                r1: 5,
+                t0: 0,
+                t1: 2
+            }
+        );
+        // Copy and Cut act on the block, not on a text field.
+        h.app.perform_menu_action(MenuAction::Copy, &h.ctx);
+        assert_eq!(h.app.status, "Copied 6 × 3 block");
+        h.app.cursor_row = 1;
+        h.app.cursor_track = 0;
+        h.app.anchor_row = 1;
+        h.app.anchor_track = 2;
+        h.app.perform_menu_action(MenuAction::Cut, &h.ctx);
+        assert_eq!(h.app.project.cell_note(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 1, 1), None);
+        assert_eq!(h.app.status, "Cut 2 cell(s)");
+        h.app.cursor_row = 0;
+        h.app.cursor_track = 0;
+        h.app.perform_menu_action(MenuAction::Paste, &h.ctx);
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(h.app.project.cell_note(0, 0, 1), Some(40.0));
+
+        // While an overlay owns the keyboard the menu edit commands do nothing.
+        h.app.show_guide = true;
+        let sel_before = h.sel();
+        let clip_before = h.app.clipboard.clone();
+        h.app.perform_menu_action(MenuAction::SelectAll, &h.ctx);
+        h.app.perform_menu_action(MenuAction::Cut, &h.ctx);
+        assert_eq!(h.sel(), sel_before);
+        assert_eq!(h.app.clipboard, clip_before);
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+        h.app.show_guide = false;
+    }
+
+    #[test]
+    fn pattern_block_transpose_keys_move_degrees_periods_and_chords() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        h.app.project.json["patterns"][0]["rows"][0][0] = json!({
+            "note": 143.0, "chord": [140.0, 144.0], "inst": 2, "vol": 48, "fx": { "cmd": 16, "val": 64 }
+        });
+        h.app.project.set_note(0, 1, 0, 1.0, 0);
+        h.app.project.set_note(0, 1, 1, 143.0, 0);
+        h.app.project.set_cell_vol(0, 1, 1, Some(30));
+        h.app.project.set_note(0, 2, 0, -2.0, 0);
+        h.app.project.set_note(0, 0, 2, 60.0, 0);
+        h.app.edit_field = Field::Note;
+        h.select_block(0, 2, 0, 1);
+        let undo_before = h.app.undo.len();
+
+        // Alt+Up moves root and chord notes one degree, clamping at the top.
+        h.press(Key::ArrowUp, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(144.0));
+        assert_eq!(
+            h.app.project.cell_value(0, 0, 0).unwrap()["chord"],
+            json!([141.0, 144.0])
+        );
+        assert_eq!(h.app.project.cell_inst(0, 0, 0), Some(2));
+        assert_eq!(h.app.project.cell_vol(0, 0, 0), Some(48));
+        assert_eq!(h.app.project.cell_fx_pair(0, 0, 0), Some((16, 64)));
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(2.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(144.0));
+        assert_eq!(h.app.project.cell_vol(0, 1, 1), Some(30));
+        assert_eq!(h.app.project.cell_note(0, 2, 0), Some(-2.0));
+        assert_eq!(h.app.project.cell_note(0, 0, 2), Some(60.0));
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        assert_eq!(h.app.status, "Transposed 4 note(s) in 3 row(s) by +1 degree(s)");
+        assert_eq!(h.sel(), BlockSel { r0: 0, r1: 2, t0: 0, t1: 1 });
+        assert_eq!((h.app.cursor_row, h.app.cursor_track), (2, 1));
+
+        // Alt+Down moves every voice down one degree again.
+        h.press(Key::ArrowDown, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(143.0));
+        assert_eq!(
+            h.app.project.cell_value(0, 0, 0).unwrap()["chord"],
+            json!([140.0, 143.0])
+        );
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(1.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(143.0));
+        assert_eq!(h.app.status, "Transposed 5 note(s) in 3 row(s) by -1 degree(s)");
+
+        // A note already at the tuning top does not move; the failure leaves
+        // no undo step and does not mark the project dirty.
+        h.select_block(1, 1, 1, 1);
+        let undo_before = h.app.undo.len();
+        h.press(Key::ArrowUp, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(144.0));
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        let undo_before = h.app.undo.len();
+        h.app.dirty = false;
+        h.press(Key::ArrowUp, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(144.0));
+        assert_eq!(h.app.undo.len(), undo_before);
+        assert_eq!(h.app.status, "Transpose: no notes moved in the block");
+        assert!(!h.app.dirty);
+
+        // Chords clamp as well: only the root moves from 143 to 144.
+        h.app.project.json["patterns"][0]["rows"][3][0] =
+            json!({ "note": 143.0, "chord": [144.0], "inst": 0, "vol": null, "fx": null });
+        h.select_block(3, 3, 0, 0);
+        h.press(Key::ArrowUp, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 3, 0), Some(144.0));
+        assert_eq!(
+            h.app.project.cell_value(0, 3, 0).unwrap()["chord"],
+            json!([144.0])
+        );
+        assert_eq!(h.app.status, "Transposed 1 note(s) in 1 row(s) by +1 degree(s)");
+
+        // Alt+Shift moves one whole tuning period, rounded to whole degrees.
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 0, 0, 5.0, 0);
+        h.app.project.set_note(0, 0, 1, 5.0, 0);
+        h.app.project.set_cell_vol(0, 0, 0, Some(20));
+        h.select_block(0, 0, 0, 0);
+        h.press(Key::ArrowUp, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(17.0));
+        assert_eq!(h.app.project.cell_note(0, 0, 1), Some(5.0));
+        assert_eq!(h.app.status, "Transposed 1 note(s) in 1 row(s) by +12 degree(s)");
+        h.press(Key::ArrowDown, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(5.0));
+        assert_eq!(h.app.status, "Transposed 1 note(s) in 1 row(s) by -12 degree(s)");
+        h.app.project.json["tuning"]["divisions"] = json!(19);
+        h.press(Key::ArrowUp, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(24.0));
+        assert_eq!(h.app.status, "Transposed 1 note(s) in 1 row(s) by +19 degree(s)");
+
+        // One undo step restores the moved notes and their chord.
+        let mut u = PatternKeys::new();
+        u.app.project.set_note(0, 0, 0, 36.0, 0);
+        u.app.project.json["patterns"][0]["rows"][0][0]["chord"] = json!([40.0]);
+        u.select_block(0, 0, 0, 0);
+        u.press(Key::ArrowUp, alt_mods());
+        assert_eq!(u.app.project.cell_note(0, 0, 0), Some(37.0));
+        assert_eq!(u.app.project.cell_value(0, 0, 0).unwrap()["chord"], json!([41.0]));
+        u.app.undo();
+        assert_eq!(u.app.project.cell_note(0, 0, 0), Some(36.0));
+        assert_eq!(u.app.project.cell_value(0, 0, 0).unwrap()["chord"], json!([40.0]));
+    }
+
+    #[test]
+    fn pattern_block_interpolate_key_uses_the_cursor_column_and_validates() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        h.app.project.json["patterns"][0]["rows"][0][0] =
+            json!({ "note": 36.0, "inst": 0, "vol": 0, "fx": { "cmd": 16, "val": 0 } });
+        h.app.project.json["patterns"][0]["rows"][3][0] =
+            json!({ "note": 48.0, "inst": 1, "vol": 64, "fx": { "cmd": 16, "val": 255 } });
+        h.app.project.json["patterns"][0]["rows"][0][1] =
+            json!({ "note": 40.0, "inst": 0, "vol": 16, "fx": { "cmd": 10, "val": 0 } });
+        h.app.project.json["patterns"][0]["rows"][3][1] =
+            json!({ "note": 52.0, "inst": 0, "vol": 16, "fx": { "cmd": 10, "val": 255 } });
+        h.app.project.json["patterns"][0]["rows"][0][2] =
+            json!({ "note": 44.0, "inst": 0, "vol": 8, "fx": { "cmd": 10, "val": 0 } });
+        h.app.project.json["patterns"][0]["rows"][2][0] =
+            json!({ "note": null, "inst": null, "vol": null, "fx": { "cmd": 12, "val": 5 } });
+
+        // The Note and Inst fields reject interpolation before any undo step.
+        h.select_block(0, 3, 0, 2);
+        for field in [Field::Note, Field::Inst] {
+            h.app.edit_field = field;
+            let undo_before = h.app.undo.len();
+            h.press(Key::I, alt_mods());
+            assert_eq!(h.app.status, "Interpolate: put the cursor in the volume or FX column");
+            assert_eq!(h.app.undo.len(), undo_before);
+        }
+        // Two rows are too few.
+        h.app.edit_field = Field::Vol;
+        h.select_block(0, 1, 0, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::I, alt_mods());
+        assert_eq!(h.app.status, "Interpolate: select at least three rows");
+        assert_eq!(h.app.undo.len(), undo_before);
+
+        // Volume across three tracks: tracks 0 and 1 fill; track 2 has no end.
+        h.select_block(0, 3, 0, 2);
+        h.press(Key::I, alt_mods());
+        assert_eq!(h.app.project.cell_vol(0, 1, 0), Some(21));
+        assert_eq!(h.app.project.cell_vol(0, 2, 0), Some(43));
+        assert_eq!(h.app.project.cell_vol(0, 1, 1), Some(16));
+        assert_eq!(h.app.project.cell_vol(0, 2, 1), Some(16));
+        assert_eq!(h.app.project.cell_vol(0, 1, 2), None);
+        assert_eq!(h.app.project.cell_vol(0, 0, 0), Some(0));
+        assert_eq!(h.app.project.cell_vol(0, 3, 0), Some(64));
+        assert_eq!(h.app.status, "Interpolated 4 volume cell(s) over 4 rows");
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        assert_eq!(h.app.project.cell_vol(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_vol(0, 2, 1), None);
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(36.0));
+
+        // FX: the first row's command fills empty cells; existing commands stay.
+        h.app.edit_field = Field::Fx;
+        h.select_block(0, 3, 0, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::I, alt_mods());
+        assert_eq!(h.app.project.cell_fx_pair(0, 1, 0), Some((16, 85)));
+        assert_eq!(h.app.project.cell_fx_pair(0, 2, 0), Some((12, 170)));
+        assert_eq!(h.app.project.cell_fx_pair(0, 1, 1), Some((10, 85)));
+        assert_eq!(h.app.project.cell_fx_pair(0, 2, 1), Some((10, 170)));
+        assert_eq!(h.app.project.cell_fx_pair(0, 1, 2), None);
+        assert_eq!(h.app.status, "Interpolated 4 FX cell(s) over 4 rows");
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        // Track 2 has no last-row effect, so that track alone writes nothing
+        // and adds no undo step.
+        h.app.undo();
+        h.select_block(0, 3, 2, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::I, alt_mods());
+        assert_eq!(
+            h.app.status,
+            "Interpolate: the block ends need a value in this column"
+        );
+        assert_eq!(h.app.undo.len(), undo_before);
+    }
+
+    #[test]
+    fn pattern_block_scale_keys_shrink_expand_and_follow_the_block() {
+        use egui::Key;
+        let seed = |h: &mut PatternKeys| {
+            for r in 0..6usize {
+                h.app.project.set_note(0, r, 0, 10.0 + r as f64, 0);
+                h.app.project.set_note(0, r, 1, 20.0 + r as f64, 0);
+                h.app.project.set_note(0, r, 2, 30.0 + r as f64, 0);
+            }
+            h.app.project.set_cell_inst(0, 1, 1, Some(2));
+            h.app.project.set_cell_vol(0, 1, 1, Some(48));
+            h.app.project.set_cell_fx(0, 2, 0, Some((16, 0x40)));
+            h.app.edit_field = Field::Note;
+            h.app.dirty = false;
+        };
+        let notes = |h: &PatternKeys, track: usize| -> Vec<Option<f64>> {
+            (0..6).map(|r| h.app.project.cell_note(0, r, track)).collect()
+        };
+
+        let mut h = PatternKeys::new();
+        seed(&mut h);
+        // Alt+] expands rows 1..=2: each row twice, rows after shifted down and
+        // the last two rows drop off the 6-row pattern.
+        h.select_block(1, 2, 0, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::CloseBracket, alt_mods());
+        assert_eq!(notes(&h, 0), vec![Some(10.0), Some(11.0), Some(11.0), Some(12.0), Some(12.0), Some(13.0)]);
+        assert_eq!(notes(&h, 1), vec![Some(20.0), Some(21.0), Some(21.0), Some(22.0), Some(22.0), Some(23.0)]);
+        assert_eq!(notes(&h, 2), vec![Some(30.0), Some(31.0), Some(31.0), Some(32.0), Some(32.0), Some(33.0)]);
+        // Whole cells duplicate: row 1's inst/vol sit on row 2 too, and row 2's
+        // fx sits on rows 3 and 4. The selection follows the scaled rows.
+        assert_eq!(h.app.project.cell_inst(0, 2, 1), Some(2));
+        assert_eq!(h.app.project.cell_vol(0, 2, 1), Some(48));
+        assert_eq!(h.app.project.cell_fx_pair(0, 3, 0), Some((16, 0x40)));
+        assert_eq!(h.app.project.cell_fx_pair(0, 4, 0), Some((16, 0x40)));
+        assert_eq!(h.sel(), BlockSel { r0: 1, r1: 4, t0: 0, t1: 2 });
+        assert_eq!((h.app.anchor_row, h.app.cursor_row), (1, 4));
+        assert_eq!((h.app.anchor_track, h.app.cursor_track), (0, 2));
+        assert!(h.app.scroll_cursor);
+        assert_eq!(h.app.status, "Expanded 2 row(s) into 4, 2 row(s) fell off the end");
+        assert_eq!(h.app.project.pattern_rows(0), 6);
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        assert_eq!(notes(&h, 0), (10..16).map(|r| Some(r as f64)).collect::<Vec<_>>());
+
+        // Alt+[ shrinks rows 0..=3 to every other row and pads the end empty.
+        h.app.dirty = false;
+        h.select_block(0, 3, 0, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::OpenBracket, alt_mods());
+        assert_eq!(notes(&h, 0), vec![Some(10.0), Some(12.0), Some(14.0), Some(15.0), None, None]);
+        assert_eq!(notes(&h, 1), vec![Some(20.0), Some(22.0), Some(24.0), Some(25.0), None, None]);
+        assert_eq!(notes(&h, 2), vec![Some(30.0), Some(32.0), Some(34.0), Some(35.0), None, None]);
+        assert_eq!(h.sel(), BlockSel { r0: 0, r1: 1, t0: 0, t1: 2 });
+        assert_eq!((h.app.anchor_row, h.app.cursor_row), (0, 1));
+        assert_eq!(h.app.status, "Shrank 4 row(s) into 2");
+        assert_eq!(h.app.project.track_count(0), 3);
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        h.app.undo();
+
+        // Shift variants (curly brackets) take the same paths.
+        h.select_block(0, 0, 0, 2);
+        h.press(Key::CloseCurlyBracket, alt_shift_mods());
+        assert_eq!(notes(&h, 0), vec![Some(10.0), Some(10.0), Some(11.0), Some(12.0), Some(13.0), Some(14.0)]);
+        assert_eq!(h.sel(), BlockSel { r0: 0, r1: 1, t0: 0, t1: 2 });
+        assert_eq!(h.app.status, "Expanded 1 row(s) into 2, 1 row(s) fell off the end");
+        h.app.undo();
+        h.select_block(0, 5, 0, 2);
+        h.press(Key::OpenCurlyBracket, alt_mods());
+        assert_eq!(notes(&h, 0), vec![Some(10.0), Some(12.0), Some(14.0), None, None, None]);
+        assert_eq!(h.app.status, "Shrank 6 row(s) into 3");
+        h.app.undo();
+        assert_eq!(notes(&h, 0), (10..16).map(|r| Some(r as f64)).collect::<Vec<_>>());
+
+        // Edit mode off: the scale keys do nothing.
+        h.app.edit_mode = false;
+        h.select_block(0, 5, 0, 2);
+        let undo_before = h.app.undo.len();
+        let status_before = h.app.status.clone();
+        h.press(Key::CloseBracket, alt_mods());
+        h.press(Key::OpenCurlyBracket, alt_mods());
+        assert_eq!(notes(&h, 0), (10..16).map(|r| Some(r as f64)).collect::<Vec<_>>());
+        assert_eq!(h.app.undo.len(), undo_before);
+        assert_eq!(h.app.status, status_before);
+    }
+
+    #[test]
+    fn pattern_block_ops_keys_reverse_invert_glissando_and_humanize() {
+        use egui::Key;
+        // Reverse: whole rows swap with their fields across the selected tracks.
+        let mut h = PatternKeys::new();
+        h.app.project.json["patterns"][0]["rows"][0][0] =
+            json!({ "note": 10.0, "inst": 2, "vol": 50, "fx": { "cmd": 16, "val": 7 } });
+        h.app.project.set_note(0, 0, 1, 30.0, 0);
+        h.app.project.set_note(0, 1, 0, 20.0, 0);
+        h.app.project.set_cell_vol(0, 1, 0, Some(40));
+        h.app.project.set_note(0, 1, 1, 40.0, 0);
+        h.app.project.set_note(0, 2, 0, 50.0, 0);
+        h.select_block(0, 1, 0, 1);
+        let undo_before = h.app.undo.len();
+        h.press(Key::R, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(20.0));
+        assert_eq!(h.app.project.cell_vol(0, 0, 0), Some(40));
+        assert_eq!(h.app.project.cell_inst(0, 0, 0), Some(0));
+        assert_eq!(h.app.project.cell_note(0, 0, 1), Some(40.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(10.0));
+        assert_eq!(h.app.project.cell_vol(0, 1, 0), Some(50));
+        assert_eq!(h.app.project.cell_inst(0, 1, 0), Some(2));
+        assert_eq!(h.app.project.cell_fx_pair(0, 1, 0), Some((16, 7)));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(30.0));
+        assert_eq!(h.app.project.cell_note(0, 2, 0), Some(50.0));
+        assert_eq!(h.app.status, "Reversed 2 row(s) across 2 tracks");
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(10.0));
+        assert_eq!(h.app.project.cell_fx_pair(0, 0, 0), Some((16, 7)));
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(20.0));
+        // A one-row block is rejected before an undo step is pushed.
+        h.select_block(0, 0, 0, 1);
+        let undo_before = h.app.undo.len();
+        h.press(Key::R, alt_shift_mods());
+        assert_eq!(h.app.status, "Reverse: select at least two rows");
+        assert_eq!(h.app.undo.len(), undo_before);
+
+        // Invert: one axis for the whole block, chords keep their voice order.
+        let mut h = PatternKeys::new();
+        h.app.project.json["patterns"][0]["rows"][0][0] =
+            json!({ "note": 10.0, "chord": [20.0], "inst": 0, "vol": 48, "fx": null });
+        h.app.project.set_note(0, 0, 1, 30.0, 0);
+        h.app.project.set_note(0, 1, 0, 20.0, 0);
+        h.app.project.set_note(0, 1, 1, 40.0, 0);
+        h.select_block(0, 1, 0, 1);
+        let undo_before = h.app.undo.len();
+        h.press(Key::I, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(40.0));
+        assert_eq!(h.app.project.cell_value(0, 0, 0).unwrap()["chord"], json!([30.0]));
+        assert_eq!(h.app.project.cell_vol(0, 0, 0), Some(48));
+        assert_eq!(h.app.project.cell_note(0, 0, 1), Some(20.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(30.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(10.0));
+        assert_eq!(h.app.status, "Inverted 5 note(s) around the block's pitch axis");
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(10.0));
+        assert_eq!(h.app.project.cell_value(0, 0, 0).unwrap()["chord"], json!([20.0]));
+        // One pitch has no axis and no undo step is pushed.
+        h.app.project.set_note(0, 2, 0, 36.0, 0);
+        h.select_block(2, 2, 0, 0);
+        let undo_before = h.app.undo.len();
+        h.press(Key::I, alt_shift_mods());
+        assert_eq!(h.app.status, "Invert: the block needs notes at two or more pitches");
+        assert_eq!(h.app.undo.len(), undo_before);
+        assert_eq!(h.app.project.cell_note(0, 2, 0), Some(36.0));
+
+        // Glissando: a straight line between each track's ends in the block.
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 0, 0, 10.0, 0);
+        h.app.project.set_note(0, 4, 0, 20.0, 0);
+        h.app.project.set_note(0, 0, 1, 30.0, 0);
+        h.app.project.set_note(0, 3, 1, 40.0, 0);
+        h.app.project.json["patterns"][0]["rows"][2][1] =
+            json!({ "note": null, "chord": [50.0], "inst": 0, "vol": null, "fx": null });
+        h.app.project.set_note(0, 5, 2, 60.0, 0);
+        h.select_block(0, 4, 0, 1);
+        let undo_before = h.app.undo.len();
+        h.press(Key::G, alt_shift_mods());
+        assert_eq!(h.app.project.cell_note(0, 1, 0), Some(13.0));
+        assert_eq!(h.app.project.cell_note(0, 2, 0), Some(15.0));
+        assert_eq!(h.app.project.cell_note(0, 3, 0), Some(18.0));
+        assert_eq!(h.app.project.cell_note(0, 1, 1), Some(33.0));
+        assert_eq!(h.app.project.cell_note(0, 2, 1), None);
+        assert_eq!(h.app.project.cell_value(0, 2, 1).unwrap()["chord"], json!([50.0]));
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(10.0));
+        assert_eq!(h.app.project.cell_note(0, 4, 0), Some(20.0));
+        assert_eq!(h.app.project.cell_note(0, 5, 2), Some(60.0));
+        assert_eq!(h.app.status, "Glissando filled 4 empty row(s) between notes");
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 1, 0), None);
+        assert_eq!(h.app.project.cell_note(0, 1, 1), None);
+        // A track with no notes at both ends is rejected without an undo step.
+        h.select_block(0, 1, 2, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::G, alt_shift_mods());
+        assert_eq!(
+            h.app.status,
+            "Glissando: put a note at each end of a track in the block"
+        );
+        assert_eq!(h.app.undo.len(), undo_before);
+
+        // Humanize: note volumes change inside 0..=64; null volumes stay null.
+        let mut h = PatternKeys::new();
+        for r in 0..5usize {
+            h.app.project.set_note(0, r, 0, 36.0 + r as f64, 0);
+        }
+        h.app.project.set_cell_vol(0, 0, 0, Some(32));
+        h.app.project.set_cell_vol(0, 1, 0, Some(48));
+        h.app.project.set_cell_vol(0, 2, 0, Some(64));
+        h.app.project.set_cell_vol(0, 3, 0, Some(4));
+        h.app.project.set_cell_vol(0, 4, 0, None);
+        h.app.project.set_note(0, 0, 1, 60.0, 0);
+        h.app.project.set_cell_vol(0, 0, 1, Some(32));
+        h.select_block(0, 4, 0, 0);
+        let before: Vec<Option<u64>> = (0..5).map(|r| h.app.project.cell_vol(0, r, 0)).collect();
+        let undo_before = h.app.undo.len();
+        h.press(Key::H, alt_shift_mods());
+        let after: Vec<Option<u64>> = (0..5).map(|r| h.app.project.cell_vol(0, r, 0)).collect();
+        let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        assert!(changed > 0, "humanize should move at least one velocity");
+        for (b, a) in before.iter().zip(&after) {
+            match b {
+                Some(_) => assert!(a.is_some_and(|v| v <= 0x40)),
+                None => assert_eq!(a, &None),
+            }
+        }
+        assert_eq!(h.app.project.cell_vol(0, 4, 0), None);
+        assert_eq!(h.app.project.cell_vol(0, 0, 1), Some(32));
+        assert_eq!(h.app.status, format!("Humanized {changed} note(s) — ⌘Z to undo"));
+        assert_eq!(h.app.undo.len(), undo_before + 1);
+        assert!(h.app.dirty);
+        h.app.undo();
+        let restored: Vec<Option<u64>> = (0..5).map(|r| h.app.project.cell_vol(0, r, 0)).collect();
+        assert_eq!(restored, before);
+        // A block whose notes have no volumes changes nothing and adds no undo.
+        h.app.project.set_note(0, 0, 2, 50.0, 0);
+        h.app.project.set_cell_vol(0, 0, 2, None);
+        h.select_block(0, 0, 2, 2);
+        let undo_before = h.app.undo.len();
+        h.press(Key::H, alt_shift_mods());
+        assert_eq!(h.app.status, "Humanize: no note velocities changed in the block");
+        assert_eq!(h.app.undo.len(), undo_before);
+        assert_eq!(h.app.project.cell_vol(0, 0, 2), None);
+    }
+
+    #[test]
+    fn pattern_block_transform_keys_wait_for_edit_mode_and_the_pattern_tab() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 0, 0, 30.0, 0);
+        h.app.project.set_cell_vol(0, 0, 0, Some(40));
+        h.app.project.set_note(0, 2, 0, 42.0, 0);
+        h.app.project.set_cell_vol(0, 2, 0, Some(40));
+        h.app.edit_field = Field::Vol;
+        h.select_block(0, 2, 0, 0);
+        let rows_before = h.app.project.json["patterns"][0]["rows"].clone();
+        let undo_before = h.app.undo.len();
+        let status_before = h.app.status.clone();
+        for (key, mods) in [
+            (Key::ArrowUp, alt_mods()),
+            (Key::ArrowDown, alt_shift_mods()),
+            (Key::I, alt_mods()),
+            (Key::OpenBracket, alt_mods()),
+            (Key::CloseBracket, alt_mods()),
+            (Key::R, alt_shift_mods()),
+            (Key::I, alt_shift_mods()),
+            (Key::G, alt_shift_mods()),
+            (Key::H, alt_shift_mods()),
+        ] {
+            // Armed on another tab, none of the transforms touch the pattern.
+            h.app.tab = Tab::Arranger;
+            h.app.edit_mode = true;
+            h.press(key, mods);
+            assert_eq!(
+                h.app.project.json["patterns"][0]["rows"], rows_before,
+                "{key:?} on Arranger"
+            );
+            h.app.tab = Tab::Pattern;
+            h.app.edit_mode = false;
+            h.press(key, mods);
+            assert_eq!(
+                h.app.project.json["patterns"][0]["rows"], rows_before,
+                "{key:?} in play mode"
+            );
+        }
+        assert_eq!(h.app.undo.len(), undo_before);
+        assert_eq!(h.app.status, status_before);
+    }
+
+    #[test]
+    fn pattern_block_no_op_transforms_keep_redo_history() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        h.app.project.set_note(0, 0, 0, 144.0, 0);
+        h.select_block(0, 0, 0, 0);
+        h.press(Key::ArrowDown, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(143.0));
+        h.app.undo();
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(144.0));
+        assert_eq!(h.app.redo.len(), 1);
+
+        // Transpose up from the top clamps every note, so it is a no-op; it
+        // must leave redo intact for the next redo.
+        h.press(Key::ArrowUp, alt_mods());
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(144.0));
+        assert_eq!(h.app.status, "Transpose: no notes moved in the block");
+        assert_eq!(h.app.redo.len(), 1);
+        h.app.redo();
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(143.0));
+
+        // The same holds for a no-op invert (one pitch has no axis).
+        h.app.undo();
+        assert_eq!(h.app.redo.len(), 1);
+        h.press(Key::I, alt_shift_mods());
+        assert_eq!(
+            h.app.status,
+            "Invert: the block needs notes at two or more pitches"
+        );
+        assert_eq!(h.app.redo.len(), 1);
+        h.app.redo();
+        assert_eq!(h.app.project.cell_note(0, 0, 0), Some(143.0));
     }
 }

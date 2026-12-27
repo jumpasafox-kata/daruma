@@ -33,6 +33,7 @@ const DESCRIPTION = path.join(ROOT, "brand/dist/gumroad/description.html");
 const SUMMARY = path.join(ROOT, "brand/dist/gumroad/summary.txt");
 const COVER = path.join(ROOT, "brand/dist/gumroad/cover-1280x720.png");
 const THUMB = path.join(ROOT, "brand/dist/gumroad/thumbnail-1024.png");
+const ART_SCRIPT = path.join(ROOT, "brand/tools/gumroad_art.py");
 const STATE = path.join(ROOT, "brand/dist/gumroad/product.json");
 const API = "https://api.gumroad.com/v2";
 const DMG_SHA = "16cf630d2c8c1ab50a18c60258260247f72c818336e42c95a2d2ed9c385e76c2";
@@ -145,6 +146,14 @@ function findSource(files: unknown): any | undefined {
   );
 }
 
+function hasExactReleaseFiles(files: unknown): boolean {
+  return (
+    Array.isArray(files) &&
+    files.length === 2 &&
+    Boolean(findDmg(files) && findSource(files))
+  );
+}
+
 function notePwyw(product: any): void {
   if (product.customizable_price) {
     console.log("Note: Gumroad enables pay-what-you-want on a $0 product with no paid variants. Buyers can enter $0.");
@@ -211,18 +220,25 @@ async function getProduct(id: string): Promise<any> {
   return data.product;
 }
 
-async function verifyFiles(id: string): Promise<any> {
-  let last: any = null;
+async function waitForFiles(id: string, ok: (product: any) => boolean): Promise<any | null> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    last = await getProduct(id);
-    if (findDmg(last.files) && findSource(last.files)) return last;
+    const product = await getProduct(id);
+    if (ok(product)) return product;
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-  fail(
-    `Product ${id} does not have both ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
-      `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) attached. ` +
-      "Run --replace-files to replace the listing files with the current build, or --attach-source to add the source archive. Do not publish the product until both files are attached.",
-  );
+  return null;
+}
+
+async function verifyFiles(id: string): Promise<any> {
+  const product = await waitForFiles(id, (next) => Boolean(findDmg(next.files) && findSource(next.files)));
+  if (!product) {
+    fail(
+      `Product ${id} does not have both ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
+        `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) attached. ` +
+        "Run --replace-files to replace the listing files with the current build, or --attach-source to add the source archive. Do not publish the product until both files are attached.",
+    );
+  }
+  return product;
 }
 
 async function uploadFile(filePath: string, bytes: Uint8Array): Promise<string> {
@@ -357,6 +373,10 @@ async function main(): Promise<void> {
       fail(`${label} is ${size.width}x${size.height}; expected ${width}x${height}. Run: python3 brand/tools/gumroad_art.py`);
     }
   }
+  const artScript = await readFile(ART_SCRIPT, "utf8").catch(() => "");
+  if (!artScript.includes(`VERSION = "${VERSION}"`)) {
+    fail(`brand/tools/gumroad_art.py does not set VERSION = "${VERSION}". Update the Gumroad art first.`);
+  }
   for (const needle of [
     `Daruma-${VERSION}.dmg`,
     `daruma-${VERSION}-source.tar.gz`,
@@ -378,9 +398,13 @@ async function main(): Promise<void> {
     if (!token) fail(TOKEN_HELP);
     if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
     const product = await getProduct(targetId);
-    if (findDmg(product.files) && findSource(product.files)) {
+    if (hasExactReleaseFiles(product.files)) {
       console.log(`${path.basename(DMG)} and ${path.basename(SOURCE)} are already attached.`);
     } else {
+      const previous: any[] = Array.isArray(product.files) ? product.files : [];
+      const previousIds = previous
+        .map((file: any) => (typeof file?.id === "string" && file.id ? file.id : null))
+        .filter((id: string | null): id is string => Boolean(id));
       console.log(`Uploading the ${VERSION} files to product ${targetId} and replacing the current files...`);
       const dmgUrl = await uploadFile(DMG, dmg);
       const sourceUrl = await uploadFile(SOURCE, source);
@@ -391,16 +415,30 @@ async function main(): Promise<void> {
         ["files[][url]", dmgUrl],
         ["files[][url]", sourceUrl],
       ], "PUT");
-      const verified = await verifyFiles(targetId);
-      const dmgFile = findDmg(verified.files);
-      const sourceFile = findSource(verified.files);
-      const extra = (Array.isArray(verified.files) ? verified.files : []).filter(
-        (file: any) => file !== dmgFile && file !== sourceFile,
-      );
-      if (extra.length > 0) {
+      const verified = await waitForFiles(targetId, (next) => hasExactReleaseFiles(next.files));
+      if (!verified) {
+        // A PUT that replaced the list with the wrong set would leave the live
+        // listing without its files. Put the old files back before stopping.
+        if (previousIds.length === previous.length && previousIds.length > 0) {
+          try {
+            await request(
+              `/products/${encodeURIComponent(targetId)}`,
+              previousIds.map((id): [string, string] => ["files[][id]", id]),
+              "PUT",
+            );
+            console.error(`Restored the previous ${previousIds.length} file(s) on product ${targetId}.`);
+          } catch (error) {
+            console.error(
+              `Could not restore the previous files on product ${targetId}: ` +
+                `${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        } else {
+          console.error("The previous files have no saved ids; check the file list in the Gumroad editor.");
+        }
         fail(
-          `Product ${targetId} still lists ${extra.length} other file(s): ` +
-            `${extra.map((file: any) => file?.name ?? fileBaseName(file?.url)).join(", ")}. ` +
+          `Product ${targetId} does not list exactly ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
+            `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) after the upload. ` +
             "Check the files in the Gumroad editor before you publish.",
         );
       }
@@ -410,7 +448,7 @@ async function main(): Promise<void> {
     const synced = await syncListing(targetId, description, summary.trim());
     notePwyw(synced);
     describeProduct(synced);
-    console.log("Check the cover and thumbnail in the Gumroad editor: upload cover-1280x720.png and thumbnail-1024.png if the storefront art changed.");
+    console.log("Upload cover-1280x720.png and thumbnail-1024.png in the Gumroad editor: the script does not upload the cover or thumbnail, and the storefront art now says " + VERSION + ".");
     if (!synced.published) {
       console.log("Publish when the cover and thumbnail are ready:\n  bun scripts/gumroad-release.ts --publish");
     }

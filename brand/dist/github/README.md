@@ -13,7 +13,7 @@ the assets without signing in. The canonical URL, used in the launch copy, is
 | `linux` | calls `linux.yml` (`ubuntu-24.04` and `ubuntu-24.04-arm`) | `.deb` and `.flatpak` for x86_64 and aarch64, after the package checks and smoke tests. |
 | `windows` | calls `windows.yml` (`windows-latest`) | NSIS installer, after the sidecar and shell tests. |
 | `native` | calls `native-app.yml` (`macos-15`, `ubuntu-24.04`, `windows-latest`) | `daruma-native` archives for macOS arm64, Linux x86_64 and Windows x86_64, plus the `daruma-web` static-site archive. |
-| `macos` | `macos-15` (Apple silicon) | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
+| `macos` | `macos-15-intel` | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
 | `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py`, builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
 
 Release assets for 0.3.1:

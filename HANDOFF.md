@@ -700,10 +700,12 @@ and thumbnail still show 0.1.0, until the upload runs. With
 `GUMROAD_ACCESS_TOKEN` in `.env`, run `bun run gumroad:dry` and then
 `bun scripts/gumroad-release.ts --replace-files`. That mode uploads both 0.3.0
 files, sends them as the product's full file list (removing the old files),
-checks both are attached, and syncs the description, summary and $0 price.
-Upload `cover-1280x720.png` and `thumbnail-1024.png` in the Gumroad editor
-afterwards (the storefront art changed), check the public page and both
-checksums, then record the upload here and in `brand/dist/MIRRORS.md`.
+checks that exactly those two files are attached (and restores the old file list
+if the check fails), and syncs the description, summary and $0 price. Upload
+`cover-1280x720.png` and `thumbnail-1024.png` in the Gumroad editor afterwards:
+the script does not upload the cover or thumbnail, and the storefront art now
+says 0.3.0. Then check the public page and both checksums, and record the
+upload here and in `brand/dist/MIRRORS.md`.
 
 ### itch.io page (0.1.0)
 

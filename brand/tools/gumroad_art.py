@@ -16,6 +16,8 @@ from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
                      background, font, spaced)
 
 OUT = ROOT / "brand" / "dist" / "gumroad"
+VERSION = "0.3.0"
+DMG_LABEL = "14 MB"
 
 
 def main() -> None:
@@ -38,7 +40,7 @@ def main() -> None:
     d.text((682, 570), "macOS 12+  \u00b7  Apple silicon & Intel", font=small, fill=MUTED, anchor="ls")
     d.rounded_rectangle((680, 612, 806, 660), radius=10, fill=RED)
     d.text((743, 638), "FREE", font=badge, fill=WARM, anchor="mm")
-    d.text((824, 640), "0.1.0  \u00b7  13 MB", font=tiny, fill=MUTED, anchor="lm")
+    d.text((824, 640), f"{VERSION}  \u00b7  {DMG_LABEL}", font=tiny, fill=MUTED, anchor="lm")
     cover.save(OUT / "cover-1280x720.png", "PNG", optimize=True)
 
     thumb = background(1024, 1024, 512, 470, 420)
@@ -46,7 +48,7 @@ def main() -> None:
     d = ImageDraw.Draw(thumb)
     d.text((512, 900), "DARUMA", font=font(GEORGIA, 48), fill=WARM, anchor="ms")
     d.rectangle((482, 922, 542, 926), fill=RED)
-    d.text((512, 970), "FREE  \u00b7  0.1.0", font=font(ARIAL, 18), fill=MUTED, anchor="ms")
+    d.text((512, 970), f"FREE  \u00b7  {VERSION}", font=font(ARIAL, 18), fill=MUTED, anchor="ms")
     thumb.save(OUT / "thumbnail-1024.png", "PNG", optimize=True)
 
     for path in (OUT / "cover-1280x720.png", OUT / "thumbnail-1024.png"):

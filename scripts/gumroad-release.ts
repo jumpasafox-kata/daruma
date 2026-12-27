@@ -1,21 +1,22 @@
 #!/usr/bin/env bun
 /**
- * Create, sync, and publish the free Daruma 0.1.0 Gumroad listing with the
- * macOS DMG and the 0.1.0 source archive.
+ * Create, sync, and publish the free Daruma 0.3.0 Gumroad listing with the
+ * macOS DMG and the 0.3.0 source archive.
  *
  *   bun scripts/gumroad-release.ts --dry-run
- *   bun scripts/gumroad-release.ts                 # create a draft if no saved id
- *   bun scripts/gumroad-release.ts --sync          # sync copy and $0 price
- *   bun scripts/gumroad-release.ts --attach-source # add the source archive, keep the DMG
- *   bun scripts/gumroad-release.ts --publish       # sync, check assets, and publish
- *   bun scripts/gumroad-release.ts --unpublish     # set the saved product to draft
- *   bun scripts/gumroad-release.ts --force         # make a new draft, replacing the saved id
+ *   bun scripts/gumroad-release.ts                  # create a draft if no saved id
+ *   bun scripts/gumroad-release.ts --replace-files  # upload the DMG and source, replace the listing files, then sync copy
+ *   bun scripts/gumroad-release.ts --sync           # sync copy and $0 price
+ *   bun scripts/gumroad-release.ts --attach-source  # add the source archive, keep the DMG
+ *   bun scripts/gumroad-release.ts --publish        # sync, check assets, and publish
+ *   bun scripts/gumroad-release.ts --unpublish      # set the saved product to draft
+ *   bun scripts/gumroad-release.ts --force          # make a new draft, replacing the saved id
  *
  * The create run saves the product id in brand/dist/gumroad/product.json (ignored),
  * so a rerun does not make a second product. The cover and thumbnail from
  * brand/dist/gumroad/ are attached in the Gumroad editor (or with the covers and
  * thumbnail API endpoints from public URLs). The source archive is the GitHub
- * Release asset, downloaded to brand/dist/gumroad/daruma-0.1.0-source.tar.gz
+ * Release asset, downloaded to brand/dist/gumroad/daruma-0.3.0-source.tar.gz
  * (ignored). The access token comes from GUMROAD_ACCESS_TOKEN (Bun loads .env).
  * See HANDOFF.md for the release notes.
  */
@@ -25,20 +26,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DMG = path.join(ROOT, "brand/dist/Daruma-0.1.0.dmg");
-const SOURCE = path.join(ROOT, "brand/dist/gumroad/daruma-0.1.0-source.tar.gz");
+const VERSION = "0.3.0";
+const DMG = path.join(ROOT, `brand/dist/Daruma-${VERSION}.dmg`);
+const SOURCE = path.join(ROOT, `brand/dist/gumroad/daruma-${VERSION}-source.tar.gz`);
 const DESCRIPTION = path.join(ROOT, "brand/dist/gumroad/description.html");
 const SUMMARY = path.join(ROOT, "brand/dist/gumroad/summary.txt");
 const COVER = path.join(ROOT, "brand/dist/gumroad/cover-1280x720.png");
 const THUMB = path.join(ROOT, "brand/dist/gumroad/thumbnail-1024.png");
 const STATE = path.join(ROOT, "brand/dist/gumroad/product.json");
 const API = "https://api.gumroad.com/v2";
-const DMG_SHA = "9c7608a0d82968150024759bb2206002263da6fdfe253acbf236dfe3e55d5705";
-const DMG_SIZE = 14_134_826;
-const SOURCE_SHA = "91ef31b40631d3f9067f08dbcf29725a040f76236a20be7b1b7db62dd6e4329f";
-const SOURCE_SIZE = 22_395_527;
-const SOURCE_URL =
-  "https://github.com/jumpasafox-kata/daruma/releases/download/v0.1.0/daruma-0.1.0-source.tar.gz";
+const DMG_SHA = "16cf630d2c8c1ab50a18c60258260247f72c818336e42c95a2d2ed9c385e76c2";
+const DMG_SIZE = 14_977_766;
+const SOURCE_SHA = "14eb92ca30c7ba443b58cf1a9beb94b7d3db6bc68ead5e39538acfd913c0fbbe";
+const SOURCE_SIZE = 55_768_631;
+const DMG_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/Daruma-${VERSION}.dmg`;
+const SOURCE_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/daruma-${VERSION}-source.tar.gz`;
 const PRODUCT_NAME = "Daruma — Microtonal Tracker";
 const TAGS = ["microtonal", "tracker", "music production", "macOS", "any EDO", "sequencer"];
 
@@ -57,12 +59,13 @@ const dryRun = has("--dry-run");
 const publish = has("--publish");
 const sync = has("--sync");
 const attachSource = has("--attach-source");
+const replaceFiles = has("--replace-files");
 const unpublish = has("--unpublish");
 const force = has("--force");
-if ([dryRun, publish, sync, attachSource, unpublish].filter(Boolean).length > 1) {
-  fail("Use only one of --dry-run, --sync, --attach-source, --publish, or --unpublish.");
+if ([dryRun, publish, sync, attachSource, replaceFiles, unpublish].filter(Boolean).length > 1) {
+  fail("Use only one of --dry-run, --sync, --replace-files, --attach-source, --publish, or --unpublish.");
 }
-if (force && (publish || sync || attachSource || unpublish)) {
+if (force && (publish || sync || attachSource || replaceFiles || unpublish)) {
   fail("--force only applies when creating a new product.");
 }
 const productId = arg("--product-id");
@@ -218,7 +221,7 @@ async function verifyFiles(id: string): Promise<any> {
   fail(
     `Product ${id} does not have both ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
       `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) attached. ` +
-      "Run --attach-source to add the source archive. Do not publish the product until both files are attached.",
+      "Run --replace-files to replace the listing files with the current build, or --attach-source to add the source archive. Do not publish the product until both files are attached.",
   );
 }
 
@@ -304,12 +307,17 @@ async function writeState(product: any): Promise<void> {
 
 async function main(): Promise<void> {
   if (has("--help")) {
-    console.log("bun scripts/gumroad-release.ts [--dry-run] [--sync] [--attach-source] [--publish] [--unpublish] [--force] [--product-id=ID]");
+    console.log("bun scripts/gumroad-release.ts [--dry-run] [--sync] [--replace-files] [--attach-source] [--publish] [--unpublish] [--force] [--product-id=ID]");
     return;
   }
 
   const [dmg, description, summary] = await Promise.all([
-    readFile(DMG),
+    readFile(DMG).catch(() =>
+      fail(
+        `Missing ${path.relative(ROOT, DMG)}. Download it first:\n` +
+          `  curl -L -o ${path.relative(ROOT, DMG)} ${DMG_URL}`,
+      ),
+    ),
     readFile(DESCRIPTION, "utf8"),
     readFile(SUMMARY, "utf8"),
   ]);
@@ -349,9 +357,65 @@ async function main(): Promise<void> {
       fail(`${label} is ${size.width}x${size.height}; expected ${width}x${height}. Run: python3 brand/tools/gumroad_art.py`);
     }
   }
+  for (const needle of [
+    `Daruma-${VERSION}.dmg`,
+    `daruma-${VERSION}-source.tar.gz`,
+    DMG_SHA,
+    SOURCE_SHA,
+  ]) {
+    if (!description.includes(needle)) {
+      fail(`brand/dist/gumroad/description.html does not mention ${needle}. Update the listing copy for ${VERSION} first.`);
+    }
+  }
+  if (!summary.includes(VERSION)) {
+    fail(`brand/dist/gumroad/summary.txt does not mention ${VERSION}. Update the listing copy first.`);
+  }
 
   const saved = await readState();
   const targetId = productId ?? saved?.id;
+
+  if (replaceFiles) {
+    if (!token) fail(TOKEN_HELP);
+    if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
+    const product = await getProduct(targetId);
+    if (findDmg(product.files) && findSource(product.files)) {
+      console.log(`${path.basename(DMG)} and ${path.basename(SOURCE)} are already attached.`);
+    } else {
+      console.log(`Uploading the ${VERSION} files to product ${targetId} and replacing the current files...`);
+      const dmgUrl = await uploadFile(DMG, dmg);
+      const sourceUrl = await uploadFile(SOURCE, source);
+      // PUT /products/:id replaces the whole files list. Send the new DMG and
+      // source URLs, one object each, and no old file ids, so the old files
+      // are removed from the product.
+      await request(`/products/${encodeURIComponent(targetId)}`, [
+        ["files[][url]", dmgUrl],
+        ["files[][url]", sourceUrl],
+      ], "PUT");
+      const verified = await verifyFiles(targetId);
+      const dmgFile = findDmg(verified.files);
+      const sourceFile = findSource(verified.files);
+      const extra = (Array.isArray(verified.files) ? verified.files : []).filter(
+        (file: any) => file !== dmgFile && file !== sourceFile,
+      );
+      if (extra.length > 0) {
+        fail(
+          `Product ${targetId} still lists ${extra.length} other file(s): ` +
+            `${extra.map((file: any) => file?.name ?? fileBaseName(file?.url)).join(", ")}. ` +
+            "Check the files in the Gumroad editor before you publish.",
+        );
+      }
+      console.log(`${path.basename(DMG)} and ${path.basename(SOURCE)} attached. The old files were replaced.`);
+      describeFiles(verified.files);
+    }
+    const synced = await syncListing(targetId, description, summary.trim());
+    notePwyw(synced);
+    describeProduct(synced);
+    console.log("Check the cover and thumbnail in the Gumroad editor: upload cover-1280x720.png and thumbnail-1024.png if the storefront art changed.");
+    if (!synced.published) {
+      console.log("Publish when the cover and thumbnail are ready:\n  bun scripts/gumroad-release.ts --publish");
+    }
+    return;
+  }
 
   if (attachSource) {
     if (!token) fail(TOKEN_HELP);
@@ -463,14 +527,15 @@ async function main(): Promise<void> {
     console.log(`Source: ${path.relative(ROOT, SOURCE)} (${source.length} bytes, sha256 ${sourceSha})`);
     console.log(`Cover: ${path.relative(ROOT, COVER)}`);
     console.log(`Thumbnail: ${path.relative(ROOT, THUMB)}`);
-    console.log(`Product: ${PRODUCT_NAME}; price 0; ${TAGS.length} tags; description ${description.length} bytes`);
+    console.log(`Version: ${VERSION}; product: ${PRODUCT_NAME}; price 0; ${TAGS.length} tags; description ${description.length} bytes`);
+    if (saved?.id) console.log(`Saved product: ${saved.id} (use --replace-files to upload these files to it)`);
     console.log("Ready. Run without --dry-run when GUMROAD_ACCESS_TOKEN is set.");
     return;
   }
 
   if (saved?.id && !force) {
     console.log(`A Gumroad product is already recorded: ${saved.id}`);
-    console.log(`Attach the source archive, sync the copy, or publish:\n  bun scripts/gumroad-release.ts --attach-source\n  bun scripts/gumroad-release.ts --sync\n  bun scripts/gumroad-release.ts --publish`);
+    console.log(`Replace the listing files, sync the copy, or publish:\n  bun scripts/gumroad-release.ts --replace-files\n  bun scripts/gumroad-release.ts --sync\n  bun scripts/gumroad-release.ts --publish`);
     console.log("Use --force only if you want a second product.");
     return;
   }

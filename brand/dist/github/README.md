@@ -97,6 +97,43 @@ local archive URLs returned 404). The mirror inventory and the Africa-friendly
 mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 `brand/dist/MIRRORS.md`.
 
+## 0.3.1 release record (published 2026-12-27)
+
+Status: `v0.3.1` is published on GitHub Releases with the 12 files listed above.
+The earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own
+files and `SHA256SUMS`.
+
+Tag `v0.3.1` points to commit `f9c4ffe` (tag object `248c361`). Release run
+`52070923781` succeeded on attempt 2. Attempt 1 built the web archive, the
+native Linux and Windows apps, the Windows installer, the Linux packages and
+the universal DMG, but GitHub cancelled the `Native app (macos-arm64)` job
+after 15 minutes in the queue (no hosted macOS arm64 runner available), so the
+publish job was skipped. `gh run rerun 52070923781 --failed` re-ran that job
+and the publish job passed.
+
+On 2026-12-27 all 12 assets answered anonymous range requests (HTTP 206) and
+every GitHub API SHA-256 digest matched `SHA256SUMS` (`SHA256SUMS` itself
+matched its API digest). The published `Daruma-0.3.1.dmg` (14,979,233 bytes,
+SHA-256 `2f50315822a3529816ea8291818c77e20078713d424f361a1b6a45ecacd4bdd1`),
+`daruma-native-0.3.1-macos-arm64.tar.gz` (6,319,403 bytes, SHA-256
+`b8fab88b46c17b4fe6391fd18d48af214162055a1dd4dc26ef03dbae1648784e`) and
+`daruma-0.3.1-source.tar.gz` (55,804,154 bytes, SHA-256
+`9c7556c45679339bb37cde5a4fb90ba679492b403dff53f87a300c7ab35ffce0`) were
+downloaded without login and matched `SHA256SUMS`. The DMG holds a universal
+`Daruma.app` version 0.3.1 (x86_64 and arm64 `daruma` and `edo-host`) with
+`Remove Quarantine.app` and `Read Me (Unsigned).txt`. The native archive holds
+arm64 `daruma-native` and `edo-host`; the binary and `README.txt` carry the
+Guide keyboard map and block transforms. The source archive holds
+`native-app/src/app/keymap.rs` matching the tag, `LICENSE`, `CREDITS.md` and
+`native/vendor/mi-plaits-dsp/Cargo.toml`, with `package.json` at 0.3.1. The
+published release body matches `brand/dist/github/RELEASE_NOTES.md` apart from
+the trailing newline GitHub adds. The project page at
+<https://daruma-releases.vercel.app/> was deployed from `main` at `f9c4ffe`: it
+shows Daruma 0.3.1 with 8 `v0.3.1` download links, no Catbox links, all six
+live `i18n/*.json` catalogs matched local files, the 8 links answered
+anonymously, and `/README.md`, `/.env.local` and the old local
+`daruma-0.1.0-*.tar.gz` URLs returned 404 (checked 2026-12-27).
+
 ## 0.3.0 release record (published 2026-12-26)
 
 Status: `v0.3.0` is published on GitHub Releases with the 12 files listed above.

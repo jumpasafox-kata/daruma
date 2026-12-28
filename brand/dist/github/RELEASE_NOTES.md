@@ -1,14 +1,15 @@
 # Daruma 0.3.1
 
-Release date: 2026-12-27 (rebuilt 2026-12-28 with the native-style UI redesign)
+Release date: 2026-12-27 (rebuilt 2026-12-28 with the native-style UI redesign and PolyMetatron seed scrollbar)
 
 License: GPL-3.0-or-later
 
-Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyboard map with Mac and PC layouts, and its Pattern tab has block selection, a block clipboard, block duplicate and block transforms. The 0.3.1 downloads also bring the native-style UI redesign to Daruma and Daruma Native. Every feature from 0.3.0 is still here: a free, open-source microtonal tracker sequencer with any-EDO tuning, keyboard-first tracker editing, Chordomat, Snail Keys, Piano Scroll chord editing, Lissajous art controls and an interface in six languages.
+Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyboard map with Mac and PC layouts, and its Pattern tab has block selection, a block clipboard, block duplicate and block transforms. The 0.3.1 downloads also bring the native-style UI redesign and a PolyMetatron seed scrollbar to Daruma and Daruma Native. Every feature from 0.3.0 is still here: a free, open-source microtonal tracker sequencer with any-EDO tuning, keyboard-first tracker editing, Chordomat, Snail Keys, Piano Scroll chord editing, Lissajous art controls and an interface in six languages.
 
 ## What's new in 0.3.1
 
 - **Native-style UI redesign.** Daruma and Daruma Native share the new layout: a right-hand Instrument inspector, the Mixer as a workspace tab (`⌘4`), a two-row pattern toolbar, a vertical piano scroll (`⌘3`) and refreshed toolbars and panels. On macOS, an Intel-only plugin editor can open in its own window through the Rosetta audio host.
+- **PolyMetatron seed scrollbar in both apps.** Drag the scrollbar below **Seed** to sweep the full 1–2147483646 range. The scrollbar, the typed seed and the dice button stay in sync, the preview follows each move, and the hover hint is translated into all six languages.
 - **Guide keyboard map in Daruma Native.** Open **Guide** (`F1`) → **Keyboard map** to see the native key layout. The **Mac** / **PC** buttons switch layouts. The map shows a base action on each key, a modifier legend and shortcut cards for tracker editing, block selection, block transforms, row insert/delete, pattern and order keys, Piano Scroll, Chordomat and Snail Keys. **Shortcuts** holds the full text guide.
 - **Block selection and clipboard in Daruma Native.** On the Pattern tab, a plain click starts a block and `Shift`-click extends it. `Shift`+arrows and `Shift+Home` / `Shift+End` extend the selection; `Cmd+A` selects the whole pattern; `Alt+Shift+T` / `L` select the cursor track / row and `Alt+Shift+A` collapses the selection back to the cursor. `Cmd+C` copies, `Cmd+X` cuts, `Cmd+V` pastes at the cursor, `Cmd+D` duplicates a block directly below itself, and `Delete` / `Backspace` clears the block. Cut, Copy, Paste and Select All in the menu bar act on the block when no text field is focused.
 - **Block transforms in Daruma Native.** `Alt+↑` / `Alt+↓` transpose the block one degree (`Alt+Shift` moves one tuning period). `Alt+I` interpolates the volume or FX column between the block's ends. `Alt+[` / `Alt+]` shrink or expand the rows. `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the block. Each transform works in one undo step.

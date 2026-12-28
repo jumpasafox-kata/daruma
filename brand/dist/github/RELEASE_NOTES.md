@@ -11,6 +11,7 @@ Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyb
 - **Guide keyboard map in Daruma Native.** Open **Guide** (`F1`) → **Keyboard map** to see the native key layout. The **Mac** / **PC** buttons switch layouts. The map shows a base action on each key, a modifier legend and shortcut cards for tracker editing, block selection, block transforms, row insert/delete, pattern and order keys, Piano Scroll, Chordomat and Snail Keys. **Shortcuts** holds the full text guide.
 - **Block selection and clipboard in Daruma Native.** On the Pattern tab, a plain click starts a block and `Shift`-click extends it. `Shift`+arrows and `Shift+Home` / `Shift+End` extend the selection; `Cmd+A` selects the whole pattern; `Alt+Shift+T` / `L` select the cursor track / row and `Alt+Shift+A` collapses the selection back to the cursor. `Cmd+C` copies, `Cmd+X` cuts, `Cmd+V` pastes at the cursor, `Cmd+D` duplicates a block directly below itself, and `Delete` / `Backspace` clears the block. Cut, Copy, Paste and Select All in the menu bar act on the block when no text field is focused.
 - **Block transforms in Daruma Native.** `Alt+↑` / `Alt+↓` transpose the block one degree (`Alt+Shift` moves one tuning period). `Alt+I` interpolates the volume or FX column between the block's ends. `Alt+[` / `Alt+]` shrink or expand the rows. `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the block. Each transform works in one undo step.
+- **Order-step keys in both apps.** `Alt+PageUp` / `Alt+PageDown` step through the order slots in Daruma and Daruma Native, as the keyboard map shows. `Alt+Shift+PageUp` / `Alt+Shift+PageDown` still works as an alias.
 - **Docs.** `docs/KEYBOARD.md` and `docs/NATIVE_APP.md` describe the native keys and the Guide keyboard map.
 
 ## Downloads
@@ -31,7 +32,7 @@ Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyb
 | `Daruma-Keyboard-Map-0.3.1.pdf` | Guide (PDF) | Visual guide to the keyboard map: full Mac and PC keyboard maps, plus Daruma Native's Guide keyboard map and block transforms. |
 | `SHA256SUMS` | Checksums | SHA-256 for every file in this release. |
 
-The Linux, macOS, and Windows files are built from tag `v0.3.1` by the release workflow. The keyboard map visual guide PDF is added to the release by hand. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
+The Linux, macOS, and Windows files are built from tag `v0.3.1` by the release workflow, which also packs the keyboard map visual guide PDF from the repository into the release and `SHA256SUMS`. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
 
 ## Mirrors
 

@@ -3131,6 +3131,21 @@ impl NativeApp {
                     _ => {}
                 }
             }
+            // The Guide card lists order stepping as Alt+PageUp / Alt+PageDown
+            // (no Shift). Accept that chord as well as the Alt+Shift alias above.
+            if mods.alt && matches!(self.tab, Tab::Pattern | Tab::Arranger) {
+                match key {
+                    egui::Key::PageUp => {
+                        self.step_order_slot(-1);
+                        continue;
+                    }
+                    egui::Key::PageDown => {
+                        self.step_order_slot(1);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             // Pattern block transforms: transpose by degree or period,
             // interpolate volume / FX, shrink / expand rows, and the four
             // transforms under Alt+Shift. Overlays above already took their
@@ -6004,6 +6019,56 @@ mod tests {
         assert!(h.app.show_guide);
         h.press(egui::Key::Escape, NO_MODS);
         assert!(!h.app.show_guide);
+    }
+
+    #[test]
+    fn alt_page_keys_step_order_slots_like_the_guide_says() {
+        use egui::Key;
+        let mut h = PatternKeys::new();
+        // One slot: Alt+PageUp reports the same guard as the Shift alias and
+        // leaves the cursor and selection alone instead of moving 16 rows.
+        h.app.cursor_row = 3;
+        h.app.anchor_row = 0;
+        h.press(Key::PageUp, alt_mods());
+        assert_eq!(h.app.status, "Keep at least one order slot");
+        assert_eq!(h.app.cursor_row, 3);
+        assert_eq!(h.sel().rows(), 4);
+
+        // A new pattern adds and selects a second order slot.
+        h.press(Key::N, alt_shift_mods());
+        assert_eq!(h.app.project.order(), vec![0, 1]);
+        assert_eq!((h.app.selected_order, h.app.pattern), (1, 1));
+
+        // Alt+PageDown / Alt+PageUp step the order (wrapping) and reset the
+        // cursor to row 0; Alt+Shift+PageDown still works as an alias.
+        h.app.cursor_row = 4;
+        h.press(Key::PageDown, alt_mods());
+        assert_eq!((h.app.selected_order, h.app.pattern), (0, 0));
+        assert_eq!(h.app.cursor_row, 0);
+        assert_eq!(h.app.status, "Order 1/2 · pattern 1");
+        h.press(Key::PageUp, alt_mods());
+        assert_eq!((h.app.selected_order, h.app.pattern), (1, 1));
+        assert_eq!(h.app.status, "Order 2/2 · pattern 2");
+        h.press(Key::PageDown, alt_shift_mods());
+        assert_eq!((h.app.selected_order, h.app.pattern), (0, 0));
+        assert_eq!(h.app.status, "Order 1/2 · pattern 1");
+
+        // The Arranger uses the same keys.
+        h.app.tab = Tab::Arranger;
+        h.press(Key::PageDown, alt_mods());
+        assert_eq!((h.app.selected_order, h.app.pattern), (1, 1));
+        assert_eq!(h.app.status, "Order 2/2 · pattern 2");
+
+        // Back in the Pattern tab, Alt+PageDown still steps the order and does
+        // not move the cursor; plain PageDown still moves it 16 rows.
+        h.app.tab = Tab::Pattern;
+        h.app.cursor_row = 2;
+        h.press(Key::PageDown, alt_mods());
+        assert_eq!((h.app.selected_order, h.app.pattern), (0, 0));
+        assert_eq!(h.app.cursor_row, 0);
+        h.press(Key::PageDown, NO_MODS);
+        assert_eq!(h.app.cursor_row, 5);
+        assert_eq!(h.app.selected_order, 0);
     }
 
     #[test]

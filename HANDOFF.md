@@ -994,6 +994,30 @@ host on 127.0.0.1:8767 and Daruma Native started `edo-host --serve` on
 checked: interactive use of the Guide keyboard map and block transforms in the
 GUI, audio output, and loading or saving projects.
 
+Rebuild with the order-step fix (2026-12-28, later the same day): the web app
+keydown handler in `src/main.ts` now steps order slots on plain Alt+PageUp /
+Alt+PageDown (no Shift, as `docs/KEYMAP.md`, `docs/KEYBOARD.md` and the keyboard
+map guide already said; Alt+Shift stays as an alias), and the native keymap fix
+in `native-app/` from the previous turn went into the rebuilt Daruma Native
+(`Daruma.app` does not contain `native-app`; its `edo-host` sidecar is
+unchanged). `/Applications/Daruma.app` (0.3.1, universal) was built with
+`RUSTUP_TOOLCHAIN=stable bun run tauri build --target
+universal-apple-darwin --bundles app` and ad-hoc signed. Rust 1.92 from
+`rust-toolchain.toml` cannot build the Tauri app on macOS 27.3.1: with
+deployment target 12.0, dyld rejects its proc-macro dylibs (`mis-aligned
+LINKEDIT string pool`) and rustc fails with E0463; Rust `stable` (1.100.0)
+works. `/Applications/Daruma Native.app` (0.3.1, arm64) was rebuilt and
+installed with `sh scripts/install-native-app.sh`. Checked in the running apps
+with a second pattern in the order: Daruma went `Order 1/2 · pattern 01` →
+`Order 2/2 · pattern 02` → `Order 1/2 · pattern 01` on Alt+PageDown / PageUp
+(Alt+Shift+PageDown also stepped; plain PageDown moved the cursor to row 16
+and left the order alone); Daruma Native switched `Order 1/2 · pattern 1` ↔
+`Order 2/2 · pattern 2`. Both apps quit cleanly. These fixes and the
+`assemble-github-release.py` change that keeps the keyboard map guide PDF in
+`SHA256SUMS` are committed with the order-step fix; tag `v0.3.1` moves to
+that commit so the release workflow rebuilds every 0.3.1 download to match
+the installed apps (verified record in `brand/dist/github/README.md`).
+
 ### Gitee account
 
 The Gitee account `jumpasafox` has two-factor authentication (2FA) enabled with

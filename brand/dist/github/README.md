@@ -14,7 +14,7 @@ the assets without signing in. The canonical URL, used in the launch copy, is
 | `windows` | calls `windows.yml` (`windows-latest`) | NSIS installer, after the sidecar and shell tests. |
 | `native` | calls `native-app.yml` (`macos-15`, `ubuntu-24.04`, `windows-latest`) | `daruma-native` archives for macOS arm64, Linux x86_64 and Windows x86_64, plus the `daruma-web` static-site archive. |
 | `macos` | `macos-15-intel` | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
-| `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py`, builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
+| `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py` (which also copies the tracked `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` when present), builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
 
 Release assets for 0.3.1:
 
@@ -25,7 +25,7 @@ Release assets for 0.3.1:
 - `daruma-native-0.3.1-macos-arm64.tar.gz`, `daruma-native-0.3.1-linux-x86_64.tar.gz`, `daruma-native-0.3.1-windows-x86_64.zip`
 - `daruma-web-0.3.1.tar.gz`
 - `daruma-0.3.1-source.tar.gz`
-- `Daruma-Keyboard-Map-0.3.1.pdf` (keyboard map visual guide, added by hand)
+- `Daruma-Keyboard-Map-0.3.1.pdf` (keyboard map visual guide, tracked in `brand/dist/github/` and packed by `assemble-github-release.py`)
 - `SHA256SUMS`
 
 The v0.3.1 release is published on GitHub Releases with these 13 files: the 10

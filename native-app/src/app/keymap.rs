@@ -1237,6 +1237,7 @@ mod tests {
                     assert!(!text.contains("Ctrl+"));
                     assert!(!text.contains("Alt+"));
                     assert!(text.contains("⌥⇧Backspace"));
+                    assert!(text.contains("⌥Fn+↑ / ⌥Fn+↓"));
                 }
                 Platform::Pc => {
                     assert!(text.contains("Ctrl+C / Ctrl+X / Ctrl+V"));
@@ -1247,6 +1248,7 @@ mod tests {
                     assert!(text.contains("Alt+[ / Alt+]"));
                     assert!(text.contains("Alt+Shift+R / Alt+Shift+I"));
                     assert!(text.contains("Alt+Shift+G / Alt+Shift+H"));
+                    assert!(text.contains("Alt+PgUp / Alt+PgDn"));
                     assert!(!text.contains('⌘'));
                 }
             }

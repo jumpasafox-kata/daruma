@@ -12991,6 +12991,20 @@ function init(): void {
       setViewMode(document.body.classList.contains('roll') ? 'pattern' : 'roll');
       return;
     }
+    // Order stepping with Alt+PageUp / Alt+PageDown, as the Guide and the
+    // keyboard map say (no Shift). Alt+Shift+PageUp / PageDown stays as an
+    // alias in the pattern and order block below.
+    if (
+      e.altKey &&
+      !e.shiftKey &&
+      !mod &&
+      !document.body.classList.contains('roll') &&
+      (e.code === 'PageUp' || e.key === 'PageUp' || e.code === 'PageDown' || e.key === 'PageDown')
+    ) {
+      e.preventDefault();
+      stepOrderSlot(e.code === 'PageUp' || e.key === 'PageUp' ? -1 : 1);
+      return;
+    }
     // Pattern and order edits from the keyboard. They work in the pattern and
     // arranger views, not in the piano scroll, and use the physical code so
     // macOS Option+Shift letters still fire.

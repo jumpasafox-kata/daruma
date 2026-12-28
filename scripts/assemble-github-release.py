@@ -5,8 +5,9 @@
 
 DOWNLOAD_DIR is the folder filled by actions/download-artifact. Platform
 artifacts keep their job-relative paths, so this script collects the files by
-type into UPLOAD_DIR, checks the expected asset names, builds the source
-tar.gz, and writes SHA256SUMS. Run it from a checkout of the release tag.
+type into UPLOAD_DIR, adds the keyboard map guide PDF from brand/dist/github/
+when present, checks the expected asset names, builds the source tar.gz, and
+writes SHA256SUMS. Run it from a checkout of the release tag.
 """
 
 import hashlib
@@ -53,6 +54,11 @@ def main() -> None:
             raise SystemExit(f"duplicate release file: {path.name}")
         shutil.copy2(path, dest)
         copied[path.name] = path
+
+    guide = ROOT / "brand" / "dist" / "github" / f"Daruma-Keyboard-Map-{version}.pdf"
+    if guide.is_file():
+        shutil.copy2(guide, out / guide.name)
+        copied[guide.name] = guide
 
     expected = (
         f"Daruma-{version}.dmg",

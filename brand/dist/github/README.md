@@ -105,16 +105,19 @@ mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 ## 0.3.1 release record (published 2026-12-27)
 
 Status: `v0.3.1` is published on GitHub Releases with the 13 files listed above.
-The earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own
-files and `SHA256SUMS`.
+The tag was moved on 2026-12-28 to commit `28e66c1` (tag object `c18bbd3`),
+which carries the order-step fixes, so the current 0.3.1 assets are the
+rebuilt ones described at the end of this section. The earlier `v0.3.0`,
+`v0.2.0` and `v0.1.0` releases stay online with their own files and
+`SHA256SUMS`.
 
-Tag `v0.3.1` points to commit `f9c4ffe` (tag object `248c361`). Release run
-`52070923781` succeeded on attempt 2. Attempt 1 built the web archive, the
-native Linux and Windows apps, the Windows installer, the Linux packages and
-the universal DMG, but GitHub cancelled the `Native app (macos-arm64)` job
-after 15 minutes in the queue (no hosted macOS arm64 runner available), so the
-publish job was skipped. `gh run rerun 52070923781 --failed` re-ran that job
-and the publish job passed.
+Originally, tag `v0.3.1` pointed to commit `f9c4ffe` (tag object `248c361`).
+Release run `52070923781` succeeded on attempt 2. Attempt 1 built the web
+archive, the native Linux and Windows apps, the Windows installer, the Linux
+packages and the universal DMG, but GitHub cancelled the `Native app
+(macos-arm64)` job after 15 minutes in the queue (no hosted macOS arm64 runner
+available), so the publish job was skipped. `gh run rerun 52070923781 --failed`
+re-ran that job and the publish job passed.
 
 On 2026-12-27 all 12 assets answered anonymous range requests (HTTP 206) and
 every GitHub API SHA-256 digest matched `SHA256SUMS` (`SHA256SUMS` itself
@@ -154,6 +157,43 @@ shows 9 `v0.3.1` download links with the Gumroad listing labelled 0.3.1
 (checked 2026-12-28). On 2026-12-28 both 0.3.1 apps were also installed in
 `/Applications` on the Mac from the verified release files and each started and
 quit cleanly (see `HANDOFF.md`).
+
+On 2026-12-28 the 0.3.1 release was rebuilt from the order-step fix commit
+`28e66c1` (web `Alt+PageUp` / `Alt+PageDown` order stepping and the native
+keymap fix) with tag `v0.3.1` moved to that commit (tag object `c18bbd3`).
+`scripts/assemble-github-release.py` now copies the tracked
+`brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` into its upload folder,
+so the workflow produces all 13 files. Release run `52253357120` cancelled
+`Native app (macos-arm64)` on attempt 1 after 15 minutes in the queue;
+`gh run rerun 52253357120 --failed` ran attempt 2. Deleting the remote tag
+made GitHub turn the release into a draft, so the publish step's upload
+(`--clobber`) replaced the assets but `gh release edit --latest` failed with
+HTTP 422; the draft was published with `gh release edit v0.3.1 --draft=false
+--latest --title "Daruma 0.3.1" --notes-file brand/dist/github/RELEASE_NOTES.md`
+(republished 2026-12-28T08:30:56Z). The rebuilt `Daruma-0.3.1.dmg`
+(14,979,818 bytes, SHA-256
+`489aab185a98faf42bf447fb3a515ce47ab246d5a5814ce88816a58be664f174`),
+`daruma-native-0.3.1-macos-arm64.tar.gz` (6,319,265 bytes, SHA-256
+`1cd42af7fb7b70213615378adb1ad3e9b13dccee459f048814f93098c4ef1ffb`) and
+`daruma-0.3.1-source.tar.gz` (59,074,450 bytes, SHA-256
+`75d51f75914899d40bc87f3e1b825d8ca89cf749c3e7ede178a665d6382c5b02`) were
+downloaded without login and matched `SHA256SUMS`; all 12 file digests match
+the GitHub API digests, `SHA256SUMS` matches its own API digest
+`084ac0310a17b9c078dfdd65741d429ba8db9ecb3dd11d33c7975cbbe09ebcf6`, all 13
+assets answer anonymous range requests (HTTP 206), and the published body
+matches `brand/dist/github/RELEASE_NOTES.md` apart from the trailing newline.
+The DMG holds universal `Daruma.app` 0.3.1 with `Remove Quarantine.app` and
+`Read Me (Unsigned).txt` and passes `codesign --verify --deep --strict`; the
+native archive holds arm64 `daruma-native` and `edo-host` and
+`daruma-native --help` runs; the source archive holds the fixes in
+`src/main.ts` and `native-app/src/app.rs`, the updated release notes and the
+guide PDF; the web archive's `assets/index-DXlakFfn.js` SHA-256
+`d22715e25e81180b8e5bdd2dc25e413f7422ca50d22fd5360eaac3fb6cc2c384` matches the
+local fixed build, and the CI tests on the tag passed
+(`alt_page_keys_step_order_slots_like_the_guide_says`). The optional Gumroad
+listing was also re-uploaded with the same new DMG and source archive and
+displays the new sizes and checksums (checked 2026-12-28; see
+`brand/dist/MIRRORS.md`).
 
 ## 0.3.0 release record (published 2026-12-26)
 
@@ -290,10 +330,19 @@ the Vercel project `strange-loops/daruma-releases`, which is Git-connected to
 
 ## Re-running and fixing failures
 
-- Push the same tag again only after deleting the remote tag; otherwise re-run
-  the failed workflow from the Actions tab or with `gh run rerun <run-id>`.
+- To rebuild a released tag, move it locally and delete the remote tag before
+  pushing it again; otherwise re-run the failed workflow from the Actions tab
+  or with `gh run rerun <run-id>`. Deleting the remote tag makes GitHub turn
+  the existing release into a draft: the publish step still uploads the files
+  with `--clobber`, but `gh release edit ... --latest` fails with HTTP 422
+  ("Latest release cannot be draft or prerelease"). Publish the draft with
+  `gh release edit v<version> --draft=false --latest --title "Daruma <version>"
+  --notes-file brand/dist/github/RELEASE_NOTES.md` (checked 2026-12-28 on
+  `v0.3.1`).
 - The publish step is idempotent: if the release already exists, it uploads
-  with `--clobber` and edits the title and notes.
+  with `--clobber` and edits the title and notes. `assemble-github-release.py`
+  adds `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` to the upload and
+  `SHA256SUMS` when that tracked file is present.
 - If `gh release create` fails with HTTP 403, check that the repository or
   organization allows `GITHUB_TOKEN` to write contents under
   **Settings → Actions → General → Workflow permissions**.
@@ -317,6 +366,7 @@ the release tree. The local source archive from `HEAD` contains `README.md`,
 
 `assemble-github-release.py` reads the version from `package.json` and expects
 one `.dmg`, one Windows installer named `Daruma_0.3.1_x64-setup.exe`, two
-`.deb`, and two `.flatpak` files in its downloads folder; it builds
-`daruma-0.3.1-source.tar.gz` and `SHA256SUMS`. The real Windows installer can
-only be built on Windows or in the GitHub workflow.
+`.deb`, and two `.flatpak` files in its downloads folder; it adds
+`brand/dist/github/Daruma-Keyboard-Map-0.3.1.pdf` when present, builds
+`daruma-0.3.1-source.tar.gz`, and writes `SHA256SUMS` covering all of them. The
+real Windows installer can only be built on Windows or in the GitHub workflow.

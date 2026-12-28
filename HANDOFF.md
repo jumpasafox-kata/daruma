@@ -688,19 +688,34 @@ SHA-256 values. It points Windows, Linux, and checksums to GitHub Releases at
 mirror. The copy was re-synced after the Gitee link was removed because the
 Gitee mirror is still private.
 
-The script, `brand/dist/gumroad/description.html`, `summary.txt`, cover and
-thumbnail now target 0.3.1 (2026-12-28): `Daruma-0.3.1.dmg` (14,979,233 bytes,
-SHA-256 `2f50315822a3529816ea8291818c77e20078713d424f361a1b6a45ecacd4bdd1`) and
+The first 0.3.1 upload (2026-12-28): the script,
+`brand/dist/gumroad/description.html`, `summary.txt`, cover and thumbnail then
+targeted 0.3.1 with `Daruma-0.3.1.dmg` (14,979,233 bytes, SHA-256
+`2f50315822a3529816ea8291818c77e20078713d424f361a1b6a45ecacd4bdd1`) and
 `daruma-0.3.1-source.tar.gz` (55,804,154 bytes, SHA-256
-`9c7556c45679339bb37cde5a4fb90ba679492b403dff53f87a300c7ab35ffce0`) are saved at
+`9c7556c45679339bb37cde5a4fb90ba679492b403dff53f87a300c7ab35ffce0`), saved at
 the ignored paths `brand/dist/Daruma-0.3.1.dmg` and
-`brand/dist/gumroad/daruma-0.3.1-source.tar.gz`, and `product.json` holds the
+`brand/dist/gumroad/daruma-0.3.1-source.tar.gz`; `product.json` holds the
 listing ID. On 2026-12-28 `bun scripts/gumroad-release.ts --replace-files` ran
-against the live product: it replaced the two 0.1.0 files with the 0.3.1 DMG
+against the live product: it replaced the two 0.1.0 files with that 0.3.1 DMG
 and source archive, checked that exactly those two files are attached, and
 synced the 0.3.1 description, summary and $0 price. The public page
 <https://strangeloops.gumroad.com/l/daruma> lists `Daruma-0.3.1.dmg` and
 `daruma-0.3.1-source.tar.gz` and the 0.3.1 copy (checked 2026-12-28).
+
+After the order-step rebuild on 2026-12-28, `bun scripts/gumroad-release.ts
+--replace-files` replaced the listing files again with the new
+`Daruma-0.3.1.dmg` (14,979,818 bytes, SHA-256
+`489aab185a98faf42bf447fb3a515ce47ab246d5a5814ce88816a58be664f174`) and
+`daruma-0.3.1-source.tar.gz` (59,074,450 bytes, SHA-256
+`75d51f75914899d40bc87f3e1b825d8ca89cf749c3e7ede178a665d6382c5b02`), and
+synced the updated copy. The first call returned a Gumroad validation error
+("Each files entry must reference an existing file by id ...") after the new
+files were already attached; the second call saw the two new files and synced
+the description, summary and $0 price. The live product lists exactly those
+two new files, direct downloads of both matched the new SHA-256 values, and
+the public page shows the new sizes and checksums with no old ones (checked
+2026-12-28).
 
 The live cover and thumbnail were replaced through the API from the raw GitHub
 URLs of the committed art at commit `d27ccf3`: `POST /products/:id/covers`
@@ -1012,11 +1027,40 @@ with a second pattern in the order: Daruma went `Order 1/2 · pattern 01` →
 `Order 2/2 · pattern 02` → `Order 1/2 · pattern 01` on Alt+PageDown / PageUp
 (Alt+Shift+PageDown also stepped; plain PageDown moved the cursor to row 16
 and left the order alone); Daruma Native switched `Order 1/2 · pattern 1` ↔
-`Order 2/2 · pattern 2`. Both apps quit cleanly. These fixes and the
-`assemble-github-release.py` change that keeps the keyboard map guide PDF in
-`SHA256SUMS` are committed with the order-step fix; tag `v0.3.1` moves to
-that commit so the release workflow rebuilds every 0.3.1 download to match
-the installed apps (verified record in `brand/dist/github/README.md`).
+`Order 2/2 · pattern 2`. Both apps quit cleanly.
+
+The order-step fixes and the `assemble-github-release.py` change that keeps
+the keyboard map guide PDF in `SHA256SUMS` are in commit `28e66c1`. Tag
+`v0.3.1` was moved to that commit (new tag object `c18bbd3`) and Release run
+`52253357120` rebuilt all 13 assets. Attempt 1 cancelled the `Native app
+(macos-arm64)` job after 15 minutes in the queue; `gh run rerun 52253357120
+--failed` ran attempt 2. Deleting the remote tag made GitHub turn the release
+into a draft, so the publish step uploaded the new files with `--clobber` but
+its `--latest` edit failed with HTTP 422; the draft was published with `gh
+release edit v0.3.1 --draft=false --latest --title "Daruma 0.3.1"
+--notes-file brand/dist/github/RELEASE_NOTES.md` (republished
+2026-12-28T08:30:56Z). The new release files are `Daruma-0.3.1.dmg`
+(14,979,818 bytes, SHA-256
+`489aab185a98faf42bf447fb3a515ce47ab246d5a5814ce88816a58be664f174`),
+`daruma-native-0.3.1-macos-arm64.tar.gz` (6,319,265 bytes, SHA-256
+`1cd42af7fb7b70213615378adb1ad3e9b13dccee459f048814f93098c4ef1ffb`) and
+`daruma-0.3.1-source.tar.gz` (59,074,450 bytes, SHA-256
+`75d51f75914899d40bc87f3e1b825d8ca89cf749c3e7ede178a665d6382c5b02`), with
+`SHA256SUMS` self digest
+`084ac0310a17b9c078dfdd65741d429ba8db9ecb3dd11d33c7975cbbe09ebcf6`. All 12
+file digests match the GitHub API digests, all 13 assets answer anonymous
+range requests (HTTP 206), and the release body matches
+`brand/dist/github/RELEASE_NOTES.md`. Downloaded without login: the DMG holds
+universal `Daruma.app` 0.3.1 (`daruma` and `edo-host` are x86_64 + arm64)
+with `Remove Quarantine.app` and `Read Me (Unsigned).txt` and passes
+`codesign --verify --deep --strict`; the native archive holds arm64
+`daruma-native` and `edo-host` and `daruma-native --help` runs; the source
+archive contains the fixes in `src/main.ts` and `native-app/src/app.rs`, the
+updated `assemble-github-release.py` and `RELEASE_NOTES.md`, and the guide
+PDF. The rebuilt `daruma-web-0.3.1.tar.gz` has `assets/index-DXlakFfn.js` with
+SHA-256 `d22715e25e81180b8e5bdd2dc25e413f7422ca50d22fd5360eaac3fb6cc2c384`,
+the same as the local fixed build in `dist/assets/`. The runbook record is in
+`brand/dist/github/README.md`.
 
 ### Gitee account
 

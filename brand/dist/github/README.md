@@ -161,8 +161,9 @@ shows 9 `v0.3.1` download links with the Gumroad listing labelled 0.3.1
 `/Applications` on the Mac from the verified release files and each started and
 quit cleanly (see `HANDOFF.md`).
 
-On 2026-12-28 the 0.3.1 release was rebuilt from the order-step fix commit
-`28e66c1` (web `Alt+PageUp` / `Alt+PageDown` order stepping and the native
+Earlier on 2026-12-28 the 0.3.1 release was rebuilt from the order-step fix
+commit `28e66c1` (superseded by the native-style UI redesign rebuild at the end
+of this section) (web `Alt+PageUp` / `Alt+PageDown` order stepping and the native
 keymap fix) with tag `v0.3.1` moved to that commit (tag object `c18bbd3`).
 `scripts/assemble-github-release.py` now copies the tracked
 `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` into its upload folder,
@@ -238,7 +239,9 @@ assets are:
   `7dbb76910cfc861eb6e9d6269ff5c805fce334441ef938a0fb76fdf7799610ff`) and
   `assets/index-BGOCrT2B.css` (SHA-256
   `5dda8b43ebfe9ef4403017a7e77737c6b3b80453136916f27f7d44546b6e25f4`), the
-  same as the local build of `911007e`.
+  same as the local build of `911007e`. The DMG's `Daruma.app` binary also
+  embeds the same asset names (`index-DuB6rqm7.js` and `index-BGOCrT2B.css`,
+  seen with `strings`).
 
 All 13 assets' GitHub API digests match `SHA256SUMS` (12 files; `SHA256SUMS`
 self digest
@@ -249,7 +252,11 @@ listing was re-uploaded with the same new DMG and source archive and its
 public page shows the new sizes and checksums with no old values (checked
 2026-12-28; see `brand/dist/MIRRORS.md`). The source archive is the snapshot of
 tag `v0.3.1` at `911007e`; it does not contain the later doc/checksum commits
-on `main`.
+on `main`. On the Mac used for this rebuild, the running
+`/Applications/Daruma.app` was 0.2.0, so it was left untouched;
+`/Applications/Daruma Native.app` was 0.3.1. To match the new downloads,
+replace `/Applications/Daruma.app` from `Daruma-0.3.1.dmg` when the app is
+closed.
 
 ## 0.3.0 release record (published 2026-12-26)
 

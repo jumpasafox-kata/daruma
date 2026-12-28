@@ -730,7 +730,7 @@ synced the 0.3.1 description, summary and $0 price. The public page
 <https://strangeloops.gumroad.com/l/daruma> lists `Daruma-0.3.1.dmg` and
 `daruma-0.3.1-source.tar.gz` and the 0.3.1 copy (checked 2026-12-28).
 
-After the order-step rebuild on 2026-12-28, `bun scripts/gumroad-release.ts
+After the earlier order-step rebuild on 2026-12-28 (superseded below), `bun scripts/gumroad-release.ts
 --replace-files` replaced the listing files again with the new
 `Daruma-0.3.1.dmg` (14,979,818 bytes, SHA-256
 `489aab185a98faf42bf447fb3a515ce47ab246d5a5814ce88816a58be664f174`) and
@@ -1057,7 +1057,7 @@ host on 127.0.0.1:8767 and Daruma Native started `edo-host --serve` on
 checked: interactive use of the Guide keyboard map and block transforms in the
 GUI, audio output, and loading or saving projects.
 
-Rebuild with the order-step fix (2026-12-28, later the same day): the web app
+Earlier rebuild with the order-step fix (2026-12-28, superseded by the native-style UI redesign rebuild below): the web app
 keydown handler in `src/main.ts` now steps order slots on plain Alt+PageUp /
 Alt+PageDown (no Shift, as `docs/KEYMAP.md`, `docs/KEYBOARD.md` and the keyboard
 map guide already said; Alt+Shift stays as an alias), and the native keymap fix
@@ -1148,7 +1148,9 @@ queue and restarted with `gh run rerun --failed`. The current assets are:
   `7dbb76910cfc861eb6e9d6269ff5c805fce334441ef938a0fb76fdf7799610ff`) and
   `assets/index-BGOCrT2B.css` (SHA-256
   `5dda8b43ebfe9ef4403017a7e77737c6b3b80453136916f27f7d44546b6e25f4`), the
-  same as the local build of `911007e`.
+  same as the local build of `911007e`. The DMG's `Daruma.app` binary also
+  embeds the same asset names (`index-DuB6rqm7.js` and `index-BGOCrT2B.css`,
+  seen with `strings`).
 
 All 13 assets' GitHub API digests match `SHA256SUMS` (12 files; `SHA256SUMS`
 self digest
@@ -1160,7 +1162,11 @@ public page shows the new sizes and checksums with no old values (checked
 2026-12-28; see `brand/dist/MIRRORS.md`). The source archive is the snapshot of
 tag `v0.3.1` at `911007e`; it does not contain the later doc/checksum commits on
 `main`, so use the release page and the Gumroad listing for the current
-checksums.
+checksums. On the Mac used for this rebuild, the running
+`/Applications/Daruma.app` was 0.2.0, so it was left untouched (not quit or
+replaced); `/Applications/Daruma Native.app` was 0.3.1. To match the new
+downloads, replace `/Applications/Daruma.app` from `Daruma-0.3.1.dmg` when the
+app is closed.
 
 ### Gitee account
 

@@ -3,7 +3,7 @@
 //! This is the native port of the HTML `src/pianoroll.ts`: the same row bands,
 //! keyboard strip, track chips, gutter chord names and gestures (draw with a
 //! gate drag, move bars, resize either time edge, Option-click to add an
-//! attack, Shift/right-drag to erase, Cmd-click selection, Shift-wheel pitch,
+//! attack, Shift-click or right-drag to erase, Cmd-click selection, Shift-wheel pitch,
 //! Cmd-wheel zoom). Editing goes through the shared model helpers in
 //! `model.rs` so the roll, tracker and scheduler read timing the same way.
 
@@ -78,6 +78,12 @@ enum RollDrag {
         /// Cell where the press already ran the eraser; do not run it again
         /// there while the pointer is held still or jitters in the same cell.
         anchor: (usize, i64),
+    },
+    Scroll {
+        anchor_y: f32,
+        start_scroll: i64,
+        travel: f32,
+        max_scroll: i64,
     },
 }
 
@@ -182,11 +188,6 @@ impl RollGeom {
         }
     }
 
-    fn row_at_clamped(&self, y: f32, rows: usize) -> usize {
-        let row = ((y - self.grid_top) / self.row_h).floor() as i64 + self.first_row as i64;
-        row.clamp(0, rows.saturating_sub(1) as i64) as usize
-    }
-
     fn row_exact(&self, y: f32, rows: usize) -> Option<f64> {
         if y < self.grid_top || self.row_h <= 0.0 {
             return None;
@@ -215,6 +216,70 @@ impl RollGeom {
             Some(self.low + i)
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct ScrollGeom {
+    track: Rect,
+    thumb: Rect,
+    thumb_h: f32,
+    travel: f32,
+    max_scroll: i64,
+}
+
+/// The scroll track and thumb shared by painting, hit tests and dragging.
+fn scroll_geom(
+    rect: Rect,
+    grid_top: f32,
+    rows: usize,
+    visible: usize,
+    row_scroll: i64,
+) -> Option<ScrollGeom> {
+    if rows <= visible {
+        return None;
+    }
+    let max_scroll = rows.saturating_sub(visible) as i64;
+    if max_scroll <= 0 {
+        return None;
+    }
+    let top = grid_top + 3.0;
+    let track_h = rect.bottom() - 3.0 - top;
+    if track_h <= 0.0 {
+        return None;
+    }
+    let track = Rect::from_min_max(
+        egui::pos2(rect.right() - 3.0, top),
+        egui::pos2(rect.right() - 1.0, top + track_h),
+    );
+    let th = ((track_h * visible as f32 / rows as f32).round())
+        .max(12.0)
+        .min(track_h);
+    let travel = (track_h - th).max(0.0);
+    let frac = row_scroll.clamp(0, max_scroll) as f32 / max_scroll as f32;
+    let ty = top + (travel * frac).round();
+    let thumb = Rect::from_min_size(
+        egui::pos2(track.left(), ty),
+        egui::vec2(track.width(), th),
+    );
+    Some(ScrollGeom {
+        track,
+        thumb,
+        thumb_h: th,
+        travel,
+        max_scroll,
+    })
+}
+
+/// First row for a scrollbar drag that has moved `delta_y` pixels from the
+/// press. Distance from the press, not the rounded thumb position, keeps a
+/// plain press on the thumb on the same row even on very tall patterns.
+fn drag_scroll_row(start_scroll: i64, delta_y: f32, travel: f32, max_scroll: i64) -> i64 {
+    if travel <= 0.0 || max_scroll <= 0 {
+        return 0;
+    }
+    // JS Math.round rounds half toward +infinity, so mirror that here.
+    let steps = ((delta_y / travel) * max_scroll as f32 + 0.5).floor();
+    (start_scroll as f32 + steps).clamp(0.0, max_scroll as f32) as i64
 }
 
 fn chip_rects(rect: Rect, tracks: usize) -> Vec<(usize, Rect)> {
@@ -845,21 +910,20 @@ impl NativeApp {
         bars: &[Bar],
         track: usize,
         row: usize,
-        degree: i64,
+        degree: Option<i64>,
         row_exact: f64,
         row_h: f32,
-        allow_edge: bool,
         done: &mut HashSet<(usize, usize, i64)>,
         undo_pushed: &mut bool,
         changed: &mut bool,
     ) {
         let pat = self.pattern;
-        let hit = bar_at_point(bars, track, degree, row_exact).or_else(|| {
-            if allow_edge {
+        // A pointer outside the pitch columns still clears a gate on the row
+        // under it, as in the web roll.
+        let hit = degree.and_then(|degree| {
+            bar_at_point(bars, track, degree, row_exact).or_else(|| {
                 edge_bar_at(bars, track, degree, row_exact, row_h).map(|(bar, _)| bar)
-            } else {
-                None
-            }
+            })
         });
         if let Some(bar) = hit {
             let key = (bar.track, bar.row, bar.degree);
@@ -904,6 +968,7 @@ impl NativeApp {
                 if self.project.remove_note_at(pat, row, track, None) {
                     self.dirty = true;
                     *changed = true;
+                    self.status = format!("Erased the gate at row {row} — ⌘Z to undo");
                 }
             }
         }
@@ -962,7 +1027,7 @@ impl NativeApp {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(RichText::new("VERTICAL SCROLL").size(9.5).strong().color(pal().dim))
                 .on_hover_text(
-                    "Time runs down · tuning runs across\nClick writes · drag sets gate · drag bar moves · edges resize · ⌥click attack · ⇧/right-drag erases · ⌘click selects",
+                    "Time runs down · tuning runs across\nClick writes · drag sets gate · drag bar moves · edges resize · ⌥click attack · ⇧-click/right-drag erases · ⌘click selects",
                 );
             ui.label(
                 RichText::new(format!("{rows} rows · {note_total} notes"))
@@ -1099,7 +1164,8 @@ impl NativeApp {
         let secondary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary));
         let primary_down = ui.input(|i| i.pointer.button_down(PointerButton::Primary));
         let secondary_down = ui.input(|i| i.pointer.button_down(PointerButton::Secondary));
-        let any_released = ui.input(|i| i.pointer.any_released());
+        let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));
+        let secondary_released = ui.input(|i| i.pointer.button_released(PointerButton::Secondary));
         let mods = ui.input(|i| i.modifiers);
         let scroll = ui.input(|i| i.raw_scroll_delta);
 
@@ -1189,8 +1255,14 @@ impl NativeApp {
             pitch_w: grid_w / self.roll.span.max(1) as f32,
         };
 
+        let over_scrollbar = ptr.is_some_and(|p| {
+            p.x >= rect.right() - 7.0
+                && scroll_geom(rect, grid_top, rows, visible, self.roll.row_scroll)
+                    .is_some_and(|sg| p.y >= sg.track.top() && p.y <= sg.track.bottom())
+        });
+
         // Hover readout (only inside the note grid).
-        if let Some(pp) = ptr {
+        if let Some(pp) = ptr.filter(|_| !over_scrollbar) {
             if let (Some(row), Some(deg)) =
                 (geom.row_at(pp.y, rows), geom.degree_at_x(pp.x))
             {
@@ -1212,7 +1284,38 @@ impl NativeApp {
         let pressed = primary_pressed || secondary_pressed;
         let on_canvas =
             pressed && ptr.is_some_and(|p| rect.contains(p)) && resp.hovered();
-        if self.roll.drag.is_none() && on_canvas {
+        // The scroll indicator is a control, not a pitch column: press or drag
+        // it to move the window instead of writing a note underneath it.
+        if self.roll.drag.is_none() && on_canvas && primary_pressed && over_scrollbar {
+            if let (Some(pp), Some(sg)) = (
+                ptr,
+                scroll_geom(rect, grid_top, rows, visible, self.roll.row_scroll),
+            ) {
+                let on_thumb = pp.y >= sg.thumb.top() && pp.y <= sg.thumb.bottom();
+                // A thumb press keeps the current row. A press on the track
+                // jumps so the thumb centres under the pointer; the drag then
+                // moves by delta from the press.
+                let mut start_scroll = self.roll.row_scroll;
+                if !on_thumb && sg.travel > 0.0 {
+                    let thumb_top = (pp.y - sg.thumb_h * 0.5)
+                        .clamp(sg.track.top(), sg.track.top() + sg.travel);
+                    start_scroll = ((((thumb_top - sg.track.top()) / sg.travel)
+                        * sg.max_scroll as f32)
+                        .round() as i64)
+                        .clamp(0, sg.max_scroll);
+                }
+                self.roll.row_scroll = start_scroll;
+                self.roll.hover = None;
+                self.roll.drag = Some(RollDrag::Scroll {
+                    anchor_y: pp.y,
+                    start_scroll,
+                    travel: sg.travel,
+                    max_scroll: sg.max_scroll,
+                });
+                want_repaint = true;
+            }
+        }
+        if self.roll.drag.is_none() && on_canvas && !over_scrollbar {
             let pp = ptr.unwrap();
             if pp.y < rect.top() + CHIP_H {
                 if primary_pressed {
@@ -1272,10 +1375,9 @@ impl NativeApp {
                         &before_bars,
                         active,
                         row,
-                        deg,
+                        Some(deg),
                         row_exact,
                         geom.row_h,
-                        primary_pressed && mods.shift,
                         &mut done,
                         &mut undo_pushed,
                         &mut changed,
@@ -1473,8 +1575,11 @@ impl NativeApp {
                 } => {
                     if let Some(pp) = ptr {
                         if *moved || (pp - *anchor).length() >= MOVE_DEADZONE {
-                            if let Some(deg) = geom.degree_at_x(pp.x) {
-                                let row = geom.row_at_clamped(pp.y, rows);
+                            // Outside the grid the pointer makes no drop, so the
+                            // preview holds its last cell, as in the web roll.
+                            if let (Some(deg), Some(row)) =
+                                (geom.degree_at_x(pp.x), geom.row_at(pp.y, rows))
+                            {
                                 let next_row = row.saturating_sub(*offset);
                                 if next_row != *to_row || deg != *to_degree {
                                     let _ = (track, from_row, degree);
@@ -1575,6 +1680,21 @@ impl NativeApp {
                         let _ = (base_start, base_end, degree);
                     }
                 }
+                RollDrag::Scroll {
+                    anchor_y,
+                    start_scroll,
+                    travel,
+                    max_scroll,
+                } => {
+                    if let Some(pp) = ptr {
+                        let row =
+                            drag_scroll_row(*start_scroll, pp.y - *anchor_y, *travel, *max_scroll);
+                        if row != self.roll.row_scroll {
+                            self.roll.row_scroll = row;
+                            want_repaint = true;
+                        }
+                    }
+                }
                 RollDrag::Erase { anchor, .. } => {
                     if (primary_down || secondary_down) && ptr.is_some() {
                         let pp = ptr.unwrap();
@@ -1615,10 +1735,9 @@ impl NativeApp {
                         &bars_now,
                         active,
                         row,
-                        deg,
+                        Some(deg),
                         row_exact,
                         geom.row_h,
-                        false,
                         done,
                         undo_pushed,
                         changed,
@@ -1630,7 +1749,12 @@ impl NativeApp {
                 }
             }
 
-            let released = any_released || (!primary_down && !secondary_down);
+            // Follow the button that started the gesture: a stray press of
+            // the other mouse button must not drop the drag, as in the web roll.
+            let released = match drag {
+                RollDrag::Erase { .. } => secondary_released || !secondary_down,
+                _ => primary_released || !primary_down,
+            };
             if released {
                 match drag {
                     RollDrag::Draw {
@@ -1653,11 +1777,27 @@ impl NativeApp {
                         degree,
                         to_row,
                         to_degree,
+                        anchor,
                         moved,
                         ..
                     } => {
-                        if moved {
+                        if moved && to_row == from_row && to_degree == degree {
+                            // The drag came back to its own cell: no edit, but
+                            // give the same click feedback as a still press.
+                            let click_row = geom.row_at(anchor.y, rows).unwrap_or(from_row);
+                            self.cursor_row = click_row;
+                            self.cursor_track = track;
+                            self.scroll_cursor = false;
+                            self.roll.focus_key = None;
+                            self.status = format!(
+                                "{} at row {from_row} — drag moves · ⌥-click adds an attack",
+                                roll_note_label(&self.project, degree)
+                            );
+                        } else if moved {
                             let target = self.project.cell_notes(pattern, to_row, track);
+                            let already_there = target
+                                .iter()
+                                .any(|n| (*n - to_degree as f64).abs() < 0.5);
                             let hidden: Vec<f64> = target
                                 .iter()
                                 .copied()
@@ -1673,7 +1813,14 @@ impl NativeApp {
                                 && target.len() >= self.project.track_voices(track);
                             if replaces && !hidden.is_empty() {
                                 self.roll_ensure_pitch_visible(&hidden);
-                                self.status = "A note at the drop is outside the window — showing it".into();
+                                let labels: Vec<String> = hidden
+                                    .iter()
+                                    .map(|n| roll_note_label(&self.project, n.round() as i64))
+                                    .collect();
+                                self.status = format!(
+                                    "A note at the drop is outside the window — showing {}",
+                                    labels.join(", ")
+                                );
                             } else {
                                 let holds = self.project.move_holds(
                                     pattern,
@@ -1703,11 +1850,18 @@ impl NativeApp {
                                     self.cursor_row = to_row;
                                     self.cursor_track = track;
                                     self.roll.focus_key = None;
-                                    self.status = format!(
-                                        "Moved {} → {} at row {to_row} — ⌘Z to undo",
-                                        roll_note_label(&self.project, degree),
-                                        roll_note_label(&self.project, to_degree)
-                                    );
+                                    self.status = if already_there {
+                                        format!(
+                                            "{} was already at row {to_row} — removed the duplicate at row {from_row} — ⌘Z to undo",
+                                            roll_note_label(&self.project, degree)
+                                        )
+                                    } else {
+                                        format!(
+                                            "Moved {} → {} at row {to_row} — ⌘Z to undo",
+                                            roll_note_label(&self.project, degree),
+                                            roll_note_label(&self.project, to_degree)
+                                        )
+                                    };
                                     chart_changed = true;
                                 } else {
                                     self.undo.pop();
@@ -1731,6 +1885,7 @@ impl NativeApp {
                         end,
                         base_start,
                         base_end,
+                        anchor_y,
                         moved,
                         ..
                     } => {
@@ -1803,8 +1958,20 @@ impl NativeApp {
                                     }
                                 }
                             }
+                        } else {
+                            // A click on a handle is still a click on the bar: it
+                            // auditions, places the cursor and says what the bar is.
+                            let click_row = geom.row_at(anchor_y, rows).unwrap_or(row);
+                            self.cursor_row = click_row;
+                            self.cursor_track = track;
+                            self.scroll_cursor = false;
+                            self.roll.focus_key = None;
+                            self.roll_audition(degree);
+                            self.status = format!(
+                                "{} at row {row} — drag moves · ⌥-click adds an attack",
+                                roll_note_label(&self.project, degree)
+                            );
                         }
-                        let _ = degree;
                         want_repaint = true;
                     }
                     RollDrag::Erase {
@@ -1844,6 +2011,9 @@ impl NativeApp {
                             };
                             self.status = format!("Erased {what} — ⌘Z to undo");
                         }
+                        want_repaint = true;
+                    }
+                    RollDrag::Scroll { .. } => {
                         want_repaint = true;
                     }
                 }
@@ -2237,6 +2407,7 @@ impl NativeApp {
                         );
                     }
                 }
+                RollDrag::Scroll { .. } => {}
                 RollDrag::Erase { .. } => {
                     if let Some(pp) = ptr {
                         if let (Some(row), Some(deg)) = (
@@ -2245,13 +2416,9 @@ impl NativeApp {
                         ) {
                             let x0 = geom.degree_x(deg as f64);
                             let y0 = geom.row_y(row as f64);
-                            let hit = bar_at_point(
-                                &bars,
-                                active,
-                                deg,
-                                geom.row_exact(pp.y, rows).unwrap_or(row as f64),
-                            )
-                            .is_some();
+                            let row_exact = geom.row_exact(pp.y, rows).unwrap_or(row as f64);
+                            let hit = bar_at_point(&bars, active, deg, row_exact).is_some()
+                                || edge_bar_at(&bars, active, deg, row_exact, geom.row_h).is_some();
                             let stroke = if hit {
                                 Color32::from_rgb(0xff, 0x7b, 0x6e)
                             } else {
@@ -2274,16 +2441,9 @@ impl NativeApp {
         }
 
         // Scroll indicator at the right edge of the grid.
-        if rows > visible && max_scroll > 0 {
-            let track = Rect::from_min_max(
-                egui::pos2(rect.right() - 5.0, geom.grid_top + 2.0),
-                egui::pos2(rect.right() - 1.0, geom.grid.bottom() - 2.0),
-            );
-            let th = (track.height() * visible as f32 / rows as f32).max(14.0);
-            let frac = self.roll.row_scroll as f32 / max_scroll as f32;
-            let ty = track.top() + (track.height() - th) * frac.clamp(0.0, 1.0);
+        if let Some(sg) = scroll_geom(rect, geom.grid_top, rows, visible, self.roll.row_scroll) {
             gp.rect_filled(
-                Rect::from_min_size(egui::pos2(track.left(), ty), egui::vec2(track.width(), th)),
+                sg.thumb,
                 CornerRadius::same(2),
                 with_alpha(pal().dim_2, 130),
             );
@@ -2595,15 +2755,11 @@ impl NativeApp {
         // Hover cursor feedback.
         if resp.hovered() && self.roll.drag.is_none() {
             if let Some(pp) = ptr {
-                let icon = if pp.y < rect.top() + CHIP_H {
+                let icon = if pp.y < grid_top {
                     CursorIcon::PointingHand
-                } else if pp.y < grid_top {
-                    if pp.x >= grid_left {
-                        CursorIcon::PointingHand
-                    } else {
-                        CursorIcon::Default
-                    }
                 } else if pp.x < grid_left {
+                    CursorIcon::Crosshair
+                } else if over_scrollbar {
                     CursorIcon::PointingHand
                 } else if let (Some(row_ex), Some(deg)) = (
                     geom.row_exact(pp.y, rows),
@@ -2627,6 +2783,7 @@ impl NativeApp {
                 RollDrag::Move { .. } => CursorIcon::Grabbing,
                 RollDrag::Draw { .. } => CursorIcon::Crosshair,
                 RollDrag::Erase { .. } => CursorIcon::NotAllowed,
+                RollDrag::Scroll { .. } => CursorIcon::Grabbing,
             };
             ui.ctx().set_cursor_icon(icon);
         }
@@ -3490,5 +3647,14 @@ mod tests {
             Some(-1.0),
             "the unseen gate on the clicked row must stay"
         );
+    }
+
+    #[test]
+    fn scroll_drag_matches_the_web_roll() {
+        assert_eq!(drag_scroll_row(1, 0.0, 595.0, 993), 1);
+        assert_eq!(drag_scroll_row(10, 20.0, 100.0, 50), 20);
+        assert_eq!(drag_scroll_row(2, -100.0, 100.0, 50), 0);
+        assert_eq!(drag_scroll_row(48, 500.0, 100.0, 50), 50);
+        assert_eq!(drag_scroll_row(9, 20.0, 0.0, 50), 0);
     }
 }

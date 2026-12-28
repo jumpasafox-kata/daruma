@@ -96,7 +96,7 @@ Each write lands in the pattern that is playing, merges into one undo step, and 
 
 The last decision is what leaves the app.
 
-The Mixer panel holds a fader for every track and VCA, the selected track’s strip and four return buses. Solos, mutes and solo-safe are part of the song; Clear solos is there for the one left on in a track you cannot see.
+The Mixer tab in the centre holds a strip for the master, every track and VCA, and the four return buses. Each track strip carries its fader, mute and solo, VCA group, voice count, sends and solo-safe. Solos, mutes and solo-safe are part of the song; Clear solos is there for the one left on in a track you cannot see.
 
 Save writes a .drmi project with the samples inside. Save As chooses a folder and name; the same base name is used by the export sheet.
 
@@ -158,7 +158,9 @@ The matrix is part of the song: routes, plugin targets, ranges and base values a
 
 Each instrument has a Sound source, a Voice, and an ordered device chain of effects. Devices can repeat; the chain processes in order. The Voice is a Plaits engine or a vector figure, which draws its shape in stereo. The Voice card draws the engine: the wavetable is a perspective stack of its real frames at the current HARMONICS and TIMBRE, and dragging it across sets MORPH while dragging up sets TIMBRE. HARMONICS sweeps the four banks forward and back, TIMBRE picks the row and MORPH the column. The additive engine shows its partials, the drums their bodies, and the other engines show figures for the macros that shape them. Philtermangler provides the filter shapes and pad; kijambiya provides Alligator’s three parallel filtered channels and pattern player; Sidechain provides the ducking; and Scopes and Lissajous provide the figures.
 
-The Mixer has track faders, VCA groups, a selected-track strip with sends, and four return buses with their own filter, gain and pan. Track mute and solo decide audibility; the gate both engines use is the same one the mixer shows.
+The Mixer tab in the centre holds a master strip, a strip for every track (fader, mute, solo, VCA group, voice count, sends and solo-safe), VCA groups and four return buses with their own filter, gain and pan. Track mute and solo decide audibility; the gate both engines use is the same one the mixer shows.
+
+The Load tab in Studio shows a CPU estimate per track and the real master headroom, and holds Freeze and Unfreeze for the selected track.
 
 A hosted plugin renders its own audio, so its internal controls are not part of the built-in chain. ⌘P opens the plugin browser; the plugin’s own editor can open as a separate window.
 
@@ -192,7 +194,7 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 
 | Keys | Action |
 | --- | --- |
-| ⌘1 / ⌘2 / ⌘3 | Pattern / arranger / vertical piano scroll |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | Pattern / arranger / vertical piano scroll / mixer |
 | Alt+F | Tracker focus: hide or show the tuning and order rails |
 | Alt+P | Open the piano scroll, or return to the pattern |
 | ⌘⌥V | Toggle the vertical arranger |

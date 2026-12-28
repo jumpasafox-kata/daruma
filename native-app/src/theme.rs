@@ -674,7 +674,8 @@ pub fn btn_enabled(ui: &mut Ui, label: &str, active: bool, enabled: bool) -> Res
 }
 
 /// The three picker windows have their own drawn marks, so each toolbar button
-/// and menu entry can be recognised before its label is read.
+/// and menu entry can be recognised before its label is read. The shapes match
+/// the 24-unit icons on the HTML pattern toolbar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ToolIcon {
     /// a 3:2 Lissajous figure: the chord wheel's own signature
@@ -683,6 +684,40 @@ pub enum ToolIcon {
     SnailKeys,
     /// a hexagon with six alternating filled and hollow pulse nodes
     PolyMetatron,
+}
+
+/// Sample points in the 24-unit icon box, shared by painting and the HTML
+/// parity test so the toolbar marks cannot drift apart.
+fn chordomat_curve() -> Vec<(f32, f32)> {
+    (0..=60)
+        .map(|i| {
+            let t = i as f32 / 60.0 * std::f32::consts::TAU;
+            (
+                12.0 + (3.0 * t).sin() * 8.8,
+                12.0 + (2.0 * t).sin() * 8.8,
+            )
+        })
+        .collect()
+}
+
+fn snail_keys_curve() -> Vec<(f32, f32)> {
+    (0..=60)
+        .map(|i| {
+            let u = i as f32 / 60.0;
+            let r = 1.5 + 7.6 * u;
+            let a = -std::f32::consts::FRAC_PI_2 + u * std::f32::consts::TAU * 2.2;
+            (12.0 + a.cos() * r, 12.0 + a.sin() * r)
+        })
+        .collect()
+}
+
+fn poly_metatron_vertices() -> Vec<(f32, f32)> {
+    (0..6)
+        .map(|i| {
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::FRAC_PI_3;
+            (12.0 + a.cos() * 8.0, 12.0 + a.sin() * 8.0)
+        })
+        .collect()
 }
 
 /// Paint a 24-unit icon at `center`, scaled to `size`.
@@ -695,25 +730,15 @@ pub fn paint_tool_icon(
     bg: Color32,
 ) {
     let s = size / 24.0;
-    let at = |x: f32, y: f32| egui::pos2(center.x + (x - 12.0) * s, center.y + (y - 12.0) * s);
+    let at = |(x, y): (f32, f32)| egui::pos2(center.x + (x - 12.0) * s, center.y + (y - 12.0) * s);
     let stroke = Stroke::new((1.5 * s).max(1.0), color);
     match icon {
         ToolIcon::Chordomat => {
-            let mut pts = Vec::with_capacity(61);
-            for i in 0..=60 {
-                let t = i as f32 / 60.0 * std::f32::consts::TAU;
-                pts.push(at(12.0 + (3.0 * t).sin() * 8.8, 12.0 + (2.0 * t).sin() * 8.8));
-            }
+            let pts: Vec<_> = chordomat_curve().into_iter().map(at).collect();
             p.add(egui::Shape::line(pts, stroke));
         }
         ToolIcon::SnailKeys => {
-            let mut pts = Vec::with_capacity(61);
-            for i in 0..=60 {
-                let u = i as f32 / 60.0;
-                let r = 1.5 + 7.6 * u;
-                let a = -std::f32::consts::FRAC_PI_2 + u * std::f32::consts::TAU * 2.2;
-                pts.push(at(12.0 + a.cos() * r, 12.0 + a.sin() * r));
-            }
+            let pts: Vec<_> = snail_keys_curve().into_iter().map(at).collect();
             if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
                 let first = *first;
                 let last = *last;
@@ -723,11 +748,7 @@ pub fn paint_tool_icon(
             }
         }
         ToolIcon::PolyMetatron => {
-            let mut pts = Vec::with_capacity(6);
-            for i in 0..6 {
-                let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::FRAC_PI_3;
-                pts.push(at(12.0 + a.cos() * 8.0, 12.0 + a.sin() * 8.0));
-            }
+            let pts: Vec<_> = poly_metatron_vertices().into_iter().map(at).collect();
             let mut edges = pts.clone();
             edges.push(pts[0]);
             p.add(egui::Shape::line(edges, stroke));
@@ -1081,5 +1102,45 @@ mod tests {
         assert!(!preview("default").is_light);
         assert!(preview("daruma-washi").is_light);
         assert!(!preview("unknown-theme-id").is_light);
+    }
+
+    /// Path points from one toolbar button's inline SVG in the HTML app.
+    fn html_icon_points(html: &str, id: &str) -> Vec<(f32, f32)> {
+        let start = html.find(&format!("id=\"{id}\"")).expect("button id");
+        let rest = &html[start..];
+        let block = &rest[..rest.find("</button>").expect("button end")];
+        let d = block.find("<path d=\"").expect("icon path") + 9;
+        let d = &block[d..d + block[d..].find('"').expect("path end")];
+        let mut pts = Vec::new();
+        for part in d.split(['M', 'L', 'Z']) {
+            let nums: Vec<f32> = part
+                .split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect();
+            if nums.len() == 2 {
+                pts.push((nums[0], nums[1]));
+            }
+        }
+        pts
+    }
+
+    #[test]
+    fn tool_icons_match_the_html_toolbar_svg() {
+        let html = include_str!("../../index.html");
+        let check = |id: &str, expected: Vec<(f32, f32)>, tolerance: f32| {
+            let got = html_icon_points(html, id);
+            assert_eq!(got.len(), expected.len(), "{id}: point count");
+            for (i, (a, b)) in got.iter().zip(expected.iter()).enumerate() {
+                assert!(
+                    (a.0 - b.0).abs() <= tolerance && (a.1 - b.1).abs() <= tolerance,
+                    "{id} point {i}: HTML ({}, {}) vs native ({}, {})",
+                    a.0, a.1, b.0, b.1
+                );
+            }
+        };
+        // The SVG paths round each coordinate to one decimal place.
+        check("btn-chord", chordomat_curve(), 0.06);
+        check("btn-spiral", snail_keys_curve(), 0.06);
+        check("btn-generate", poly_metatron_vertices(), 0.02);
     }
 }

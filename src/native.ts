@@ -151,6 +151,11 @@ export class NativeEngine implements TrackerEngine {
   onDevices: (() => void) | null = null;
   /** A scan finished after its caller had already timed out and stopped waiting. */
   onPlugins: ((plugins: PluginInfo[]) => void) | null = null;
+  /** A plugin failed to load because its binary has no slice for this host (an
+   *  Intel-only plugin on an Apple silicon Mac). The app restarts under Rosetta. */
+  onIntelLoad:
+    | ((inst: number, fx: number | undefined, name: string, error: string) => void)
+    | null = null;
 
   private auditionInst = 0;
   /** Plugins that took the host down; the UI leaves them unloaded. */
@@ -200,7 +205,7 @@ export class NativeEngine implements TrackerEngine {
   private insertBypass = new Map<string, boolean>();
   private insertReqs = new Map<
     number,
-    (r: { ok: boolean; name?: string; error?: string; crashed?: boolean }) => void
+    (r: { ok: boolean; name?: string; error?: string; crashed?: boolean; intel?: boolean }) => void
   >();
   private insertSeq = 1;
   /** The insert the host is loading right now, so a crash can be pinned on it. */
@@ -745,7 +750,7 @@ export class NativeEngine implements TrackerEngine {
     inst: number,
     slot: number,
     id: string,
-  ): Promise<{ ok: boolean; name?: string; error?: string; crashed?: boolean }> {
+  ): Promise<{ ok: boolean; name?: string; error?: string; crashed?: boolean; intel?: boolean }> {
     if (!this.connected) {
       return Promise.resolve({ ok: false, error: 'native host not connected' });
     }
@@ -811,6 +816,14 @@ export class NativeEngine implements TrackerEngine {
           }
           this.insertIds.delete(key);
           this.insertUids.delete(key);
+          const reason = r.error ?? 'could not load';
+          // An Intel-only effect: the page switches this host to Rosetta and
+          // restores the session, which loads the slot on the new host.
+          if (r.intel && id) {
+            const label = this.plugins.find((p) => p.id === id)?.name ?? 'Plugin';
+            this.onIntelLoad?.(inst, slot, label, reason);
+            return;
+          }
           // A plugin the host's load probe caught crashing is quarantined the same
           // way one that took the host down used to be: the chain stops asking for
           // it, and its card stays unloaded for the session.
@@ -819,7 +832,7 @@ export class NativeEngine implements TrackerEngine {
           this.onStatus?.(
             name
               ? `insert ${slot + 1}: '${name}' crashed in the load probe — left unloaded`
-              : `insert ${slot + 1}: ${r.error ?? 'could not load'}`,
+              : `insert ${slot + 1}: ${reason}`,
           );
         })
         .finally(() => {
@@ -951,6 +964,17 @@ export class NativeEngine implements TrackerEngine {
       done(new Blob(parts, { type: 'audio/wav' }));
       return;
     }
+    if (t === 'assign') {
+      // The host only replies when a load failed for the plugin's architecture:
+      // an Intel-only plugin needs the Rosetta host, which the app switches to.
+      if (msg.intel) {
+        const inst = Number(msg.inst ?? 0);
+        const id = typeof msg.plugin === 'string' ? msg.plugin : '';
+        const name = this.plugins.find((p) => p.id === id)?.name ?? 'Plugin';
+        this.onIntelLoad?.(inst, undefined, name, String(msg.error ?? 'could not load'));
+      }
+      return;
+    }
     if (t === 'fxins') {
       const req = Number(msg.req ?? 0);
       const done = this.insertReqs.get(req);
@@ -964,6 +988,7 @@ export class NativeEngine implements TrackerEngine {
         name: msg.name ? String(msg.name) : undefined,
         error: msg.error ? String(msg.error) : undefined,
         crashed: Boolean(msg.crashed),
+        intel: Boolean(msg.intel),
       });
       return;
     }

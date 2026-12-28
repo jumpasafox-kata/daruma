@@ -10,7 +10,7 @@
 use super::*;
 use crate::i18n::tr;
 use crate::model::VectorScopeStyle;
-use egui::{CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 /// Scale limits of the oscilloscope pad, matching `src/fx.ts`.
 pub(crate) const SCOPE_SPAN_MIN: f32 = 16.0;
@@ -847,6 +847,382 @@ pub(crate) fn lissajous_card(
     edits
 }
 
+/// One detached Lissajous figure: a floating window that reads its device's
+/// current colour, mode, scale and trail every frame. It is keyed by the
+/// device's slot (`inst`, `di`) and closes when that device leaves the chain or
+/// the song is replaced.
+pub(crate) struct LissajousWindow {
+    pub(crate) inst: usize,
+    pub(crate) di: usize,
+    pos: Option<Pos2>,
+    size: Vec2,
+    minimized: bool,
+    zoomed: bool,
+    step: usize,
+    closed: bool,
+}
+
+impl LissajousWindow {
+    fn new(inst: usize, di: usize, step: usize) -> Self {
+        Self {
+            inst,
+            di,
+            pos: None,
+            size: Vec2::new(460.0, 340.0),
+            minimized: false,
+            zoomed: false,
+            step,
+            closed: false,
+        }
+    }
+}
+
+/// Whether a Lissajous window's device still sits at this slot.
+fn lissajous_alive(json: &Value, inst: usize, di: usize) -> bool {
+    json.pointer(&format!("/instruments/{inst}/fx/{di}/kind"))
+        .and_then(|v| v.as_str())
+        == Some("lissajous")
+}
+
+/// Where a chain slot lands after an up/down swap or a removal. `None` means
+/// the device at that slot is gone.
+fn lissajous_slot_after_edit(slot: usize, at: usize, action: FxAction) -> Option<usize> {
+    match action {
+        FxAction::Up if at > 0 => {
+            if slot == at {
+                Some(at - 1)
+            } else if slot == at - 1 {
+                Some(at)
+            } else {
+                Some(slot)
+            }
+        }
+        FxAction::Down => {
+            if slot == at {
+                Some(at + 1)
+            } else if slot == at + 1 {
+                Some(at)
+            } else {
+                Some(slot)
+            }
+        }
+        FxAction::Remove => {
+            if slot == at {
+                None
+            } else if slot > at {
+                Some(slot - 1)
+            } else {
+                Some(slot)
+            }
+        }
+        _ => Some(slot),
+    }
+}
+
+impl NativeApp {
+    /// Pull a Lissajous figure out of the rack into a floating window. A second
+    /// detach of the same device restores and raises the window already open.
+    pub(super) fn open_lissajous_window(&mut self, inst: usize, di: usize) {
+        if let Some(win) = self.lissajous_windows.get_mut(&(inst, di)) {
+            win.minimized = false;
+            win.closed = false;
+            return;
+        }
+        let step = self.lissajous_windows.len();
+        self.lissajous_windows
+            .insert((inst, di), LissajousWindow::new(inst, di, step));
+    }
+
+    /// Keep each detached window on its device after its chain moves or loses
+    /// an earlier insert.
+    pub(super) fn shift_lissajous_windows(&mut self, inst: usize, at: usize, action: FxAction) {
+        if self.lissajous_windows.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.lissajous_windows);
+        for ((i, slot), win) in old {
+            let next = if i == inst {
+                lissajous_slot_after_edit(slot, at, action)
+            } else {
+                Some(slot)
+            };
+            if let Some(slot) = next {
+                self.lissajous_windows.insert((i, slot), win);
+            }
+        }
+    }
+
+    /// Draw every detached Lissajous window above the workspace. Each window has
+    /// traffic-light controls, drags by its header, resizes from its corner and
+    /// follows its chain device until the device or the song is gone.
+    pub(super) fn lissajous_windows(&mut self, ctx: &egui::Context) {
+        if self.lissajous_windows.is_empty() {
+            return;
+        }
+        self.lissajous_windows
+            .retain(|&(inst, di), _| lissajous_alive(&self.project.json, inst, di));
+        if self.lissajous_windows.is_empty() {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let scope = self.host.scope_frame();
+        let keys: Vec<(usize, usize)> = self.lissajous_windows.keys().copied().collect();
+        for key in keys {
+            let dev = match self
+                .project
+                .json
+                .get("instruments")
+                .and_then(|v| v.get(key.0))
+                .and_then(|v| v.get("fx"))
+                .and_then(|v| v.get(key.1))
+            {
+                Some(d) => d.clone(),
+                None => continue,
+            };
+            let active = jbool(&dev, "active", true);
+            let mut look = lissajous_fields(&dev);
+            look.on = look.on && active;
+            let Some(win) = self.lissajous_windows.get_mut(&key) else {
+                continue;
+            };
+            if win.pos.is_none() {
+                let w = 460.0f32;
+                let h = 340.0f32;
+                let step = win.step as f32 * 26.0;
+                let x = ((screen.width() - w) / 2.0 + step)
+                    .clamp(12.0, (screen.width() - w - 12.0).max(12.0));
+                let y = ((screen.height() - h) / 2.0 + step)
+                    .clamp(12.0, (screen.height() - h - 12.0).max(12.0));
+                win.pos = Some(egui::pos2(screen.left() + x, screen.top() + y));
+            }
+            let zoom_pos = screen.min + Vec2::splat(16.0);
+            let zoom_size = Vec2::new(
+                (screen.width() - 32.0).max(240.0).min(920.0),
+                (screen.height() - 32.0).max(160.0).min(680.0),
+            );
+            let (pos, size) = if win.zoomed {
+                (zoom_pos, zoom_size)
+            } else if win.minimized {
+                (
+                    win.pos.unwrap_or(screen.min),
+                    Vec2::new(win.size.x.max(220.0), 31.0),
+                )
+            } else {
+                (win.pos.unwrap_or(screen.min), win.size)
+            };
+            let minimized = win.minimized;
+            let zoomed = win.zoomed;
+            let id = egui::Id::new(("lissajous_window", win.inst, win.di));
+            let c = *pal();
+            let header_h = 30.0f32;
+            let mut move_delta = Vec2::ZERO;
+            let mut resize_delta = Vec2::ZERO;
+            let mut dismiss = false;
+            let mut toggle_min = false;
+            let mut toggle_zoom = false;
+            let window_frame = egui::Frame::new()
+                .fill(c.panel_2)
+                .stroke(Stroke::new(1.0_f32, c.line))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(egui::Margin::same(0))
+                .shadow(egui::epaint::Shadow {
+                    offset: [0, 10],
+                    blur: 28,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, if c.is_light { 60 } else { 150 }),
+                });
+            egui::Window::new("Lissajous")
+                .id(id)
+                .title_bar(false)
+                .collapsible(false)
+                .movable(false)
+                .resizable(false)
+                .frame(window_frame)
+                .fixed_pos(pos)
+                .fixed_size(size)
+                .show(ctx, |ui| {
+                    let full = ui.max_rect();
+                    let (head, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), header_h),
+                        Sense::hover(),
+                    );
+                    let p = ui.painter().clone();
+                    let cy = head.center().y;
+                    let specs = [
+                        (Color32::from_rgb(0xff, 0x5f, 0x57), Color32::from_rgb(0xff, 0x80, 0x78)),
+                        (Color32::from_rgb(0xfe, 0xbc, 0x2e), Color32::from_rgb(0xff, 0xd0, 0x5c)),
+                        (Color32::from_rgb(0x28, 0xc8, 0x40), Color32::from_rgb(0x4c, 0xd8, 0x62)),
+                    ];
+                    let ink = Color32::from_rgba_unmultiplied(45, 20, 10, 170);
+                    for (i, (base, hover)) in specs.iter().enumerate() {
+                        let cx = head.left() + 15.0 + i as f32 * 15.0;
+                        let hit = Rect::from_center_size(egui::pos2(cx, cy), Vec2::splat(14.0));
+                        let resp = ui.interact(hit, id.with(("light", i)), Sense::click());
+                        let lit = resp.hovered() || resp.is_pointer_button_down_on();
+                        let center = egui::pos2(cx, cy);
+                        p.circle_filled(center, 5.2, if lit { *hover } else { *base });
+                        p.circle_stroke(
+                            center,
+                            5.2,
+                            Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 62)),
+                        );
+                        p.circle_filled(
+                            center + Vec2::new(-1.5, -1.8),
+                            1.35,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 66),
+                        );
+                        match i {
+                            0 => {
+                                p.line_segment(
+                                    [center + Vec2::new(-2.1, -2.1), center + Vec2::new(2.1, 2.1)],
+                                    Stroke::new(1.3_f32, ink),
+                                );
+                                p.line_segment(
+                                    [center + Vec2::new(-2.1, 2.1), center + Vec2::new(2.1, -2.1)],
+                                    Stroke::new(1.3_f32, ink),
+                                );
+                            }
+                            1 => {
+                                p.line_segment(
+                                    [center + Vec2::new(-2.2, 0.0), center + Vec2::new(2.2, 0.0)],
+                                    Stroke::new(1.3_f32, ink),
+                                );
+                            }
+                            _ => {
+                                p.line_segment(
+                                    [center + Vec2::new(-2.2, 0.0), center + Vec2::new(2.2, 0.0)],
+                                    Stroke::new(1.3_f32, ink),
+                                );
+                                p.line_segment(
+                                    [center + Vec2::new(0.0, -2.2), center + Vec2::new(0.0, 2.2)],
+                                    Stroke::new(1.3_f32, ink),
+                                );
+                            }
+                        }
+                        if resp.clicked() {
+                            match i {
+                                0 => dismiss = true,
+                                1 => toggle_min = true,
+                                _ => toggle_zoom = true,
+                            }
+                        }
+                    }
+                    p.text(
+                        egui::pos2(head.left() + 60.0, cy),
+                        Align2::LEFT_CENTER,
+                        "LISSAJOUS",
+                        prop(10.0),
+                        c.dim,
+                    );
+                    let drag_rect = Rect::from_min_max(
+                        egui::pos2(head.left() + 56.0, head.top()),
+                        head.right_bottom(),
+                    );
+                    let drag = ui.interact(drag_rect, id.with("drag"), Sense::click_and_drag());
+                    if drag.hovered() || drag.dragged() {
+                        ui.ctx().set_cursor_icon(if drag.dragged() {
+                            egui::CursorIcon::Grabbing
+                        } else {
+                            egui::CursorIcon::Grab
+                        });
+                    }
+                    if drag.dragged() && !zoomed {
+                        move_delta = ui.input(|i| i.pointer.delta());
+                    }
+                    if !minimized {
+                        p.line_segment(
+                            [
+                                egui::pos2(head.left(), head.bottom() - 0.5),
+                                egui::pos2(head.right(), head.bottom() - 0.5),
+                            ],
+                            Stroke::new(1.0_f32, c.line_soft),
+                        );
+                        let body = ui.available_rect_before_wrap().shrink(6.0);
+                        if body.width() > 2.0 && body.height() > 2.0 {
+                            ui.allocate_rect(body, Sense::hover());
+                            paint_figure(&p, body, scope.as_ref(), &look);
+                        }
+                        if !zoomed {
+                            let grip_rect = Rect::from_min_max(full.max - Vec2::splat(18.0), full.max);
+                            let grip = ui.interact(grip_rect, id.with("grip"), Sense::drag());
+                            let gcol = if grip.hovered() || grip.dragged() {
+                                c.text_2
+                            } else {
+                                c.dim_2
+                            };
+                            for k in 0..3 {
+                                let off = 4.0 + k as f32 * 3.5;
+                                p.line_segment(
+                                    [
+                                        egui::pos2(full.right() - off, full.bottom() - 1.0),
+                                        egui::pos2(full.right() - 1.0, full.bottom() - off),
+                                    ],
+                                    Stroke::new(1.0_f32, gcol),
+                                );
+                            }
+                            if grip.hovered() || grip.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                            }
+                            if grip.dragged() {
+                                resize_delta = ui.input(|i| i.pointer.delta());
+                            }
+                        }
+                    }
+                });
+            if dismiss {
+                win.closed = true;
+            } else {
+                if toggle_min {
+                    if win.minimized {
+                        win.minimized = false;
+                    } else {
+                        win.minimized = true;
+                        win.zoomed = false;
+                    }
+                    ctx.request_repaint();
+                }
+                if toggle_zoom {
+                    if win.zoomed {
+                        win.zoomed = false;
+                        win.minimized = false;
+                    } else {
+                        win.zoomed = true;
+                        win.minimized = false;
+                    }
+                    ctx.request_repaint();
+                }
+                if move_delta != Vec2::ZERO && !win.zoomed {
+                    if let Some(cur) = win.pos {
+                        let min_x = screen.left() - win.size.x + 90.0;
+                        let max_x = screen.right() - 90.0;
+                        let min_y = screen.top();
+                        let max_y = (screen.bottom() - 31.0).max(min_y);
+                        let nx = if min_x < max_x {
+                            (cur.x + move_delta.x).clamp(min_x, max_x)
+                        } else {
+                            screen.left()
+                        };
+                        let ny = (cur.y + move_delta.y).clamp(min_y, max_y);
+                        win.pos = Some(egui::pos2(nx, ny));
+                        ctx.request_repaint();
+                    }
+                }
+                if resize_delta != Vec2::ZERO && !win.zoomed && !win.minimized {
+                    win.size = Vec2::new(
+                        (win.size.x + resize_delta.x).clamp(200.0, 1600.0),
+                        (win.size.y + resize_delta.y).clamp(150.0, 1200.0),
+                    );
+                    ctx.request_repaint();
+                }
+            }
+        }
+        self.lissajous_windows.retain(|_, w| !w.closed);
+        if !self.lissajous_windows.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(40));
+        }
+    }
+}
+
 /// The live vector figure shown in the Sound card under a vector voice.
 pub(crate) fn vector_figure(
     ui: &mut egui::Ui,
@@ -972,6 +1348,32 @@ mod tests {
         // a visible tail at the oldest frame kept by the host stream.
         assert!(trail_alpha(0.5, 20) < 0.015);
         assert!(trail_alpha(0.92, SCOPE_TRAIL_FRAMES - 1) > 0.015);
+    }
+
+    #[test]
+    fn lissajous_windows_follow_their_device_slots() {
+        let song = json!({
+            "instruments": [{"fx": [{"kind": "filtermangler"}, {"kind": "lissajous"}]}]
+        });
+        assert!(!lissajous_alive(&song, 0, 0));
+        assert!(lissajous_alive(&song, 0, 1));
+        assert!(!lissajous_alive(&song, 0, 2));
+        assert!(!lissajous_alive(&song, 1, 0));
+    }
+
+    #[test]
+    fn lissajous_slots_follow_chain_swaps_and_removals() {
+        // Up swaps the moved device with the slot above it.
+        assert_eq!(lissajous_slot_after_edit(2, 2, FxAction::Up), Some(1));
+        assert_eq!(lissajous_slot_after_edit(1, 2, FxAction::Up), Some(2));
+        assert_eq!(lissajous_slot_after_edit(0, 2, FxAction::Up), Some(0));
+        // Down swaps the moved device with the slot below it.
+        assert_eq!(lissajous_slot_after_edit(1, 1, FxAction::Down), Some(2));
+        assert_eq!(lissajous_slot_after_edit(2, 1, FxAction::Down), Some(1));
+        // Removing a device closes its window and moves later ones up.
+        assert_eq!(lissajous_slot_after_edit(1, 1, FxAction::Remove), None);
+        assert_eq!(lissajous_slot_after_edit(0, 1, FxAction::Remove), Some(0));
+        assert_eq!(lissajous_slot_after_edit(3, 1, FxAction::Remove), Some(2));
     }
 
     #[test]

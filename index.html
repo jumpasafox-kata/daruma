@@ -22,72 +22,164 @@
     </div>
 
     <div id="app">
-      <header id="transport" data-tauri-drag-region="deep">
-        <div class="brand"><img id="mascot" class="mascot" alt="Daruma Bot" />DARUMA<span>TRACKER</span></div>
-
-        <div class="tgroup">
-          <button id="btn-play" class="tbtn play" title="Play (Space)">▶</button>
-          <button id="btn-stop" class="tbtn" title="Stop (Esc)">■</button>
-          <button id="btn-midi-rec" class="tb-btn midi-rec" title="Arm MIDI recording: while playing, incoming MIDI notes are held for the take window that opens on stop">● MIDI rec</button>
+      <header id="topbar" data-tauri-drag-region="deep">
+        <div id="titlebar">
+          <div class="brand">
+            <img id="mascot" class="mascot" alt="Daruma Bot" />
+            <span class="brand-text"><span class="brand-name">DARUMA</span><span class="brand-sub">Native tracker</span></span>
+          </div>
+          <div class="project-id" data-tauri-drag-region="deep">
+            <span id="project-title" class="project-title">Untitled</span>
+            <span id="project-file" class="project-file"></span>
+          </div>
+          <div class="titlebar-actions">
+            <button id="btn-undo" class="tbtn topbar-btn" title="Undo (⌘Z)" disabled>Undo</button>
+            <button id="btn-redo" class="tbtn topbar-btn" title="Redo (⇧⌘Z)" disabled>Redo</button>
+            <span class="tb-sep" aria-hidden="true"></span>
+            <button id="btn-load" class="tbtn topbar-btn" title="Open">Open</button>
+            <button id="btn-save" class="tbtn topbar-btn" title="Save">Save</button>
+            <button id="btn-save-as" class="tbtn topbar-btn" title="Save As">Save As</button>
+            <span class="tb-sep" aria-hidden="true"></span>
+            <details id="tb-language" class="tb-menu">
+              <summary class="tbtn topbar-btn">Language</summary>
+              <div id="tb-language-list" class="tb-menu-panel"></div>
+            </details>
+            <button id="btn-workflow" class="tbtn topbar-btn" title="Workflow, manual and keymap — the seven-step path through a song">Guide</button>
+            <button id="btn-prefs" class="tbtn topbar-btn" title="Preferences">Prefs</button>
+            <button id="btn-help" class="tbtn topbar-btn menu-only titlebar-extra" title="Help">?</button>
+            <button id="btn-export" class="tbtn topbar-btn menu-only titlebar-extra" title="Export — the project, a MIDI file and a WAV bounce">Export</button>
+            <button id="btn-midi-export" class="tbtn topbar-btn menu-only titlebar-extra" title="Export Standard MIDI File, tuning as pitch bends">MIDI ↓</button>
+            <button id="btn-midi-import" class="tbtn topbar-btn menu-only titlebar-extra" title="Import a MIDI file into a new pattern">MIDI ↑</button>
+          </div>
         </div>
+        <div id="transport">
+          <div class="tgroup">
+            <button id="btn-play" class="tbtn play" title="Start or stop playback (Space)">Play</button>
+            <button id="btn-stop" class="tbtn native-hide" title="Stop (Esc)">■</button>
+          </div>
+          <span class="tsep" aria-hidden="true"></span>
 
-        <div class="tgroup">
-          <label for="in-bpm">BPM</label>
-          <input id="in-bpm" type="number" min="20" max="999" value="125" />
-          <label for="in-speed">LPB</label>
-          <input id="in-speed" type="number" min="1" max="24" value="6" />
-        </div>
+          <div class="tgroup">
+            <label for="in-bpm">BPM</label>
+            <input id="in-bpm" type="number" min="20" max="999" value="125" />
+            <label for="in-speed">SPEED</label>
+            <input id="in-speed" type="number" min="1" max="24" value="6" />
+          </div>
+          <span class="tsep" aria-hidden="true"></span>
 
-        <div class="tgroup">
-          <label for="in-octave">OCT</label>
-          <input id="in-octave" type="number" min="0" max="9" value="4" />
-          <label for="in-step">STEP</label>
-          <input id="in-step" type="number" min="0" max="16" value="1" />
-        </div>
+          <div class="tgroup">
+            <label for="in-octave">OCT</label>
+            <button id="btn-oct-down" class="tbtn step-btn" type="button" title="Octave down (-)" aria-label="Octave down">−</button>
+            <input id="in-octave" class="oct-input" type="number" min="0" max="9" value="4" />
+            <button id="btn-oct-up" class="tbtn step-btn" type="button" title="Octave up (=)" aria-label="Octave up">+</button>
+            <label for="in-step">STEP</label>
+            <input id="in-step" type="number" min="0" max="16" value="1" />
+          </div>
+          <span class="tsep" aria-hidden="true"></span>
 
-        <div class="tgroup">
-          <button id="btn-follow" class="toggle on">Follow</button>
-          <button id="btn-loop-song" class="toggle on">Song loop</button>
-          <button id="btn-loop-pat" class="toggle">Pat loop</button>
-          <button id="btn-focus" class="toggle" title="Tracker focus — hide the tuning and order rails so the pattern fills the window (Alt+F); press again to bring them back">Focus</button>
-        </div>
+          <div class="tgroup">
+            <button id="btn-edit" class="toggle pill on" type="button" title="When lit, note keys and hex digits edit cells" aria-pressed="true">EDIT</button>
+            <button id="btn-follow" class="toggle pill on" type="button" title="Follow the playhead and switch patterns while playing">FOLLOW</button>
+            <button id="btn-loop-song" class="toggle pill on" type="button" title="Loop the whole song">LOOP</button>
+            <button id="btn-loop-pat" class="toggle pill" type="button" title="Repeat the selected order slot (enables pattern loop)">PAT LOOP</button>
+            <button id="btn-midi-rec" class="tb-btn midi-rec pill" type="button" title="Arm MIDI recording: while playing, incoming MIDI notes are held for the take window that opens on stop">● MIDI rec</button>
+            <button id="btn-focus" class="toggle native-hide" title="Tracker focus — hide the tuning and order rails so the pattern fills the window (Alt+F); press again to bring them back">Focus</button>
+          </div>
+          <span class="tsep" aria-hidden="true"></span>
 
-        <div class="tgroup grow">
-          <label for="in-master">Master</label>
-          <input id="in-master" type="range" min="0" max="140" value="90" />
-        </div>
+          <div class="tgroup master-group">
+            <label for="in-master">MASTER</label>
+            <input id="in-master" type="range" min="0" max="140" value="90" title="Master output level" />
+            <span id="master-db" class="master-db">-0.9 dB</span>
+            <div id="master-meter" title="Master output level"><i></i></div>
+          </div>
 
-        <div class="tgroup">
-          <button id="btn-font" class="toggle" title="Readable interface font: OpenDyslexic">Aa</button>
-        </div>
+          <div class="tgroup">
+            <button id="btn-font" class="toggle native-hide" title="Readable interface font: OpenDyslexic">Aa</button>
+          </div>
 
-        <div class="tgroup">
-          <button id="btn-export" class="tbtn wide menu-only" title="Export — the project, a MIDI file and a WAV bounce">Export</button>
-          <button id="btn-midi-export" class="tbtn menu-only" title="Export Standard MIDI File, tuning as pitch bends">MIDI ↓</button>
-          <button id="btn-midi-import" class="tbtn menu-only" title="Import a MIDI file into a new pattern">MIDI ↑</button>
-          <button id="btn-save" class="tbtn menu-only">Save</button>
-          <button id="btn-load" class="tbtn menu-only">Load</button>
-          <button id="btn-studio" class="tbtn wide" title="Timing, clips, routing, controllers, tempo, duplicator and score">Studio</button>
-          <button id="btn-workflow" class="tbtn wide menu-only" title="Workflow, manual and keymap — the seven-step path through a song">Guide</button>
-          <button id="btn-help" class="tbtn menu-only">?</button>
+          <div class="tgroup transport-clock">
+            <span class="clock-pos">ORD <b id="clk-order">--</b>&nbsp;&nbsp;ROW <b id="clk-row">--</b></span>
+            <span class="clock-time"><b id="clk-elapsed">0:00.0</b> / <span id="clk-total">0:00.0</span></span>
+            <span class="native-hide">BPM <b id="clk-tempo">125</b></span>
+          </div>
         </div>
       </header>
 
       <section id="tutorial-guide" class="tutorial-path" hidden aria-label="Tutorial guide" aria-live="polite"></section>
 
       <main>
-        <aside id="left">
-          <section class="panel">
-            <h2>Tuning</h2>
-            <div id="tuning-ui"></div>
-          </section>
+        <aside id="left" aria-label="Panels">
+          <button id="btn-left-restore" class="rail-restore" type="button" title="Restore left panels" aria-label="Restore left panels">
+            <span class="rail-chevron" aria-hidden="true">›</span>
+            <span class="rail-restore-label">Panels</span>
+          </button>
+          <div class="rail-head">
+            <span class="rail-section-title">Panels</span>
+            <button id="btn-left-collapse" class="rail-fold-btn" type="button" title="Collapse left panels" aria-label="Collapse left panels">‹</button>
+          </div>
+          <div class="rail-scroll">
+            <section class="panel" data-panel="Tuning">
+              <h2>Tuning</h2>
+              <div id="tuning-ui"></div>
+            </section>
 
+            <section class="panel" data-panel="Order">
+              <h2>Order</h2>
+              <div id="order-list" class="order-list"></div>
+              <div class="row-btns">
+                <button id="btn-order-add" title="Append this pattern to the order">+</button>
+                <button id="btn-order-del" title="Remove selected order slot">−</button>
+              </div>
+              <div class="row-btns pattern-btns">
+                <button id="btn-pat-add">New pat</button>
+                <button id="btn-pat-dupe" title="Duplicate this pattern with its notes, effects and automation">Dup</button>
+              </div>
+              <div class="order-sub">Progressions</div>
+              <div id="order-progressions" class="order-progressions"></div>
+              <button id="btn-chord-library" class="preset wide" title="Save voicings and progressions; drag a saved progression from here into the order">Chord library…</button>
+              <label class="pat-rows" for="in-pat-lines" title="Pattern length in rows. Growing keeps existing notes and automation; shortening trims both to the new end.">
+                <span>Rows</span>
+                <input id="in-pat-lines" type="number" min="1" max="1024" step="1" />
+              </label>
+            </section>
+
+            <section class="panel" data-panel="Instruments">
+              <h2>Instruments</h2>
+              <div id="inst-list" class="inst-list"></div>
+            </section>
+
+            <section class="panel" data-panel="Song">
+              <h2>Song</h2>
+              <div id="song-info" class="song-info"></div>
+            </section>
+
+          </div>
         </aside>
 
         <section id="center">
+          <div id="workspace-head">
+            <div id="workspace-tabs" role="tablist" aria-label="Workspace views">
+              <button id="btn-view-pattern" class="tb-btn view-btn on" title="The pattern editor: one row at a time, every track visible">Pattern</button>
+              <button id="btn-view-roll" class="tb-btn view-btn" title="The vertical piano scroll — time runs down, the tuning across. Click writes, drag a note to move it, drag either time edge to resize it, right-drag erases (⌘3 or Alt+P)">Scroll</button>
+              <button id="btn-view-arranger" class="tb-btn view-btn" title="The song as a timeline: blocks, automation curves and audio clips. View → Vertical Arranger turns time down (⌘⌥V)">Arranger</button>
+              <button id="btn-view-mixer" class="tb-btn view-btn" title="Mixer — master, track faders, sends, returns and VCA groups">Mixer</button>
+              <button id="btn-studio" class="tb-btn workspace-tab" title="Timing, clips, routing, controllers, tempo, duplicator and score">Studio</button>
+            </div>
+            <button id="btn-arranger-vertical" class="tb-btn view-btn arranger-only" title="Turn time down: video, patterns, automation and clips become columns (⌘⌥V)">Vertical</button>
+            <span class="spacer"></span>
+            <span id="workspace-meta" class="workspace-meta"></span>
+            <span id="workspace-ready" class="badge workspace-ready">READY</span>
+          </div>
           <div id="pattern-toolbar">
+            <div class="pat-row">
             <label for="sel-pattern">Pattern</label>
             <select id="sel-pattern"></select>
+            <button id="btn-pat-new-tb" class="tb-btn pattern-only" title="New empty pattern + order slot">New</button>
+            <button id="btn-pat-dup-tb" class="tb-btn pattern-only" title="Duplicate this pattern and its order slot">Dup</button>
+            <button id="btn-clear-pattern" class="tb-btn pattern-only" title="Clear every note, instrument, volume and effect on the cursor track (asks first; ⌘Z undoes it)">Clear lane</button>
+            <button id="btn-pat-oct-down" class="tb-btn pattern-only" title="Transpose the whole pattern down one octave">- Oct</button>
+            <button id="btn-pat-oct-up" class="tb-btn pattern-only" title="Transpose the whole pattern up one octave">+ Oct</button>
             <button id="btn-chord" class="tb-btn pattern-only chord-btn with-icon" title="Chordomat (⌘K) — every shape drawn as its Lissajous signature; clicking a shape writes the whole chord on the selected track. Hold selected keys in Snail Keys and Return writes the held chord.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12 L14.7 13.8 L17.2 15.6 L19.1 17.2 L20.4 18.5 L20.8 19.6 L20.4 20.4 L19.1 20.8 L17.2 20.8 L14.7 20.4 L12 19.6 L9.3 18.5 L6.8 17.2 L4.9 15.6 L3.6 13.8 L3.2 12 L3.6 10.2 L4.9 8.4 L6.8 6.8 L9.3 5.5 L12 4.4 L14.7 3.6 L17.2 3.2 L19.1 3.2 L20.4 3.6 L20.8 4.4 L20.4 5.5 L19.1 6.8 L17.2 8.4 L14.7 10.2 L12 12 L9.3 13.8 L6.8 15.6 L4.9 17.2 L3.6 18.5 L3.2 19.6 L3.6 20.4 L4.9 20.8 L6.8 20.8 L9.3 20.4 L12 19.6 L14.7 18.5 L17.2 17.2 L19.1 15.6 L20.4 13.8 L20.8 12 L20.4 10.2 L19.1 8.4 L17.2 6.8 L14.7 5.5 L12 4.4 L9.3 3.6 L6.8 3.2 L4.9 3.2 L3.6 3.6 L3.2 4.4 L3.6 5.5 L4.9 6.8 L6.8 8.4 L9.3 10.2 L12 12"/></svg>
               <span class="tb-label">Chordomat</span>
@@ -96,24 +188,20 @@
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10.5 L12.4 10.4 L12.8 10.4 L13.2 10.6 L13.6 10.8 L13.9 11.1 L14.2 11.6 L14.4 12.1 L14.4 12.7 L14.3 13.3 L14.1 13.9 L13.7 14.4 L13.1 14.8 L12.5 15.1 L11.7 15.3 L10.9 15.2 L10.2 15 L9.4 14.6 L8.8 14 L8.3 13.3 L8 12.4 L7.9 11.5 L8 10.5 L8.3 9.6 L8.9 8.7 L9.7 8 L10.6 7.4 L11.7 7.1 L12.8 7 L14 7.2 L15.1 7.7 L16.1 8.5 L16.9 9.4 L17.5 10.6 L17.8 11.9 L17.8 13.2 L17.5 14.6 L16.8 15.8 L15.9 16.9 L14.7 17.8 L13.4 18.4 L11.9 18.7 L10.3 18.6 L8.8 18.2 L7.4 17.4 L6.2 16.2 L5.2 14.8 L4.7 13.2 L4.4 11.5 L4.6 9.8 L5.2 8.1 L6.2 6.6 L7.5 5.3 L9.1 4.3 L11 3.7 L12.9 3.6 L14.8 3.9 L16.7 4.6 L18.3 5.8 L19.7 7.4 L20.7 9.2"/><circle cx="12" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="20.7" cy="9.2" r="1.9" fill="currentColor" stroke="none"/></svg>
               <span class="tb-label">Snail Keys</span>
             </button>
-            <button id="btn-euclid" class="tb-btn pattern-only menu-only" title="Euclid tab of the rhythm window — pulses over steps, one line per track (⌘E)">Euclid</button>
             <button id="btn-generate" class="tb-btn pattern-only with-icon" title="PolyMetatron (⌘G) — seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats. Each vertex is one of the six voices.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 L18.93 8 L18.93 16 L12 20 L5.07 16 L5.07 8 Z"/><circle cx="12" cy="4" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="18.93" cy="8" r="1.75"/><circle cx="18.93" cy="16" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="12" cy="20" r="1.75"/><circle cx="5.07" cy="16" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="5.07" cy="8" r="1.75"/></svg>
               <span class="tb-label">PolyMetatron</span>
             </button>
-            <button id="btn-clear-pattern" class="tb-btn pattern-only menu-only" title="Clear a lane of this track (asks first; ⌘Z undoes it)">Clear…</button>
-            <label for="sel-auto" class="pattern-only">Auto</label>
-            <select id="sel-auto" class="pattern-only" title="Automation lane: a curve over the rows for the selected instrument, or for the track under the cursor (its fader and sends). Click to add a point, drag it, Alt-click to remove"></select>
-            <button id="btn-auto-rec" class="tb-btn pattern-only auto-rec" title="Automation record (Alt+R): while playing, moving Gain, the first filter, a track fader, a send or a sample-window handle writes its value at the playhead">Auto rec</button>
-            <button id="btn-auto-canvas" class="tb-btn pattern-only menu-only" title="Automation canvas — every curve in the project over the whole order, in one plot. Wheel zooms, Shift+wheel or drag pans, double-click adds a point to the curve in focus, Alt-click removes one">Automation…</button>
-            <button id="btn-view-pattern" class="tb-btn view-btn on" title="The pattern editor: one row at a time, every track visible">Pattern</button>
-            <button id="btn-view-roll" class="tb-btn view-btn" title="The vertical piano scroll — time runs down, the tuning across. Click writes, drag a note to move it, drag either time edge to resize it, right-drag erases (⌘3 or Alt+P)">Scroll</button>
-            <button id="btn-view-arranger" class="tb-btn view-btn" title="The song as a timeline: blocks, automation curves and audio clips. View → Vertical Arranger turns time down (⌘⌥V)">Arranger</button>
-            <button id="btn-arranger-vertical" class="tb-btn view-btn arranger-only" title="Turn time down: video, patterns, automation and clips become columns (⌘⌥V)">Vertical</button>
-            <button id="btn-undo" class="tb-btn" title="Undo (⌘Z)" disabled>↶</button>
-            <button id="btn-redo" class="tb-btn" title="Redo (⇧⌘Z)" disabled>↷</button>
-            <span class="spacer"></span>
-            <span id="status-line" class="hint"></span>
+            <button id="btn-euclid" class="tb-btn pattern-only menu-only pat-extra" title="Euclid tab of the rhythm window — pulses over steps, one line per track (⌘E)">Euclid</button>
+            </div>
+            <div class="pat-row">
+              <label for="sel-auto" class="pattern-only">AUTO</label>
+              <select id="sel-auto" class="pattern-only" title="Automation lane: a curve over the rows for the selected instrument, or for the track under the cursor (its fader and sends). Click to add a point, drag it, Alt-click to remove"></select>
+              <button id="btn-auto-rec" class="tb-btn pattern-only auto-rec pat-extra" title="Automation record (Alt+R): while playing, moving Gain, the first filter, a track fader, a send or a sample-window handle writes its value at the playhead">Auto rec</button>
+              <button id="btn-auto-canvas" class="tb-btn pattern-only menu-only pat-extra" title="Automation canvas — every curve in the project over the whole order, in one plot. Wheel zooms, Shift+wheel or drag pans, double-click adds a point to the curve in focus, Alt-click removes one">Automation…</button>
+              <span class="spacer"></span>
+              <span id="status-line" class="hint"></span>
+            </div>
           </div>
           <div id="block-bar">
             <span class="block-title">Block</span>
@@ -180,96 +268,70 @@
               <input id="video-file" type="file" accept="video/*" hidden />
             </aside>
           </div>
+          <div id="mixer-board" class="mixer-board" hidden>
+            <div class="mixer-bar">
+              <span class="mixer-title">Mixer</span>
+              <span id="mixer-counts" class="mixer-counts"></span>
+              <button id="btn-clear-solos" class="tb-btn" title="Clear every solo at once">Clear solos</button>
+              <span id="mixer-solo-badge" class="badge mixer-solo-badge" hidden>Solo active</span>
+              <span class="spacer"></span>
+              <span class="mixer-hint">Scroll sideways for returns and VCAs · live to edo-host</span>
+            </div>
+            <div id="mixer-rack" class="mixer-rack">
+              <div id="master-strip" class="mixer-group"></div>
+              <div id="mixer-list" class="mixer-group"></div>
+              <div id="returns-list" class="mixer-group"></div>
+              <div id="vca-list" class="mixer-group"></div>
+            </div>
+          </div>
         </section>
 
-        <aside id="right">
-          <section class="panel">
-            <h2>Order</h2>
-            <div id="order-list" class="order-list"></div>
-            <div class="row-btns">
-              <button id="btn-order-add" title="Append this pattern to the order">+</button>
-              <button id="btn-order-del" title="Remove selected order slot">−</button>
+        <aside id="right" aria-label="Instrument inspector" data-inst-tab="sound">
+          <button id="btn-right-restore" class="rail-restore" type="button" title="Restore the instrument inspector" aria-label="Restore the instrument inspector">
+            <span class="inst-dot" aria-hidden="true"></span>
+            <span class="rail-restore-label">Instrument</span>
+            <span class="rail-chevron" aria-hidden="true">‹</span>
+          </button>
+          <section id="inst-dock" aria-label="Instrument inspector">
+            <div id="inst-dock-card">
+              <div id="inst-dock-head">
+                <span class="rail-section-title">Instrument</span>
+                <button id="btn-inst-collapse" class="rail-fold-btn" type="button" title="Collapse the instrument inspector" aria-label="Collapse the instrument inspector">›</button>
+              </div>
+              <div id="inspector-name-row">
+                <span id="inst-color-dot" class="inst-color-dot" aria-hidden="true"></span>
+                <input id="inst-name-input" class="inst-name-input" type="text" placeholder="Instrument name" title="Rename instrument" aria-label="Instrument name" />
+              </div>
+              <div id="inspector-inst-row">
+                <select id="insp-inst" class="inst-pick" title="Select instrument" aria-label="Select instrument"></select>
+                <span id="inst-badge" class="badge" hidden></span>
+                <span id="inst-zones" class="inst-zones"></span>
+              </div>
             </div>
-            <div class="row-btns pattern-btns">
-              <button id="btn-pat-add">New pat</button>
-              <button id="btn-pat-dupe" title="Duplicate this pattern with its notes, effects and automation">Dup</button>
+            <div class="inspector-tabs" role="tablist" aria-label="Instrument tabs">
+              <button class="inst-tab on" type="button" role="tab" aria-selected="true" data-inst-tab="sound">Sound</button>
+              <button class="inst-tab" type="button" role="tab" aria-selected="false" data-inst-tab="fx">FX</button>
+              <button class="inst-tab" type="button" role="tab" aria-selected="false" data-inst-tab="mod">Mod</button>
+              <button class="inst-tab" type="button" role="tab" aria-selected="false" data-inst-tab="sampler">Sampler</button>
             </div>
-            <div class="order-sub">Progressions</div>
-            <div id="order-progressions" class="order-progressions"></div>
-            <button id="btn-chord-library" class="preset wide" title="Save voicings and progressions; drag a saved progression from here into the order">Chord library…</button>
-            <label class="pat-rows" for="in-pat-lines" title="Pattern length in rows. Growing keeps existing notes and automation; shortening trims both to the new end.">
-              <span>Rows</span>
-              <input id="in-pat-lines" type="number" min="1" max="1024" step="1" />
-            </label>
-          </section>
-
-          <section class="panel">
-            <h2>Song</h2>
-            <div id="song-info" class="song-info"></div>
-          </section>
-
-          <section class="panel">
-            <h2>Load <span class="panel-hint">estimate</span></h2>
-            <div id="cpu-panel" class="cpu-panel"></div>
-          </section>
-
-          <section class="panel">
-            <h2>Mixer <button id="btn-clear-solos" class="panel-btn" title="Clear every solo at once">Clear solos</button></h2>
-            <div id="mixer-list" class="mixer-list"></div>
-            <div class="mix-bank-label">VCA groups</div>
-            <div id="vca-list" class="mixer-list"></div>
-            <details class="mix-fold">
-              <summary id="strip-summary">Strip · Track 00</summary>
-              <div id="strip-body"></div>
-            </details>
-            <details class="mix-fold">
-              <summary>Returns A–D</summary>
-              <div id="returns-list"></div>
-            </details>
-          </section>
-
-          <section class="panel grow">
-            <h2>Clock</h2>
-            <div id="clock" class="clock">
-              <div class="clock-row"><span>ORDER</span><b id="clk-order">00</b></div>
-              <div class="clock-row"><span>ROW</span><b id="clk-row">00</b></div>
-              <div class="clock-row"><span>TEMPO</span><b id="clk-tempo">125</b></div>
+            <div id="inst-dock-body">
+              <div id="device-chain" class="device-chain"></div>
             </div>
           </section>
         </aside>
       </main>
 
-      <section id="inst-dock" aria-label="Instruments">
-        <div id="dock-grip" role="separator" aria-orientation="horizontal" tabindex="0"
-             aria-label="Resize the instrument panel"
-             title="Drag to resize the instrument panel · double-click for the default height"></div>
-        <div id="inst-dock-head">
-          <h2>Instrument <span id="inst-title" class="dim"></span></h2>
-          <button id="btn-inst-plugin" class="dock-btn primary" title="Browse AU, CLAP, VST3, VST2 and LADSPA plugins for this instrument (⌘P)">
-            Plugins…
-          </button>
-          <button id="btn-inst-test" class="dock-btn" title="Play a C4 with this instrument, to hear what the panel is set to">Test</button>
-          <button id="btn-inst-window" class="dock-btn" title="Open this plugin’s own editor window">Plugin window</button>
-          <span class="grow"></span>
-          <button id="btn-chain-more" class="dock-btn" hidden
-                  title="Devices continue past the right edge of the chain">More devices ›</button>
-          <button id="btn-inst-collapse" class="dock-btn icon" title="Collapse the instrument panel">▾</button>
-        </div>
-        <div id="inst-dock-body">
-          <div id="inst-list" class="inst-list"></div>
-          <div id="device-chain" class="device-chain"></div>
-        </div>
-      </section>
-
       <footer id="statusbar">
+        <span id="status-dot" class="status-dot" aria-hidden="true"></span>
         <span id="status-msg">Ready · press Space to play</span>
         <span class="grow"></span>
-        <span class="meter-label">OUT</span>
-        <div id="master-meter"><i></i></div>
+        <span id="status-file" class="status-file"></span>
+        <span id="status-sep" class="status-sep">·</span>
+        <span id="host-status" class="host-status">edo-host · offline</span>
       </footer>
     </div>
 
-      <!-- The scopes' canvases; the dock's Scopes device moves this into its card.
+      <!-- The scopes' canvases; the inspector's Scopes device moves this into its card.
            Detached while no chain on screen has that device. -->
       <div id="scopes-host" class="scopes device-scopes hidden">
         <div class="scope scope-wave">
@@ -770,13 +832,16 @@
         </p>
         <div class="studio-tabs" role="tablist" id="studio-tabs"></div>
         <div id="studio-body" class="studio-body"></div>
+        <div id="studio-load-panel" class="studio-load hidden">
+          <div id="cpu-panel" class="cpu-panel"></div>
+        </div>
       </div>
     </div>
 
-    <div id="prefs-modal" class="modal hidden">
+    <div id="prefs-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="prefs-title">
       <div class="modal-box prefs-box">
         <button id="btn-prefs-close" class="modal-close">×</button>
-        <h2>Preferences</h2>
+        <h2 id="prefs-title">Preferences</h2>
 
         <h3>Language</h3>
         <div class="param">
@@ -795,10 +860,11 @@
         <div id="engine-ui"></div>
 
         <h3>Appearance</h3>
-        <div class="param">
-          <label for="in-theme">Theme</label>
-          <select id="in-theme" title="Renoise colour theme"></select>
+        <div class="prefs-theme-head">
+          <span class="prefs-theme-label">Theme</span>
+          <span id="theme-current" class="prefs-theme-current" data-no-i18n></span>
         </div>
+        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme" title="Renoise colour theme"></div>
 
         <p class="prefs-version" id="prefs-version" data-no-i18n></p>
       </div>

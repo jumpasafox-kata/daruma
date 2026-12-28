@@ -30,7 +30,21 @@ case "$ARCH" in
 esac
 
 echo "Building daruma-native $VERSION for $PLATFORM-$ARCH_NAME"
-cargo build --release --locked --manifest-path native/Cargo.toml --bin edo-host
+if [ "$PLATFORM" = "macos" ]; then
+  # The host is universal so Daruma Native can restart it under Rosetta for an
+  # Intel-only plugin. Homebrew's rustc has no x86_64 std: rustup's stable does.
+  HOST_RUSTC="$(rustup which --toolchain stable rustc)"
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    RUSTC="$HOST_RUSTC" rustup run stable cargo build --release --locked \
+      --manifest-path native/Cargo.toml --bin edo-host --target "$target"
+  done
+  mkdir -p native/target/release
+  lipo -create -output native/target/release/edo-host \
+    native/target/aarch64-apple-darwin/release/edo-host \
+    native/target/x86_64-apple-darwin/release/edo-host
+else
+  cargo build --release --locked --manifest-path native/Cargo.toml --bin edo-host
+fi
 cargo build --release --locked --manifest-path native-app/Cargo.toml
 WIN_HOST=""
 if [ "$PLATFORM" = "linux" ]; then

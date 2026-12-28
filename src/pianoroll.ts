@@ -45,7 +45,7 @@ import {
   type PatternView,
 } from './pattern';
 import { cellNotes, trackNum, trackVoices, type Cell, type Pattern, type Song } from './song';
-import { swingTicks } from './timing';
+import { cellLengthTicks, cellStartTicks, swingTicks } from './timing';
 import { patternPalette } from './theme';
 import { centsOf, noteName, type Tuning } from './tuning';
 
@@ -157,6 +157,17 @@ interface EraseDrag {
   done: Set<string>;
 }
 
+interface ScrollDrag {
+  kind: 'scroll';
+  /** Pointer y at the press, so thumb drags move by delta and never jump. */
+  anchorY: number;
+  /** First row when the press began. */
+  startScroll: number;
+  /** Thumb travel in pixels and greatest first row the window can show. */
+  travel: number;
+  maxScroll: number;
+}
+
 interface ResizeDrag {
   kind: 'resize';
   row: number;
@@ -192,7 +203,7 @@ interface DrawDrag {
   moved: boolean;
 }
 
-type Drag = MoveDrag | EraseDrag | ResizeDrag | DrawDrag;
+type Drag = MoveDrag | EraseDrag | ScrollDrag | ResizeDrag | DrawDrag;
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
@@ -313,6 +324,78 @@ export function planStartPlacement(
   return { row, at, start };
 }
 
+/**
+ * Where a moved voice's bar will start and end if it is dropped on `toRow`.
+ * This mirrors `moveNoteAt`: an empty destination (or a monophonic track)
+ * takes the source cell's timing; a voice joining a chord keeps the
+ * destination cell's timing; a pitch the destination already sounds only
+ * leaves the old cell. The drag ghost reads this so its outline is the bar
+ * that will really appear after the drop, not a shorter next-event guess.
+ */
+export function movePreviewSpan(
+  pat: Pattern | null,
+  track: number,
+  fromRow: number,
+  fromDegree: number,
+  toRow: number,
+  song: Song,
+): { start: number; end: number } | null {
+  if (!pat) return null;
+  if (fromRow < 0 || fromRow >= pat.rows.length || toRow < 0 || toRow >= pat.rows.length) {
+    return null;
+  }
+  const tr = song.tracks[track];
+  const fromCell = pat.rows[fromRow]?.[track];
+  if (!tr || !fromCell) return null;
+  const degree = Math.round(fromDegree);
+  if (!cellNotes(fromCell).includes(degree)) return null;
+  const speed = Math.max(1, song.speed);
+  const toCell = pat.rows[toRow]?.[track];
+  const target = cellNotes(toCell);
+  const destSpan = () => ({
+    start: startOfRow(pat, track, toRow, speed, song),
+    end: barEndAt(pat, track, toRow, song),
+  });
+  // Same cell, or a destination that already has this voice: the bar keeps
+  // the destination cell's timing. So does a voice joining a chord on a
+  // polyphonic track.
+  if (toRow === fromRow || target.includes(degree)) return destSpan();
+  if (target.length > 0 && trackVoices(tr) !== 1) return destSpan();
+  const start =
+    toRow + (cellStartTicks(fromCell, speed) + swingTicks(song, tr, toRow)) / speed;
+  const len = cellLengthTicks(fromCell);
+  if (len !== null) return { start, end: start + len / speed };
+  // A destination without a gate runs to the next event after `toRow`,
+  // skipping the old row when this move empties it.
+  const skip = cellNotes(fromCell).length === 1 ? fromRow : -1;
+  let end = pat.lines;
+  for (let r = toRow + 1; r < pat.lines; r++) {
+    if (r === skip) continue;
+    const cell = pat.rows[r]?.[track];
+    if (cell && cell.note !== null) {
+      end = startOfRow(pat, track, r, speed, song);
+      break;
+    }
+  }
+  return { start, end };
+}
+
+/**
+ * First row for a scrollbar drag that has moved `deltaY` pixels from the
+ * press. Using the distance from the press, not the rounded thumb position,
+ * keeps a plain press on the thumb on the same row even on very tall patterns.
+ */
+export function dragScrollRow(
+  startScroll: number,
+  deltaY: number,
+  travel: number,
+  maxScroll: number,
+): number {
+  if (travel <= 0 || maxScroll <= 0) return 0;
+  const next = startScroll + Math.round((deltaY / travel) * maxScroll);
+  return clamp(next, 0, maxScroll);
+}
+
 export class PianoRoll {
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
@@ -325,6 +408,8 @@ export class PianoRoll {
   private span = 0;
   private chips: Chip[] = [];
   private hover: { row: number; track: number; degree: number } | null = null;
+  /** Pointer position in canvas pixels, for hover and cursor refresh. */
+  private lastPointer: { x: number; y: number } | null = null;
   /** Notes picked with ⌘/Ctrl-click, keyed track:start:degree. */
   private selected = new Set<string>();
   private drag: Drag | null = null;
@@ -370,11 +455,26 @@ export class PianoRoll {
     canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e), { signal });
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e), { signal });
     canvas.addEventListener('pointerup', (e) => this.onPointerUp(e), { signal });
-    canvas.addEventListener('pointercancel', () => this.endDrag(), { signal });
+    canvas.addEventListener(
+      'pointercancel',
+      (e) => {
+        if (this.drag && this.pointerId !== null && e.pointerId !== this.pointerId) return;
+        // Drop the gesture and repaint at once: leaving the old drag preview
+        // on the canvas made a cancelled drag look half done.
+        this.endDrag();
+        this.syncPointer();
+        this.draw();
+      },
+      { signal },
+    );
     canvas.addEventListener(
       'lostpointercapture',
       () => {
-        if (this.captured) this.endDrag();
+        if (this.captured) {
+          this.endDrag();
+          this.syncPointer();
+          this.draw();
+        }
         this.captured = false;
       },
       { signal },
@@ -383,6 +483,7 @@ export class PianoRoll {
       'pointerleave',
       () => {
         if (this.drag) return;
+        this.lastPointer = null;
         if (!this.hover) return;
         this.hover = null;
         this.draw();
@@ -408,6 +509,7 @@ export class PianoRoll {
     this.anchorNext = !this.everShown;
     this.everShown = true;
     this.hover = null;
+    this.lastPointer = null;
     this.selected.clear();
     this.resize();
     this.draw();
@@ -424,6 +526,7 @@ export class PianoRoll {
   hide(): void {
     this.endDrag();
     this.hover = null;
+    this.lastPointer = null;
     this.selected.clear();
   }
 
@@ -577,6 +680,92 @@ export class PianoRoll {
     return GUTTER + (degree - this.origin) * this.keyW;
   }
 
+  /** The scroll track and thumb shared by painting and pointer hit tests. */
+  private scrollMetrics(h = this.canvas.clientHeight): {
+    top: number;
+    trackH: number;
+    thumbH: number;
+    travel: number;
+    thumbY: number;
+    max: number;
+  } | null {
+    if (this.lines <= this.visibleRows) return null;
+    const top = this.gridTop + 3;
+    const trackH = h - this.gridTop - 6;
+    if (trackH <= 0) return null;
+    const max = Math.max(1, this.lines - this.visibleRows);
+    const thumbH = Math.min(
+      trackH,
+      Math.max(12, Math.round((trackH * this.visibleRows) / this.lines)),
+    );
+    const travel = Math.max(0, trackH - thumbH);
+    const thumbY = top + Math.round(travel * (Math.min(this.scrollRow, max) / max));
+    return { top, trackH, thumbH, travel, thumbY, max };
+  }
+
+  /** The scroll track under a point, or null when it is not shown or hit. */
+  private scrollbarAt(x: number, y: number) {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const m = this.scrollMetrics(h);
+    if (!m) return null;
+    if (x < w - 7 || x > w || y < m.top || y > h - 3) return null;
+    return m;
+  }
+
+  /** Move the window by the pointer's travel since the scrollbar press. */
+  private scrollToThumb(d: ScrollDrag, y: number): boolean {
+    const row = dragScrollRow(d.startScroll, y - d.anchorY, d.travel, d.maxScroll);
+    if (row === this.scrollRow) return false;
+    this.scrollRow = row;
+    return true;
+  }
+
+  /** The grid cell under a canvas point, or null outside the note grid. */
+  private hoverAt(x: number, y: number): { row: number; track: number; degree: number } | null {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (x < 0 || y < 0 || x > w || y > h) return null;
+    if (y < this.gridTop || x < GUTTER) return null;
+    if (this.scrollbarAt(x, y)) return null;
+    const row = this.rowAt(y);
+    const degree = this.degreeAt(x);
+    if (row === null || degree === null) return null;
+    return { row, track: this.host.view().cursor.track, degree };
+  }
+
+  /** Refresh the hover aim and cursor icon for the last pointer position. */
+  private syncPointer(): void {
+    const p = this.lastPointer;
+    if (!p) return;
+    const { x, y } = p;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (x < 0 || y < 0 || x > w || y > h) {
+      this.hover = null;
+      this.canvas.style.cursor = 'crosshair';
+      return;
+    }
+    if (y < this.gridTop) {
+      this.hover = null;
+      this.canvas.style.cursor = 'pointer';
+      return;
+    }
+    if (this.scrollbarAt(x, y)) {
+      this.hover = null;
+      this.canvas.style.cursor = 'pointer';
+      return;
+    }
+    this.hover = this.hoverAt(x, y);
+    if (x < GUTTER) {
+      this.canvas.style.cursor = 'crosshair';
+      return;
+    }
+    const nearEdge = this.edgeBarAt(x, y) !== null;
+    const overBar = nearEdge ? false : this.barAt(x, y) !== null;
+    this.canvas.style.cursor = nearEdge ? 'ns-resize' : overBar ? 'grab' : 'crosshair';
+  }
+
   /**
    * The five dark keys of this tuning, as the spiral places them: one degree
    * per piano black key, the nearest, never a run of neighbours. A tuning too
@@ -655,12 +844,21 @@ export class PianoRoll {
     const cursorRowChanged = String(cursorRow) !== this.cursorRowKey;
     this.cursorRowKey = String(cursorRow);
     const play = view.playingRow;
-    if (play !== null) this.ensureRow(play, true);
-    else if (cursorRowChanged || this.anchorNext) this.ensureRow(cursorRow, false);
+    // Never let play-follow scroll under a held gesture: moving the rows
+    // between pointer events made a drop land far from the pointer and the
+    // ghost. Cursor-follow still runs, so an off-view drop scrolls into view.
+    if (!this.drag && play !== null) {
+      this.ensureRow(play, true);
+    } else if (cursorRowChanged || this.anchorNext) {
+      this.ensureRow(cursorRow, false);
+    }
     this.scrollRow = clamp(this.scrollRow, 0, Math.max(0, this.lines - this.visibleRows));
     const forceFollow = this.anchorNext;
     this.anchorNext = false;
     this.followPitch(forceFollow);
+    // Keep the hover readout, dashed empty-cell aim and cursor icon on the
+    // cell really under the pointer after a wheel, zoom or play shift.
+    if (!this.drag && this.lastPointer) this.syncPointer();
 
     const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -928,7 +1126,8 @@ export class PianoRoll {
     ctx.restore();
 
     // A dragged note: the bar stays where it is until the drop, and a ghost
-    // shows the row and pitch it will take.
+    // shows the pitch, row and real length it will take, including a carried
+    // explicit gate or the destination cell's own timing.
     if (this.drag?.kind === 'move' && this.drag.moved) {
       const d = this.drag;
       const x = this.degreeX(d.toDegree);
@@ -975,20 +1174,15 @@ export class PianoRoll {
 
   /** A thin position mark when the pattern is taller than the window. */
   private paintScroll(P: ReturnType<typeof patternPalette>, w: number, h: number): void {
-    if (this.lines <= this.visibleRows) return;
-    const top = this.gridTop + 3;
-    const trackH = h - this.gridTop - 6;
-    if (trackH <= 0) return;
-    const max = Math.max(1, this.lines - this.visibleRows);
-    const thumbH = Math.min(trackH, Math.max(12, Math.round((trackH * this.visibleRows) / this.lines)));
-    const thumbY = top + Math.round((trackH - thumbH) * (this.scrollRow / max));
+    const m = this.scrollMetrics(h);
+    if (!m) return;
     const { ctx } = this;
     ctx.fillStyle = P.grid;
     ctx.globalAlpha = 0.35;
-    ctx.fillRect(w - 3, top, 2, trackH);
+    ctx.fillRect(w - 3, m.top, 2, m.trackH);
     ctx.fillStyle = P.cursor;
     ctx.globalAlpha = 0.8;
-    ctx.fillRect(w - 3, thumbY, 2, thumbH);
+    ctx.fillRect(w - 3, m.thumbY, 2, m.thumbH);
     ctx.globalAlpha = 1;
   }
 
@@ -1488,6 +1682,8 @@ export class PianoRoll {
     const heldCell = held ? pat.rows[held.row]?.[drag.track] : undefined;
     const restore = held && heldCell ? pinGate(heldCell, held.len) : null;
     this.host.placeCursor(drag.row, drag.track);
+    // The write raises the track's voice limit for the held notes and the new
+    // note together, and its undo snapshot carries the old limit back.
     const wrote = this.host.write(drag.row, drag.track, drag.degree, len);
     const added = cellNotes(pat.rows[drag.row]?.[drag.track]).length > notesBefore;
     if (wrote && added) {
@@ -1540,6 +1736,10 @@ export class PianoRoll {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     this.canvas.focus({ preventScroll: true });
+    this.lastPointer = { x, y };
+    // A second pointer during a held gesture (another touch or mouse button)
+    // belongs to that gesture; it must not replace the drag underneath it.
+    if (this.drag) return;
     if (y < CHIP_H) {
       const chip = this.chipAt(x, y);
       if (chip) {
@@ -1563,15 +1763,50 @@ export class PianoRoll {
       if (row !== null) this.host.placeCursor(row, this.host.view().cursor.track);
       return;
     }
+    // The scroll indicator is a control, not a pitch column. Clicking or
+    // dragging it scrolls the window instead of writing a note underneath it.
+    const scroll = this.scrollbarAt(x, y);
+    if (scroll) {
+      if (e.button === 0) {
+        const onThumb = y >= scroll.thumbY && y <= scroll.thumbY + scroll.thumbH;
+        // A thumb press keeps the current row. A press on the track jumps so
+        // the thumb centres under the pointer, then the drag moves by delta.
+        let startScroll = this.scrollRow;
+        if (!onThumb && scroll.travel > 0) {
+          const thumbTop = clamp(y - scroll.thumbH / 2, scroll.top, scroll.top + scroll.travel);
+          startScroll = clamp(
+            Math.round(((thumbTop - scroll.top) / scroll.travel) * scroll.max),
+            0,
+            scroll.max,
+          );
+        }
+        this.drag = {
+          kind: 'scroll',
+          anchorY: y,
+          startScroll,
+          travel: scroll.travel,
+          maxScroll: scroll.max,
+        };
+        this.scrollRow = startScroll;
+        this.hover = null;
+        this.capture(e);
+        this.canvas.style.cursor = 'grabbing';
+        this.draw();
+      }
+      return;
+    }
     const row = this.rowAt(y);
     const degree = this.degreeAt(x);
     if (row === null || degree === null) return;
 
     if (e.button === 2) {
+      const hadSelection = this.selected.size > 0;
       this.selected.clear();
       this.drag = { kind: 'erase', done: new Set() };
       this.eraseAt(x, y);
+      if (hadSelection) this.draw();
       this.capture(e);
+      this.canvas.style.cursor = 'not-allowed';
       return;
     }
     if (e.button !== 0) return;
@@ -1655,8 +1890,9 @@ export class PianoRoll {
       return;
     }
     if (hit) {
-      this.host.placeCursor(row, hit.track);
-      this.host.audition(hit.degree);
+      // Set the drag before the cursor update: placing the cursor repaints the
+      // roll, and a live play-follow would otherwise scroll the rows between
+      // the press and the first pointer move.
       this.drag = {
         kind: 'move',
         fromRow: hit.row,
@@ -1670,6 +1906,8 @@ export class PianoRoll {
         anchorY: y,
         moved: false,
       };
+      this.host.placeCursor(row, hit.track);
+      this.host.audition(hit.degree);
       this.capture(e);
       this.canvas.style.cursor = 'grabbing';
       this.draw();
@@ -1706,7 +1944,6 @@ export class PianoRoll {
       this.draw();
       return;
     }
-    this.host.placeCursor(row, track);
     // Draft the note on the press and show it at the tracker's length. A drag
     // before the release sets its gate, the way FL Studio's draw tool draws a
     // note's length. The write waits for the release, so a cancel or a lost
@@ -1743,6 +1980,9 @@ export class PianoRoll {
       anchorY: y,
       moved: false,
     };
+    // As with a picked-up bar, place the cursor after the drag exists so its
+    // repaint cannot let play-follow scroll the grid under the new gesture.
+    this.host.placeCursor(row, track);
     this.capture(e);
     this.canvas.style.cursor = 'crosshair';
     this.draw();
@@ -1752,6 +1992,12 @@ export class PianoRoll {
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    if (this.drag && this.pointerId !== null && e.pointerId !== this.pointerId) return;
+    this.lastPointer = { x, y };
+    if (this.drag?.kind === 'scroll') {
+      if (this.scrollToThumb(this.drag, y)) this.draw();
+      return;
+    }
     if (this.drag?.kind === 'draw') {
       const drag = this.drag;
       if (!drag.moved && !drawArmed(drag.anchorY, y)) return;
@@ -1846,45 +2092,65 @@ export class PianoRoll {
       this.eraseAt(x, y);
       return;
     }
-    {
-      const nearEdge = this.edgeBarAt(x, y) !== null;
-      const overBar = nearEdge ? false : this.barAt(x, y) !== null;
-      this.canvas.style.cursor =
-        y < this.gridTop ? 'pointer' : nearEdge ? 'ns-resize' : overBar ? 'grab' : 'crosshair';
-    }
-    if (y < this.gridTop) {
-      if (this.hover) {
-        this.hover = null;
-        this.draw();
-      }
-      return;
-    }
-    const row = this.rowAt(y);
-    const degree = this.degreeAt(x);
-    const next = row !== null && degree !== null && x >= GUTTER ? { row, track: this.host.view().cursor.track, degree } : null;
+    const before = this.hover;
+    this.syncPointer();
+    const after = this.hover;
+    if (before === after) return;
     if (
-      (next === null && this.hover === null) ||
-      (next !== null &&
-        this.hover !== null &&
-        next.row === this.hover.row &&
-        next.degree === this.hover.degree)
+      before &&
+      after &&
+      before.row === after.row &&
+      before.degree === after.degree &&
+      before.track === after.track
     ) {
       return;
     }
-    this.hover = next;
+    this.draw();
+  }
+
+  private barClickStatus(degree: number, eventRow: number): void {
+    const note = noteName(this.host.song().tuning, degree);
+    this.host.status(`${note} at row ${eventRow} — drag moves · ⌥-click adds an attack`);
+  }
+
+  /** End a pointer gesture and put the hover aim, cursor and canvas in step. */
+  private finishGesture(e?: PointerEvent): void {
+    if (e) this.release(e);
+    this.endDrag();
+    this.syncPointer();
     this.draw();
   }
 
   private onPointerUp(e: PointerEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.lastPointer = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    if (this.drag && this.pointerId !== null && e.pointerId !== this.pointerId) return;
     const drag = this.drag;
-    if (drag?.kind === 'draw') {
-      this.finishDraw(drag);
-      this.endDrag();
-      this.release(e);
-      this.draw();
+    if (!drag) {
+      this.syncPointer();
       return;
     }
-    if (drag?.kind === 'resize' && drag.moved) {
+    if (drag.kind === 'draw') {
+      this.finishDraw(drag);
+      this.finishGesture(e);
+      return;
+    }
+    if (drag.kind === 'scroll') {
+      this.finishGesture(e);
+      return;
+    }
+    if (drag.kind === 'resize') {
+      if (!drag.moved) {
+        // A click that lands on a handle is still a click on the bar: it
+        // auditions, places the cursor and says what the bar is. It used to
+        // vanish without feedback unless the pointer moved first.
+        const clickRow = this.rowAt(drag.anchorY) ?? drag.row;
+        this.host.placeCursor(clickRow, drag.track);
+        this.host.audition(drag.degree);
+        this.barClickStatus(drag.degree, drag.row);
+        this.finishGesture(e);
+        return;
+      }
       const speed = Math.max(1, this.host.song().speed);
       const toRow = drag.toRow;
       const swing = swingTicks(this.host.song(), this.host.song().tracks[drag.track], toRow) / speed;
@@ -1917,23 +2183,26 @@ export class PianoRoll {
           this.host.status('Could not move the start to that row — it is occupied');
         }
       }
-      this.endDrag();
-      this.release(e);
-      this.draw();
+      this.finishGesture(e);
       return;
     }
-    if (drag?.kind === 'move' && !drag.moved) {
-      // A click only auditions the bar and places the cursor; it does not write
-      // a second attack under the bar. Option-click is the attack gesture.
-      const note = noteName(this.host.song().tuning, drag.degree);
-      this.host.status(`${note} at row ${drag.fromRow} — drag moves · ⌥-click adds an attack`);
-      this.endDrag();
-      this.release(e);
-      this.draw();
-      return;
-    }
-    if (drag?.kind === 'move' && drag.moved) {
+    if (drag.kind === 'move') {
+      if (!drag.moved) {
+        // A click only auditions the bar and places the cursor; it does not
+        // write a second attack under the bar. Option-click is the attack
+        // gesture.
+        this.barClickStatus(drag.degree, drag.fromRow);
+        this.finishGesture(e);
+        return;
+      }
       const to = { row: drag.toRow, track: drag.track, degree: drag.toDegree };
+      if (to.row === drag.fromRow && to.track === drag.track && to.degree === drag.degree) {
+        // The drag came back to the cell it started from: no edit, but say so.
+        this.host.placeCursor(this.rowAt(drag.anchorY) ?? drag.fromRow, drag.track);
+        this.barClickStatus(drag.degree, drag.fromRow);
+        this.finishGesture(e);
+        return;
+      }
       const hidden = this.hiddenDrop(drag, to);
       if (hidden.length > 0) {
         this.ensurePitchVisible(hidden);
@@ -1941,23 +2210,23 @@ export class PianoRoll {
         this.host.status(
           `A note at the drop is outside the window — showing ${hidden.map((n) => noteName(t, n)).join(', ')}`,
         );
-        this.endDrag();
-        this.release(e);
-        this.draw();
+        this.finishGesture(e);
         return;
       }
+      const pat = this.host.pattern();
+      const alreadyThere = cellNotes(pat?.rows[to.row]?.[to.track]).includes(to.degree);
       if (this.host.move({ row: drag.fromRow, track: drag.track, degree: drag.degree }, to)) {
         this.host.placeCursor(to.row, to.track);
         this.ensurePitchVisible([to.degree]);
         const t = this.host.song().tuning;
         this.host.status(
-          `Moved ${noteName(t, drag.degree)} → ${noteName(t, to.degree)} at row ${to.row} — ⌘Z to undo`,
+          alreadyThere
+            ? `${noteName(t, drag.degree)} was already at row ${to.row} — removed the duplicate at row ${drag.fromRow} — ⌘Z to undo`
+            : `Moved ${noteName(t, drag.degree)} → ${noteName(t, to.degree)} at row ${to.row} — ⌘Z to undo`,
         );
       }
     }
-    this.endDrag();
-    this.release(e);
-    this.draw();
+    this.finishGesture(e);
   }
 
   private eraseAt(x: number, y: number): void {
@@ -1967,12 +2236,15 @@ export class PianoRoll {
     const degree = this.degreeAt(x);
     if (row === null) return;
     const track = this.host.view().cursor.track;
-    const hit = degree === null ? null : this.barAt(x, y);
+    const hit = degree === null ? null : this.barAt(x, y) ?? this.edgeBarAt(x, y)?.bar ?? null;
     if (hit) {
       const key = `${hit.track}:${hit.row}:${hit.degree}`;
       if (this.drag.done.has(key)) return;
       this.drag.done.add(key);
-      this.host.erase(hit.row, hit.track, hit.degree);
+      if (this.host.erase(hit.row, hit.track, hit.degree)) {
+        const note = noteName(this.host.song().tuning, hit.degree);
+        this.host.status(`Erased ${note} — ⌘Z to undo`);
+      }
     } else {
       // A gate under the rubber is cleared too: erasing the note-off lets the
       // previous note run on, which is a real edit and one undo step.
@@ -1981,7 +2253,9 @@ export class PianoRoll {
       const key = `${track}:${row}:gate`;
       if (this.drag.done.has(key)) return;
       this.drag.done.add(key);
-      this.host.erase(row, track);
+      if (this.host.erase(row, track)) {
+        this.host.status(`Erased the gate at row ${row} — ⌘Z to undo`);
+      }
     }
     this.draw();
   }
@@ -2003,6 +2277,7 @@ export class PianoRoll {
   }
 
   private release(e: PointerEvent): void {
+    this.captured = false;
     if (this.pointerId !== null) {
       try {
         if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
@@ -2011,7 +2286,6 @@ export class PianoRoll {
       }
     }
     this.pointerId = null;
-    this.captured = false;
   }
 
   private endDrag(): void {

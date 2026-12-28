@@ -34,6 +34,7 @@ import {
   type Song,
 } from './song';
 import { patternPalette } from './theme';
+import { voicesNeededAt } from './timing';
 import {
   glissandoBlock as fillGlissando,
   humanizeBlock as humanizeVelocity,
@@ -1843,6 +1844,16 @@ export class PatternView {
       delete cell.dup;
     }
     if (len !== undefined) cell.len = Math.max(1, Math.round(len));
+    // Keep every voice the cell and the earlier held bars need together. A
+    // chord added below a held note raises the limit by both counts; a plain
+    // add below a bar the piano roll just pinned raises it to two. The write
+    // owns the mutation, so its undo snapshot carries the old limit back.
+    const song = this.host.song;
+    const tr = song.tracks[track];
+    if (tr && this.pattern) {
+      const needed = voicesNeededAt(this.pattern, track, row, cellNotes(cell).length, song);
+      if (needed > trackVoices(tr)) tr.voices = needed;
+    }
     this.afterEdit();
     this.draw();
     return true;
@@ -2256,6 +2267,33 @@ export class PatternView {
   }
 
   /**
+   * Move every note in the pattern by whole octaves, as the native toolbar's
+   * - Oct / + Oct buttons do. The cursor and block selection stay where they
+   * were; the whole grid is the selection for the one edit.
+   */
+  transposeOctave(direction: number): void {
+    const pat = this.pattern;
+    if (!pat || direction === 0) return;
+    const sel: Selection = {
+      r0: 0,
+      r1: pat.lines - 1,
+      t0: 0,
+      t1: Math.max(0, this.tracks - 1),
+    };
+    const moved = this.transposeRange(sel, direction * this.host.song.tuning.divisions);
+    if (moved === 0) {
+      this.host.onStatus('No notes to transpose');
+      return;
+    }
+    this.host.onCursor();
+    this.host.onStatus(
+      direction > 0
+        ? 'Transposed the pattern up one octave'
+        : 'Transposed the pattern down one octave',
+    );
+  }
+
+  /**
    * Fill the block's volume or FX argument linearly between its first and last
    * rows, per track. Only the column the cursor sits in is touched, so the
    * other columns keep whatever they held.
@@ -2446,9 +2484,16 @@ export class PatternView {
 
   private transpose(delta: number): void {
     const sel = this.selection();
+    if (!sel) return;
+    this.transposeRange(sel, delta);
+  }
+
+  /** Shift the notes inside `sel` by `delta` degrees; returns how many moved. */
+  private transposeRange(sel: Selection, delta: number): number {
     const pat = this.pattern;
-    if (!sel || !pat) return;
+    if (!pat) return 0;
     const max = this.host.song.tuning.divisions * 12;
+    let moved = 0;
     for (let r = sel.r0; r <= sel.r1; r++) {
       const row = pat.rows[r];
       if (!row) continue;
@@ -2460,10 +2505,13 @@ export class PatternView {
         if (cell.chord) {
           cell.chord = cell.chord.map((n) => Math.max(0, Math.min(max, n + delta)));
         }
+        moved++;
       }
     }
+    if (moved === 0) return 0;
     this.afterEdit();
     this.draw();
+    return moved;
   }
 
   private clear(): void {

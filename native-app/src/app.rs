@@ -184,6 +184,8 @@ pub(crate) struct HostMeters {
     pub(crate) peaks: [f32; HOST_PEAKS],
     pub(crate) master: f32,
     pub(crate) connected: bool,
+    /// Port the WebSocket worker connected to, for restarting that host.
+    pub(crate) port: Option<u16>,
     /// Last transport frame reported by the host; negative during the preroll.
     pub(crate) frame: i64,
     /// When the last `pos` frame report arrived, for interpolating between them.
@@ -270,6 +272,7 @@ fn set_host_connected(meters: &Arc<Mutex<HostMeters>>, on: bool) {
     if let Ok(mut m) = meters.lock() {
         m.connected = on;
         if !on {
+            m.port = None;
             m.peaks = [0.0; HOST_PEAKS];
             m.master = 0.0;
             m.frame = 0;
@@ -468,7 +471,19 @@ fn mark_link_lost(
 
 impl HostLink {
     fn new(ctx: &egui::Context) -> HostLink {
-        Self::start(ctx, &HOST_PORTS, HOST_RETRY)
+        // A test launch can pin the port so it never attaches to another
+        // Daruma's host. Normal launches try the app host first.
+        let pinned: Vec<u16> = std::env::var("DARUMA_NATIVE_HOST_PORT")
+            .ok()
+            .and_then(|p| p.parse::<u16>().ok())
+            .into_iter()
+            .collect();
+        let ports = if pinned.is_empty() {
+            HOST_PORTS.to_vec()
+        } else {
+            pinned
+        };
+        Self::start(ctx, &ports, HOST_RETRY)
     }
 
     fn start(ctx: &egui::Context, ports: &[u16], retry: Duration) -> HostLink {
@@ -527,13 +542,16 @@ impl HostLink {
                 // a host that starts later, or restarts, come back on its own.
                 if socket.is_none() && Instant::now() >= next_connect {
                     match connect_host_ports(&ports) {
-                        Ok(ws) => {
+                        Ok((ws, port)) => {
                             let _ = ws
                                 .get_ref()
                                 .set_read_timeout(Some(Duration::from_millis(4)));
                             let _ = ws.get_ref().set_nodelay(true);
                             socket = Some(ws);
                             set_host_connected(&worker_meters, true);
+                            if let Ok(mut m) = worker_meters.lock() {
+                                m.port = Some(port);
+                            }
                             offline_reported = false;
                             let _ = status_tx.send("audio host connected".into());
                             ctx.request_repaint();
@@ -688,6 +706,11 @@ impl HostLink {
         let _ = self.tx.send(HostJob { messages: Vec::new() });
     }
 
+    /// The port the current socket is connected to.
+    pub(crate) fn port(&self) -> Option<u16> {
+        self.meters.lock().ok().and_then(|m| m.port)
+    }
+
     /// Take the replies the worker has received since the last call.
     pub(crate) fn take_replies(&self) -> Vec<Value> {
         self.inbox
@@ -741,7 +764,7 @@ impl HostLink {
     }
 }
 
-fn connect_host_ports(ports: &[u16]) -> Result<tungstenite::WebSocket<TcpStream>, String> {
+fn connect_host_ports(ports: &[u16]) -> Result<(tungstenite::WebSocket<TcpStream>, u16), String> {
     let mut last = String::new();
     for &port in ports {
         let url = format!("ws://127.0.0.1:{port}");
@@ -764,7 +787,7 @@ fn connect_host_ports(ports: &[u16]) -> Result<tungstenite::WebSocket<TcpStream>
             Ok((ws, _)) => {
                 let _ = ws.get_ref().set_read_timeout(None);
                 let _ = ws.get_ref().set_write_timeout(None);
-                return Ok(ws);
+                return Ok((ws, port));
             }
             Err(e) => last = e.to_string(),
         }
@@ -891,6 +914,9 @@ pub(crate) struct NativeApp {
     pub(crate) guide_tab: panels::GuideTab,
     /// Keyboard layout drawn in the Guide's visual keyboard map.
     pub(crate) keymap_platform: keymap::Platform,
+    /// Detached Lissajous figures, keyed by (instrument, insert slot).
+    pub(crate) lissajous_windows:
+        std::collections::BTreeMap<(usize, usize), scopes::LissajousWindow>,
     /// Side panel fold state: both rails and the four left cards.
     pub(crate) panels: crate::settings::PanelLayout,
     pub(crate) undo: Vec<Value>,
@@ -983,6 +1009,13 @@ pub(crate) struct NativeApp {
     /// Whether the current song's chains and plugins have been sent on this
     /// host connection. Reset when the socket drops or the host goes away.
     host_synced: bool,
+    /// Slice, operating system and pid the connected host reported in hello.
+    host_arch: Option<String>,
+    host_platform: Option<String>,
+    host_pid: Option<u32>,
+    /// True while the audio host is being restarted under Rosetta for an
+    /// Intel-only plugin.
+    switching_intel: bool,
     /// MIDI input ports the host reports open, newest reply first.
     pub(crate) midi_devices: Vec<String>,
     /// Chosen MIDI input port; empty listens to every connected controller.
@@ -1092,6 +1125,7 @@ impl NativeApp {
             show_guide: false,
             guide_tab: panels::GuideTab::Keymap,
             keymap_platform: keymap::Platform::for_host(),
+            lissajous_windows: std::collections::BTreeMap::new(),
             panels: saved.panels,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1146,6 +1180,10 @@ impl NativeApp {
             master_peak_shown: 0.0,
             host_online: false,
             host_synced: false,
+            host_arch: None,
+            host_platform: None,
+            host_pid: None,
+            switching_intel: false,
             midi_devices: Vec::new(),
             midi_input,
             midi_rec: false,
@@ -1545,6 +1583,7 @@ impl NativeApp {
         self.chord_wheel.open = false;
         self.chord_wheel.hover = -1;
         self.chord_wheel.audition = None;
+        self.lissajous_windows.clear();
         self.close_spiral();
         self.rhythm.open = false;
         self.scale_explorer.open = false;
@@ -3905,6 +3944,9 @@ impl eframe::App for NativeApp {
                 self.play_started = None;
                 self.marks.clear();
                 self.host_samples_sent = false;
+                self.host_arch = None;
+                self.host_platform = None;
+                self.host_pid = None;
                 self.midi_devices.clear();
                 self.midi_voices.clear();
                 self.host_failed_chord_audition(ctx);
@@ -4000,6 +4042,7 @@ impl eframe::App for NativeApp {
         self.right_panel(ctx);
         self.central_panel(ctx);
         self.windows(ctx);
+        self.lissajous_windows(ctx);
         self.plugin_windows(ctx);
         self.chord_wheel_window(ctx);
         self.chord_library_window(ctx);
@@ -4235,6 +4278,41 @@ impl NativeApp {
     pub(crate) fn open_plugin_browser(&mut self, mode: plugins::PickMode) {
         let inst = self.instrument;
         self.browser.open(&self.host, mode, inst);
+    }
+
+    /// Restart the audio host under Rosetta so an Intel-only plugin can load.
+    /// Only an Apple silicon host sends the `intel` flag. The app stops that
+    /// host and starts edo-host through `/usr/bin/arch -x86_64`; the link
+    /// worker reconnects and resends the whole session, which loads the
+    /// plugin on the Rosetta host with the song around it.
+    fn switch_host_for_intel(&mut self, name: &str, error: &str) {
+        if self.switching_intel {
+            return;
+        }
+        if self.host_platform.as_deref() != Some("macos")
+            || self.host_arch.as_deref() != Some("aarch64")
+        {
+            if !error.is_empty() {
+                self.status = format!("{name}: {error}");
+            }
+            return;
+        }
+        let port = self.host.port().unwrap_or(8766);
+        self.switching_intel = true;
+        self.status = format!(
+            "{name}: Intel-only plugin — restarting the audio host under Rosetta to load it…"
+        );
+        match crate::host_proc::restart_under_rosetta(self.host_pid, port) {
+            Ok(note) => {
+                self.status = format!("{name}: {note} — restoring the session…");
+                eprintln!("[daruma-native] {name}: {note} (port {port}) — restoring the session");
+            }
+            Err(e) => {
+                self.switching_intel = false;
+                self.status = format!("{name}: could not switch the audio host to Rosetta: {e}");
+                eprintln!("[daruma-native] could not switch the audio host to Rosetta: {e}");
+            }
+        }
     }
 
     /// Send the host the source plugin change for one instrument.
@@ -4596,6 +4674,18 @@ impl NativeApp {
     fn handle_host_reply(&mut self, msg: &Value, ctx: &egui::Context) {
         match msg.get("t").and_then(|v| v.as_str()) {
             Some("hello") => {
+                if let Some(arch) = msg.get("arch").and_then(|v| v.as_str()) {
+                    self.host_arch = Some(arch.to_string());
+                    if arch != "aarch64" && self.switching_intel {
+                        self.switching_intel = false;
+                    }
+                }
+                if let Some(platform) = msg.get("platform").and_then(|v| v.as_str()) {
+                    self.host_platform = Some(platform.to_string());
+                }
+                if let Some(pid) = msg.get("pid").and_then(|v| v.as_u64()) {
+                    self.host_pid = Some(pid as u32);
+                }
                 // The host lists the MIDI input ports it has open in its hello
                 // reply; the Preferences picker offers them.
                 if let Some(names) = msg.get("midi").and_then(|v| v.as_array()) {
@@ -4667,7 +4757,33 @@ impl NativeApp {
                     } else if let Some(s) = done {
                         self.status = s;
                     }
+                    if msg.get("intel").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        let name = match msg.get("plugin").and_then(|v| v.as_str()) {
+                            Some(id) => self.plugin_name(id),
+                            None => "Plugin".to_string(),
+                        };
+                        let error = msg
+                            .get("error")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        self.switch_host_for_intel(&name, &error);
+                    }
                     ctx.request_repaint();
+                }
+            }
+            Some("assign") => {
+                if msg.get("intel").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    let name = match msg.get("plugin").and_then(|v| v.as_str()) {
+                        Some(id) => self.plugin_name(id),
+                        None => "Plugin".to_string(),
+                    };
+                    let error = msg
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    self.switch_host_for_intel(&name, &error);
                 }
             }
             Some("editor") => {
@@ -4865,6 +4981,7 @@ impl NativeApp {
             _ => {}
         }
         if changed {
+            self.shift_lissajous_windows(inst, di, action);
             self.mod_params.invalidate(Some(inst));
             self.mod_param_waits.retain(|w| w.inst != inst);
             self.dirty = true;

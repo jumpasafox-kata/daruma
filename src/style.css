@@ -434,27 +434,28 @@ input[type='range']:hover::-webkit-slider-thumb {
   height: 100vh;
 }
 
-/* ---------------------------------------------------------------- transport */
+/* ----------------------------------------------------------------- header */
 
-/* The transport is a single tool row, but at the window's 1100 px minimum the
-   groups together are wider than the window. Wrapping keeps every control on
-   screen instead of pushing Save, Load and Help past the right edge. */
-#transport {
+#topbar {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px 8px;
-  padding: 7px 10px;
-  background: linear-gradient(var(--panel-2), var(--panel));
-  border-bottom: 1px solid var(--line);
+  flex-direction: column;
   flex: 0 0 auto;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  z-index: 20;
 }
 
-/* The macOS overlay titlebar leaves its strip to this header. The custom
-   lights sit at its left; keep the brand and the controls clear of them. The
-   header itself is the themed titlebar; drag regions are marked in index.html. */
-body.tauri #transport {
-  position: relative;
+#titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+
+/* The macOS overlay titlebar leaves its lights to the title row. */
+body.tauri #titlebar {
   padding-left: 88px;
 }
 
@@ -462,7 +463,7 @@ body.tauri #transport {
    deliberately outweighs the sheet cluster's own absolute placement. */
 body.tauri .main-lights {
   position: absolute;
-  top: 16px;
+  top: 14px;
   left: 18px;
   z-index: 5;
 }
@@ -471,26 +472,152 @@ body.tauri .main-lights {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 0 0 auto;
   font-size: 13px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.brand-name {
   color: var(--bright);
+  font-size: 14px;
   font-weight: 700;
+  letter-spacing: 0.2em;
 }
 
-.brand span {
+.brand-sub {
+  color: var(--dim);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+}
+
+.project-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  line-height: 1.2;
+}
+
+.project-title {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.project-file {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.titlebar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.topbar-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.titlebar-actions .tb-menu {
+  position: relative;
+}
+
+.tb-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-line);
+  border-radius: 4px;
+  color: var(--btn-text);
+}
+
+.tb-menu > summary:hover {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-line-hover);
+}
+
+.tb-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tb-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 80;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+}
+
+.tb-menu-item {
+  width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.tb-menu-item:hover {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-line-hover);
+}
+
+.tb-menu-item.active {
   color: var(--accent);
-  font-weight: 400;
-  margin-left: 2px;
 }
 
-/* At the app's own default width the wordmark is the cheapest thing to give up:
-   the transport then holds every control on one line even in the wide interface
-   font. The mascot stays, and the window title still names the app. */
-@media (max-width: 1520px) {
-  .brand {
-    font-size: 0;
-    letter-spacing: 0;
-  }
+/* ---------------------------------------------------------------- transport */
+
+/* The transport row wraps when the window is narrow, so every control stays
+   on screen instead of pushing buttons past the right edge. */
+#transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  background: transparent;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+  flex: 0 0 auto;
+}
+
+body.tauri #transport {
+  position: static;
+  padding-left: 12px;
 }
 
 /* Hover readout over a pattern cell: pitch, Hz, cents and ratio. */
@@ -599,7 +726,7 @@ body.tauri .main-lights {
 }
 
 #transport .tgroup {
-  gap: 4px;
+  gap: 5px;
 }
 
 #transport .tbtn {
@@ -610,6 +737,24 @@ body.tauri .main-lights {
   padding-inline: 9px;
 }
 
+.transport-clock {
+  margin-left: auto;
+  gap: 10px !important;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.clock-chip {
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+
+.clock-chip b {
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 #in-master {
   flex: 1;
   width: 100%;
@@ -618,11 +763,192 @@ body.tauri .main-lights {
 
 /* Preferences: the engine choice and the theme, both off the main surface. */
 .prefs-box {
-  max-width: 520px;
+  max-width: 540px;
 }
 
-.prefs-box #in-theme {
-  max-width: 100%;
+/* Theme picker: a grid of palette cards in the style of Daruma Native. Each
+   card paints its own palette as a miniature window, so a theme can be judged
+   before choosing it. */
+.prefs-theme-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.prefs-theme-label {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.prefs-theme-current {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(300px, 38vh);
+  overflow-y: auto;
+  padding: 2px 4px 4px 2px;
+}
+
+.theme-group-title {
+  margin: 0 0 5px;
+  color: var(--dim-2);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 50px;
+  padding: 5px 6px 4px;
+  border: 1px solid var(--tc-line);
+  border-radius: 8px;
+  background: var(--tc-bg);
+  color: var(--tc-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.theme-card:hover {
+  border-color: var(--tc-dim);
+}
+
+.theme-card:focus-visible {
+  outline: 2px solid var(--tc-accent);
+  outline-offset: 1px;
+}
+
+.theme-card.selected {
+  border-color: var(--tc-accent);
+  box-shadow: inset 0 0 0 1px var(--tc-accent);
+}
+
+.theme-card-strip {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 16px;
+  padding: 0 17px 0 5px;
+  border-radius: 4px;
+  background: var(--tc-panel);
+}
+
+.theme-card-bar {
+  width: 22px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--tc-accent);
+}
+
+.theme-card-dots {
+  display: flex;
+  gap: 3.5px;
+  margin-left: auto;
+}
+
+.theme-card-dots i {
+  width: 4.4px;
+  height: 4.4px;
+  border-radius: 50%;
+}
+
+.theme-card-dots .accent { background: var(--tc-accent); }
+.theme-card-dots .ok { background: var(--tc-ok); }
+.theme-card-dots .cyan { background: var(--tc-cyan); }
+
+.theme-card-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 6px;
+}
+
+.theme-card-well {
+  flex: 0 0 34px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--tc-well);
+}
+
+.theme-card-line {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tc-text) 18%, transparent);
+}
+
+.theme-card-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  margin-top: auto;
+  line-height: 1.15;
+}
+
+.theme-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tc-text);
+  font-size: 11px;
+}
+
+.theme-card-mode {
+  flex: none;
+  margin-left: auto;
+  color: var(--tc-dim);
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.05em;
+}
+
+.theme-card-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--tc-accent);
+}
+
+.theme-card.selected .theme-card-check {
+  display: flex;
+}
+
+.theme-card-check::after {
+  content: '';
+  width: 2.5px;
+  height: 5px;
+  border: solid var(--tc-ink);
+  border-width: 0 1.4px 1.4px 0;
+  transform: rotate(45deg) translate(-0.5px, -0.5px);
 }
 
 
@@ -663,24 +989,42 @@ main {
   display: flex;
   flex: 1;
   min-height: 0;
+  background: var(--bg);
 }
 
 #left {
-  width: 296px;
-  flex: 0 0 296px;
-  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 274px;
+  flex: 0 0 274px;
+  overflow: hidden;
+  background: var(--bg);
   border-right: 1px solid var(--line);
-  overflow-y: auto;
 }
 
 #right {
-  width: 186px;
-  flex: 0 0 186px;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  width: 332px;
+  flex: 0 0 332px;
+  overflow: hidden;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+}
+
+/* The Sampler needs room for its waveform and zone map, as in Daruma Native. */
+#right[data-inst-tab='sampler'] {
+  width: 500px;
+  flex-basis: 500px;
+}
+
+@media (max-width: 1199px) {
+  #right[data-inst-tab='sampler'] {
+    width: 380px;
+    flex-basis: 380px;
+  }
 }
 
 /* Tracker focus: the pattern is the workspace, as in a classic tracker. The
@@ -694,149 +1038,356 @@ body.tracker-focus #center {
   border-left: 1px solid var(--line);
 }
 
-/* ----------------------------------------------------- instrument dock */
+/* --------------------------------------------------------------- side rails */
 
-/* The instruments live in a strip along the bottom, so the pattern editor
-   keeps the full height of the window and the plugin actions sit next to the
-   list they act on. */
-#inst-dock {
-  /* The height is a variable so the grip on the top edge can drag it: a chain
-     with tall devices needs more room than the default, and the pattern editor
-     should only give up rows when the drag asks for them. */
-  /* Tall enough that the internal synth's card — sound source, envelope, filter
-     and the level controls — opens whole rather than scrolled to the filter. */
-  flex: 0 0 var(--dock-h, clamp(272px, 47vh, 448px));
-  min-height: 172px;
-  max-height: 78vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-}
-
-#inst-dock.resizing,
-#inst-dock.resizing * {
-  cursor: ns-resize;
-  user-select: none;
-}
-
-/* The grab strip on the dock's top edge. */
-#dock-grip {
-  flex: 0 0 7px;
+.rail-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: ns-resize;
-  background: var(--line-soft);
-  touch-action: none;
-  outline: none;
-}
-
-#dock-grip::after {
-  content: '';
-  width: 46px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--dim-3);
-}
-
-#dock-grip:hover::after,
-#dock-grip:focus-visible::after,
-#inst-dock.resizing #dock-grip::after {
-  background: var(--accent);
-}
-
-#inst-dock.collapsed {
+  justify-content: space-between;
+  gap: 8px;
   flex: 0 0 auto;
+  padding: 10px 12px 6px;
+}
+
+.rail-section-title {
+  color: var(--dim-2);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.rail-fold-btn {
+  min-width: 0;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font-size: 15px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.rail-fold-btn:hover {
+  background: transparent;
+  color: var(--bright);
+}
+
+.rail-scroll {
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 10px 12px;
 }
 
-#inst-dock.collapsed #dock-grip {
+.rail-restore {
   display: none;
 }
 
-#inst-dock.collapsed #inst-dock-body {
+.rail-chevron {
+  font-size: 15px;
+  line-height: 1;
+}
+
+#left.rail-collapsed,
+#right.rail-collapsed {
+  width: 30px;
+  flex-basis: 30px;
+  align-items: center;
+}
+
+#left.rail-collapsed .rail-head,
+#left.rail-collapsed .rail-scroll,
+#right.rail-collapsed #inst-dock {
   display: none;
+}
+
+#left.rail-collapsed .rail-restore,
+#right.rail-collapsed .rail-restore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+#left.rail-collapsed .rail-restore:hover,
+#right.rail-collapsed .rail-restore:hover {
+  background: var(--panel-2);
+  color: var(--bright);
+}
+
+#left.rail-collapsed .rail-restore-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+
+#right.rail-collapsed .rail-restore-label {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+.inst-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+
+/* ------------------------------------------- right-hand instrument inspector */
+
+#inst-dock {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-top: 0;
+}
+
+#inst-dock-card {
+  flex: 0 0 auto;
+  margin: 10px 12px 0;
+  padding: 9px 10px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 
 #inst-dock-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line-soft);
   flex: 0 0 auto;
+  padding: 0 0 4px;
+  border-bottom: 0;
 }
 
-#inst-dock-head h2 {
-  margin: 0 6px 0 0;
+#inst-dock-head .rail-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
 }
 
-.dock-btn {
-  padding: 3px 10px;
+#inst-dock-head .rail-section-title::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+#inspector-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 0 0 4px;
+}
+
+.inst-color-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dim-2);
+}
+
+.inst-name-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 3px 6px;
   font-size: 12px;
+  font-weight: 600;
+}
+
+.inst-name-input:disabled {
+  opacity: 0.5;
+}
+
+#inspector-inst-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.inst-pick {
+  flex: 0 1 164px;
+  min-width: 0;
+  max-width: 164px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.inst-zones {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 10px;
   white-space: nowrap;
 }
 
-.dock-btn.primary {
+.badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--dim);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge[hidden] {
+  display: none;
+}
+
+.badge.osc {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+
+.badge.sampler {
+  color: var(--info-text);
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+.badge.plugin {
+  color: var(--accent);
   background: var(--accent-bg);
   border-color: var(--accent-line);
-  color: var(--accent);
 }
 
-.dock-btn.primary:hover {
-  border-color: var(--accent);
-  background: var(--accent-bg);
+.insp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 0 auto;
 }
 
-.dock-btn.icon {
-  min-width: 26px;
-  padding: 2px 6px;
+.inspector-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 6px 12px 6px;
 }
 
-#btn-chain-more {
+.inst-tab {
+  position: relative;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inst-tab:hover {
+  background: transparent;
+  color: var(--bright);
+}
+
+.inst-tab.on {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--bright);
+}
+
+.inst-tab.on::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 
 #inst-dock-body {
   flex: 1;
   min-height: 0;
-  display: flex;
-  gap: 14px;
-  padding: 8px 12px 10px;
-  overflow: hidden;
-}
-
-#inst-dock .inst-list {
-  flex: 0 0 316px;
-  align-content: start;
+  display: block;
+  overflow-x: hidden;
   overflow-y: auto;
+  padding: 4px 12px 12px;
 }
 
-/* The insert chain: sound source first, then the effects, side by side. */
-#inst-dock .device-chain {
+#device-chain {
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+  min-height: 100%;
+  overflow: visible;
+  padding-bottom: 0;
+  scrollbar-width: thin;
+}
+
+.insp-page {
+  display: none;
+  flex-direction: column;
   gap: 10px;
-  align-items: flex-start;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 4px;
+}
+
+#right[data-inst-tab='sound'] .insp-page[data-tab='sound'],
+#right[data-inst-tab='fx'] .insp-page[data-tab='fx'],
+#right[data-inst-tab='mod'] .insp-page[data-tab='mod'],
+#right[data-inst-tab='sampler'] .insp-page[data-tab='sampler'] {
+  display: flex;
+}
+
+.insp-empty {
+  padding: 4px 2px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .device {
   flex: 0 0 auto;
-  /* Wide enough for the widest label plus a usable slider beside it. */
-  width: 268px;
-  /* A card taller than the dock scrolls its own body instead of being cut off
-     at the dock's edge, which is what a fifteen-knob device would do. */
-  max-height: 100%;
+  width: 100%;
+  max-height: none;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
+  border-radius: 8px;
+  background: var(--panel);
   overflow: hidden;
 }
 
@@ -846,12 +1397,11 @@ body.tracker-focus #center {
   gap: 0;
   padding: 5px 8px 7px;
   min-height: 0;
-  overflow-y: auto;
+  overflow: visible;
 }
 
-/* The Voice card's rows keep their heights when the dock is short: a squashed
-   Model select is worse than the card scrolling by a few pixels. */
-.voice-card .device-body > * {
+/* Card rows keep their height inside the scrolling inspector. */
+.device-body > * {
   flex-shrink: 0;
 }
 
@@ -887,7 +1437,7 @@ body.tracker-focus #center {
   gap: 6px;
   padding: 3px 4px 3px 8px;
   border-bottom: 1px solid var(--line-soft);
-  background: var(--panel-2);
+  background: var(--panel);
 }
 
 .device-name {
@@ -930,37 +1480,12 @@ body.tracker-focus #center {
 .device-add {
   flex: 0 0 auto;
   align-self: flex-start;
-  /* The select sizes itself to its longest option, which would push the last
-     card off the chain; the closed control only ever shows “+ effect”. */
-  width: 136px;
+  width: 100%;
   font-size: 11px;
   padding: 3px 6px;
 }
 
-/* A chain wider than the dock must look scrollable: WebKit’s overlay bar is
-   invisible until the wheel moves, and the devices past the edge then read as
-   missing. Styling the bar keeps it in view. */
-#inst-dock .device-chain {
-  scrollbar-width: thin;
-  scrollbar-color: var(--btn-line) transparent;
-}
-
-#inst-dock .device-chain::-webkit-scrollbar {
-  height: 10px;
-  -webkit-appearance: none;
-}
-
-#inst-dock .device-chain::-webkit-scrollbar-track {
-  background: var(--line-soft);
-  border-radius: 5px;
-}
-
-#inst-dock .device-chain::-webkit-scrollbar-thumb {
-  background: var(--btn-line);
-  border-radius: 5px;
-}
-
-.device .param label {
+#inst-dock .param label {
   /* "FM index" in the reading font is the longest label a card carries; the
      width is measured from it so no label is cut to "FM inde". */
   width: 84px;
@@ -997,14 +1522,8 @@ body.tracker-focus #center {
 }
 
 /* The Philtermangler and the kijambiya are the two cards you aim at rather than
-   read, so they take a wider column and a taller drawing surface than the
-   knob-only cards: a 104 px pad and a 22 px strip were too small to hit. The
-   chain scrolls sideways when both are in. */
-.device.device-filtermangler,
-.device.device-kijambiya {
-  width: 302px;
-}
-
+   read, so they take a taller drawing surface than the knob-only cards: a
+   104 px pad and a 22 px strip were too small to hit. */
 .device.device-filtermangler .fx-pad-canvas {
   height: 162px;
 }
@@ -1165,13 +1684,6 @@ body.tracker-focus #center {
   font-variant-numeric: tabular-nums;
 }
 
-/* Wide enough for "FM index", the longest label a card in the dock carries. */
-#inst-dock .param label {
-  width: 84px;
-  flex: 0 0 84px;
-  white-space: nowrap;
-}
-
 /* A heading inside a card, so the sound source's controls read as envelope,
    filter and output instead of one column of ten. Small and quiet: it is a
    divider, not a second title. */
@@ -1245,14 +1757,9 @@ body.tracker-focus #center {
   justify-content: center;
 }
 
-/* The Sound card carries the pictures beside the sliders, so it is wider than
-   the rest of the chain and its rows get narrower labels. Every rule here is
-   scoped to #inst-dock: the dock's own label width is an id rule and would
-   otherwise win, leaving the tracks no room at all. */
-.device-wide {
-  width: 320px;
-}
-
+/* The Sound card carries the pictures beside the sliders, so its rows get
+   narrower labels. These rules are scoped to #inst-dock so they beat the
+   card's own 84 px label width. */
 #inst-dock .card-split-controls .param label {
   flex: 0 0 56px;
   width: 56px;
@@ -1435,16 +1942,16 @@ body.tracker-focus #center {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--well);
+  background: var(--bg);
 }
 
+/* Each left card is a rounded panel that folds from its header. */
 .panel {
-  border-bottom: 1px solid var(--line-soft);
-  padding: 10px 12px 12px;
-}
-
-.panel.grow {
-  flex: 1;
+  flex: 0 0 auto;
+  padding: 9px 11px 11px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 
 h2 {
@@ -1457,12 +1964,15 @@ h2 {
 }
 
 /* Every panel header is its own fold switch. The caret is the accessible
-   control; the whole heading is also a pointer target. The Tuning panel is the
-   whole left rail, so its fold narrows the rail to a tab the pattern can use. */
+   control; the whole heading is also a pointer target. */
 .panel > h2 {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-bottom: 8px;
+  color: var(--dim);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
   cursor: pointer;
   user-select: none;
 }
@@ -1502,36 +2012,13 @@ h2 {
   flex: 0 0 auto;
 }
 
-#left > .panel.collapsed > :not(h2),
-#right > .panel.collapsed > :not(h2) {
+.panel.collapsed > :not(h2) {
   /* Some body rules use two ids, so the fold must override them. */
   display: none !important;
 }
 
 .panel.collapsed > h2 {
   margin-bottom: 0;
-}
-
-#left.rail-collapsed {
-  width: 32px;
-  flex-basis: 32px;
-}
-
-#left.rail-collapsed .panel {
-  padding: 8px 4px 10px;
-}
-
-#left.rail-collapsed .panel > h2 {
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 0;
-}
-
-#left.rail-collapsed .panel-title {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  white-space: nowrap;
 }
 
 .dim {
@@ -1545,7 +2032,7 @@ h2 {
 
 .inst-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 3px;
 }
 
@@ -1553,7 +2040,8 @@ h2 {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 4px 6px;
+  padding: 5px 7px;
+  border-radius: 5px;
   text-align: left;
   background: var(--well);
   border-color: var(--line);
@@ -1591,16 +2079,6 @@ h2 {
 
 .inst-item.active .glyph {
   opacity: 1;
-}
-
-/* The chain cards step off the well rather than sitting flat in it. */
-#device-chain .device {
-  background: linear-gradient(180deg, var(--panel-2) 0%, var(--well) 92%);
-}
-
-/* The first card in the chain is the sound itself: a warm edge says so. */
-#device-chain .device:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 /* A card's icon: enough shape to tell a filter from a gate at a glance. */
@@ -1715,12 +2193,229 @@ input[type='radio'] {
 
 /* ------------------------------------------------------------------- mixer */
 
-/* One row per track: its number, the fader, and the fader's level in dB. The
-   right aside is narrow, so the fader is the only thing that grows. */
-.mixer-list {
+/* The mixer board in the centre workspace: one card per strip, scrolling
+   sideways like Daruma Native's mixer. */
+#mixer-board {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  background: var(--bg);
+}
+
+#mixer-board[hidden] {
+  display: none;
+}
+
+body.mixer-view #pattern-toolbar,
+body.mixer-view #block-bar,
+body.mixer-view #pattern-wrap {
+  display: none;
+}
+
+.mixer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.mixer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mixer-title::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.mixer-counts {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.mixer-hint {
+  color: var(--dim-2);
+  font-size: 9.5px;
+}
+
+.mixer-solo-badge {
+  color: var(--solo-text);
+  background: var(--solo-bg);
+  border-color: var(--solo-line);
+}
+
+#mixer-rack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  overflow: auto;
+}
+
+.mixer-group {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.mix-strip {
+  flex: 0 0 136px;
+  width: 136px;
+  min-height: 440px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px;
+}
+
+.mix-strip.sel {
+  border-color: var(--sel-line);
+}
+
+.mix-strip--master,
+.mix-strip--vca {
+  flex-basis: 112px;
+  width: 112px;
+}
+
+.mix-strip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+
+.mix-strip-bar {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 1px;
+}
+
+.mix-strip-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.mix-strip-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mix-strip .mix-row {
+  gap: 4px;
+}
+
+.mix-strip .mix-name {
+  width: 32px;
+  flex: 0 0 32px;
+  font-size: 9.5px;
+  color: var(--dim-2);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.mix-strip .mix-val {
+  width: 28px;
+  flex: 0 0 28px;
+  font-size: 9.5px;
+}
+
+.mix-strip input[type='range'] {
+  min-width: 0;
+}
+
+.mix-select-row .mix-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  padding: 1px 2px;
+  font-size: 10.5px;
+}
+
+.mix-pills {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.mix-pill {
+  min-width: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.mix-pill:hover {
+  background: var(--btn-bg-hover);
+  color: var(--bright);
+}
+
+.mix-pill.mute.on {
+  background: var(--mute-bg);
+  border-color: var(--mute-line);
+  color: var(--mute-text);
+}
+
+.mix-pill.solo.on {
+  background: var(--solo-bg);
+  border-color: var(--solo-line);
+  color: var(--solo-text);
+}
+
+.mix-section-label {
+  margin-top: 3px;
+  color: var(--dim-2);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mix-strip .mix-check {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.mix-fader {
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px solid var(--line-soft);
 }
 
 .mix-row {
@@ -1749,24 +2444,6 @@ input[type='radio'] {
   font-size: 11px;
 }
 
-/* The VCA faders sit under the track faders, separated like a second bank. */
-.mix-bank-label {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line-soft);
-  color: var(--text-2);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-#vca-list {
-  margin-top: 2px;
-  padding-top: 0;
-  border-top: 0;
-  scroll-margin-block: 12px;
-}
-
 /* The guide's mixer step scrolls to the VCA bank and marks it briefly. */
 @keyframes vca-focus {
   from {
@@ -1774,37 +2451,20 @@ input[type='radio'] {
     box-shadow: inset 0 0 0 1px var(--accent-line);
   }
   to {
-    background: transparent;
+    background: var(--panel);
     box-shadow: inset 0 0 0 1px transparent;
   }
 }
 
-#vca-list.tutorial-focus {
-  border-radius: 3px;
+#vca-list.tutorial-focus .mix-strip {
   animation: vca-focus 1.8s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #vca-list.tutorial-focus {
+  #vca-list.tutorial-focus .mix-strip {
     animation: none;
     background: var(--accent-bg);
   }
-}
-
-/* A custom VCA name sits above its slot, using the full width without taking
-   room from the fader. The tooltip keeps the full name if it is still long. */
-.vca-caption {
-  margin-top: 2px;
-  color: var(--text-2);
-  font-size: 10px;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-#vca-list .mix-row {
-  margin-top: 1px;
 }
 
 .mix-name {
@@ -1813,31 +2473,6 @@ input[type='radio'] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Folds, so the sends, the VCAs and four returns fit the narrow aside without
-   pushing the clock off the screen. */
-.mix-fold {
-  margin-top: 6px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.mix-fold > summary {
-  cursor: pointer;
-  color: var(--text-2);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.mix-fold > summary:hover {
-  color: var(--text);
-}
-
-.mix-fold > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .mix-check {
@@ -1853,15 +2488,6 @@ input[type='radio'] {
   min-width: 0;
   font-size: 11px;
   padding: 1px 2px;
-}
-
-/* A small button inside a panel heading, for one-shot actions like clearing solos. */
-.panel-btn {
-  margin-left: 6px;
-  padding: 1px 5px;
-  font-size: 10px;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .export-opt {
@@ -2649,10 +3275,6 @@ input[type='radio'] {
   line-height: 1.5;
 }
 
-.welcome-box h3 {
-  margin: 18px 0 8px;
-}
-
 .welcome-recover {
   display: flex;
   align-items: center;
@@ -2709,109 +3331,6 @@ input[type='radio'] {
   line-height: 1;
 }
 
-.welcome-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px;
-}
-
-.welcome-action {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 11px 13px;
-  text-align: left;
-  border-radius: 6px;
-}
-
-.welcome-action b {
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.welcome-action span {
-  color: var(--dim);
-  font-size: 10.5px;
-}
-
-.welcome-action:hover {
-  border-color: var(--accent);
-}
-
-.welcome-action:disabled,
-.welcome-recent:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.welcome-recents {
-  max-height: 196px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
-}
-
-.welcome-recent {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 11px;
-  border: 0;
-  border-bottom: 1px solid var(--line-soft);
-  border-radius: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.welcome-recent:last-child {
-  border-bottom: 0;
-}
-
-.welcome-recent:hover {
-  background: var(--panel-2);
-}
-
-.welcome-recent-copy {
-  min-width: 0;
-}
-
-.welcome-recent b {
-  display: block;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.welcome-recent small {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--dim);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.welcome-recent .recent-when {
-  flex: none;
-  margin-left: auto;
-  color: var(--dim-2);
-  font-size: 10px;
-}
-
-.welcome-empty {
-  padding: 11px 12px;
-  color: var(--dim);
-  font-size: 11px;
-}
-
 .welcome-foot {
   display: flex;
   align-items: center;
@@ -2826,10 +3345,6 @@ input[type='radio'] {
   line-height: 1.45;
 }
 
-.welcome-foot button {
-  flex: none;
-}
-
 @media (max-width: 620px) {
   .welcome-head {
     gap: 12px;
@@ -2838,15 +3353,6 @@ input[type='radio'] {
   .welcome-mark {
     width: 60px;
     height: 60px;
-  }
-
-  .welcome-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .welcome-foot {
-    align-items: flex-start;
-    flex-direction: column;
   }
 }
 
@@ -2941,6 +3447,73 @@ input[type='radio'] {
 
 /* ------------------------------------------------------------------ pattern */
 
+/* Workspace tabs sit above the pattern toolbar, in the same panel colour. */
+#workspace-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  flex: 0 0 auto;
+  padding: 8px 12px 4px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+#workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+#workspace-tabs .tb-btn {
+  position: relative;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#workspace-tabs .tb-btn:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--bright);
+}
+
+#workspace-tabs .tb-btn.view-btn.on {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--bright);
+}
+
+#workspace-tabs .tb-btn.view-btn.on::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.workspace-meta {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+#workspace-head .arranger-only {
+  margin-left: 2px;
+}
+
 #pattern-toolbar {
   display: flex;
   /* The toolbar is wider than the centre column at the window's own default
@@ -2950,8 +3523,8 @@ input[type='radio'] {
   align-items: center;
   gap: 5px 10px;
   padding: 6px 12px;
-  background: var(--panel-2);
-  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-soft);
   flex: 0 0 auto;
 }
 
@@ -2964,7 +3537,7 @@ input[type='radio'] {
   align-items: center;
   gap: 4px 6px;
   padding: 4px 12px;
-  background: var(--panel);
+  background: var(--panel-2);
   border-bottom: 1px solid var(--line-soft);
   font-size: 12px;
   color: var(--dim);
@@ -3696,7 +4269,7 @@ body.arranger .arranger-only {
   align-items: center;
   gap: 10px;
   padding: 5px 12px;
-  background: var(--well);
+  background: var(--panel);
   border-top: 1px solid var(--line);
   font-size: 10.5px;
   /* What the app just did is the one line in the window that must be readable. */
@@ -4186,19 +4759,40 @@ code {
     flex-basis: 250px;
   }
   #right {
-    width: 158px;
-    flex-basis: 158px;
+    width: 286px;
+    flex-basis: 286px;
+  }
+  .project-title,
+  .project-file {
+    max-width: 180px;
   }
 }
 
-/* Below this the two side columns would squeeze the pattern editor to zero
-   width; drop the order list rather than render an unusable grid. */
+/* Below this the rails shrink further instead of squeezing the pattern editor
+   out of the window. */
 @media (max-width: 900px) {
   #left {
-    width: 216px;
-    flex-basis: 216px;
+    width: 224px;
+    flex-basis: 224px;
   }
   #right {
+    width: 248px;
+    flex-basis: 248px;
+  }
+  .project-file {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  #left {
+    display: none;
+  }
+  #right {
+    width: 226px;
+    flex-basis: 226px;
+  }
+  .brand-text {
     display: none;
   }
 }
@@ -5251,8 +5845,8 @@ code {
 }
 
 /* The Voice card's figure is shorter than the standalone one, so the card fits
-   the default dock at a 1440×875 window — with the Model row at full height —
-   instead of overflowing it by a few pixels. */
+   the default inspector at a 1440×875 window — with the Model row at full
+   height — instead of overflowing it by a few pixels. */
 .scope-lissa.voice-figure {
   flex: 0 0 104px;
   height: 104px;
@@ -6278,6 +6872,15 @@ body.native-shell .menu-only {
   min-height: 260px;
 }
 
+.studio-body.hidden,
+.studio-load.hidden {
+  display: none;
+}
+
+.studio-load .cpu-panel {
+  max-width: 560px;
+}
+
 .studio-copy {
   max-width: 74ch;
   line-height: 1.55;
@@ -6764,7 +7367,7 @@ body.native-shell .menu-only {
 /* ----------------------------------------------------- interface languages */
 
 .prefs-version {
-  margin: 18px 0 2px;
+  margin: 12px 0 2px;
   color: var(--dim);
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -6940,4 +7543,685 @@ html[dir='rtl'] input[type='search'] {
 
 .studio-ps {
   margin-top: 8px;
+}
+
+/* -------------------------------------------------- native interface parity */
+
+/* The Tauri window follows Daruma Native's shell: two-row top bar, pill
+   toggles, start-screen cards, a tab strip with a READY pill, accent card
+   headings and a footer with the host state. Web-only controls keep their IDs
+   and stay in the DOM (shortcuts and menus still reach them) but are hidden. */
+
+/* Controls that exist only in the browser app stay in the browser; the Tauri
+   window hides them to match the native shell. */
+body.native-shell .native-hide,
+body.native-shell .titlebar-extra,
+body.native-shell #tutorial-guide,
+body.native-shell .pat-extra {
+  display: none !important;
+}
+
+/* Web-only pattern tools sit quieter beside the native toolbar buttons. */
+.pat-extra {
+  opacity: 0.72;
+}
+
+.pat-extra:hover {
+  opacity: 1;
+}
+
+.tb-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
+#titlebar {
+  min-height: 46px;
+  gap: 8px;
+}
+
+.titlebar-actions {
+  gap: 5px;
+}
+
+.topbar-btn {
+  padding: 3px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.topbar-btn:disabled {
+  opacity: 0.45;
+}
+
+/* --- transport: one flat row in the native order --- */
+#transport {
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  border-top: 0;
+}
+
+.tsep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
+#transport .tgroup {
+  gap: 5px;
+}
+
+#transport .tgroup label {
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#transport input[type='number'] {
+  width: 46px;
+  padding: 2px 5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#transport .play {
+  min-width: 54px;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#transport .play:hover {
+  background: var(--accent-bg);
+}
+
+#transport .play.on {
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+  color: var(--bright);
+}
+
+#transport .step-btn {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+#transport .oct-input {
+  width: 34px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+#transport .oct-input:focus {
+  border-color: var(--accent);
+  background: var(--input-bg);
+}
+
+/* Pill toggles: accent EDIT, cyan FOLLOW, green LOOP, yellow PAT LOOP. */
+.toggle.pill {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.toggle.pill:hover {
+  border-color: var(--btn-line-hover);
+  color: var(--bright);
+}
+
+#btn-edit.on {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  border-color: var(--accent);
+  color: var(--bright);
+}
+
+#btn-follow.on {
+  background: color-mix(in srgb, var(--accent-2) 30%, transparent);
+  border-color: var(--accent-2);
+  color: var(--bright);
+}
+
+#btn-loop-song.on {
+  background: color-mix(in srgb, var(--ok) 32%, transparent);
+  border-color: var(--ok);
+  color: var(--bright);
+}
+
+#btn-loop-pat.on {
+  background: color-mix(in srgb, var(--meter-b) 30%, transparent);
+  border-color: var(--meter-b);
+  color: var(--bright);
+}
+
+#btn-midi-rec {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+#btn-midi-rec.on {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--bright);
+}
+
+.master-group {
+  flex: 1 1 160px;
+  min-width: 150px;
+}
+
+.master-group #in-master {
+  flex: 1 1 70px;
+  min-width: 60px;
+  width: auto;
+  max-width: 110px;
+}
+
+.master-db {
+  color: var(--dim);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#transport #master-meter {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 9px;
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+}
+
+#transport #master-meter i {
+  background: var(--ok);
+}
+
+.transport-clock {
+  flex: 0 0 auto;
+  gap: 10px !important;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.transport-clock b {
+  color: inherit;
+  font-weight: 700;
+}
+
+.clock-pos {
+  white-space: pre;
+}
+
+.clock-time {
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.clock-time b {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+#transport:has(#btn-play.on) .clock-pos b {
+  color: var(--accent);
+}
+
+/* --- workspace tabs: filled active tab, no underline, READY pill --- */
+#workspace-head {
+  padding: 7px 12px 5px;
+  border-bottom-color: var(--line-soft);
+}
+
+#workspace-tabs .tb-btn {
+  padding: 4px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#workspace-tabs .tb-btn.view-btn.on,
+#workspace-tabs .tb-btn.workspace-tab.on {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--bright);
+}
+
+#workspace-tabs .tb-btn.view-btn.on::after {
+  display: none;
+}
+
+.workspace-ready {
+  margin-left: 4px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--dim);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.workspace-ready.playing {
+  background: var(--accent-bg);
+  color: var(--bright);
+}
+
+/* --- pattern toolbar: native first row, AUTO row below, status at the end --- */
+#pattern-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 12px;
+}
+
+.pat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+  min-width: 0;
+}
+
+.pat-row label {
+  color: var(--dim);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pat-row select {
+  min-width: 0;
+  max-width: 210px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+}
+
+.pat-row #sel-auto {
+  min-width: 170px;
+}
+
+#pattern-toolbar .tb-btn {
+  height: 22px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+
+#pattern-toolbar .tb-btn.with-icon {
+  padding-left: 5px;
+}
+
+#status-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+}
+
+/* --- status footer: dot, message, file name, host state --- */
+#statusbar {
+  gap: 7px;
+  padding: 5px 12px;
+  color: var(--text-2);
+}
+
+.status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim-2);
+}
+
+.status-dot.ok {
+  background: var(--ok);
+}
+
+.status-dot.bad {
+  background: var(--accent);
+}
+
+.status-file {
+  color: var(--dim);
+}
+
+.status-sep {
+  color: var(--dim-2);
+}
+
+.host-status {
+  color: var(--dim-2);
+}
+
+.host-status.online {
+  color: var(--ok);
+}
+
+/* --- instrument inspector: native cards with accent headings --- */
+#inst-dock-card {
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+#device-chain {
+  gap: 8px;
+}
+
+.device {
+  border-radius: 12px;
+  border-color: var(--line-soft);
+  background: var(--panel);
+}
+
+.device-head {
+  padding: 8px 10px 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.device-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.device-name::before {
+  content: '';
+  flex: none;
+  width: 3px;
+  height: 11px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.device-body {
+  padding: 4px 10px 9px;
+}
+
+.card-section {
+  margin: 9px 0 3px;
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.card-section::before {
+  content: '';
+  flex: none;
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.card-section::after {
+  display: none;
+}
+
+#inst-dock .param .val {
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--text);
+}
+
+/* --- start screen: the native welcome card, three start cards in a row --- */
+.modal:has(.welcome-box) {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: none;
+}
+
+.modal-box.welcome-box {
+  width: min(900px, calc(100vw - 48px));
+  max-width: 900px;
+  padding: 22px 30px 20px;
+  border-radius: 20px;
+  border-color: var(--line);
+  background: var(--panel);
+  overflow: visible;
+  box-shadow:
+    0 0 0 4px rgba(0, 0, 0, 0.2),
+    0 0 0 10px rgba(0, 0, 0, 0.11),
+    0 0 0 18px rgba(0, 0, 0, 0.06),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.modal-box.welcome-box::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 34px;
+  width: 72px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.modal-box.welcome-box > .welcome-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  padding: 3px 10px;
+  border: 1px solid var(--btn-line);
+  border-radius: 5px;
+  background: var(--btn-bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.welcome-head {
+  align-items: flex-start;
+  gap: 16px;
+  margin: 6px 0 10px;
+}
+
+.welcome-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 196px;
+  height: 196px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.welcome-mark img {
+  width: 164px;
+  height: 164px;
+}
+
+.welcome-copy {
+  padding-top: 8px;
+}
+
+.modal-box .welcome-kicker {
+  margin-bottom: 2px;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.23em;
+}
+
+.welcome-copy h2 {
+  margin: 0 0 4px;
+  color: var(--bright);
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  line-height: 1.05;
+}
+
+.welcome-sub {
+  margin-bottom: 10px;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.modal-box .welcome-copy p {
+  max-width: 560px;
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.welcome-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.welcome-chip {
+  padding: 2px 8px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.chip-accent {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.chip-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.chip-solo {
+  background: var(--solo-bg);
+  color: var(--solo-text);
+}
+
+.welcome-rule {
+  height: 1px;
+  margin: 8px 0 10px;
+  background: var(--line-soft);
+}
+
+.welcome-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.welcome-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 132px;
+  padding: 11px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 25%, var(--panel-2));
+}
+
+.welcome-badge {
+  padding: 2px 7px;
+  border-radius: 9px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.badge-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.badge-solo {
+  background: var(--solo-bg);
+  color: var(--solo-text);
+}
+
+.badge-accent {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.welcome-card-title {
+  color: var(--bright);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.welcome-card-desc {
+  flex: 1;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.welcome-card .tbtn {
+  padding: 3px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.welcome-card .tbtn.primary {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.welcome-card .tbtn:hover {
+  border-color: var(--accent);
+}
+
+.welcome-foot {
+  justify-content: flex-start;
+  margin-top: 10px;
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+@media (max-width: 720px) {
+  .welcome-cards {
+    grid-template-columns: 1fr;
+  }
 }

@@ -1352,6 +1352,7 @@ impl NativeApp {
                 None
             };
             let mut power_changed = false;
+            let mut detach_lissajous = false;
             let mut act: Option<FxAction> = None;
             let plugin_slot = super::plugins::plugin_slot_of(&self.project, idx, di);
             let mut want_editor = false;
@@ -1404,6 +1405,13 @@ impl NativeApp {
                         }
                         if btn(ui, "Up", false).clicked() && di > 0 {
                             act = Some(FxAction::Up);
+                        }
+                        if kind == "lissajous"
+                            && btn(ui, "Pop", false)
+                                .on_hover_text("Detach the figure into a window you can resize")
+                                .clicked()
+                        {
+                            detach_lissajous = true;
                         }
                     });
                 });
@@ -1642,6 +1650,9 @@ impl NativeApp {
                     }
                 }
             });
+            if detach_lissajous {
+                self.open_lissajous_window(idx, di);
+            }
             if changed {
                 chain_changed = true;
             }

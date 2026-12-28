@@ -431,7 +431,11 @@ fn probe_one(exe: &Path, bundle: &Path) -> Probe {
 }
 
 fn probe_one_with(exe: &Path, bundle: &Path, timeout: std::time::Duration) -> Probe {
-    let child = std::process::Command::new(exe)
+    // An Intel-only bundle is probed by the x86_64 probe under Rosetta, so the
+    // list stays the same whichever slice this host runs as.
+    let binary = clap_paths::binary_in(bundle);
+    let mut cmd = crate::arch::probe_command(exe, binary.as_deref());
+    let child = cmd
         .arg("--clap-probe")
         .arg(bundle)
         .stdout(std::process::Stdio::piped())

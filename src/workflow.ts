@@ -161,7 +161,7 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
     title: 'Mix, save and export',
     lead: 'The last decision is what leaves the app.',
     body: [
-      'The Mixer panel holds a fader for every track and VCA, the selected track’s strip and four return buses. Solos, mutes and solo-safe are part of the song; Clear solos is there for the one left on in a track you cannot see.',
+      'The Mixer tab in the centre holds a strip for the master, every track and VCA, and the four return buses. Each track strip carries its fader, mute and solo, VCA group, voice count, sends and solo-safe. Solos, mutes and solo-safe are part of the song; Clear solos is there for the one left on in a track you cannot see.',
       'Save writes a .drmi project with the samples inside. Save As chooses a folder and name; the same base name is used by the export sheet.',
       'Export writes the project, a Standard MIDI file and a WAV bounce. The native host is required for the bounce; the sheet says so before anything is written.',
     ],
@@ -226,7 +226,8 @@ export const MANUAL_REFERENCE: ManualSection[] = [
     title: 'Instruments, effects and mixer',
     body: [
       'Each instrument has a Sound source, a Voice, and an ordered device chain of effects. Devices can repeat; the chain processes in order. The Voice is a Plaits engine or a vector figure, which draws its shape in stereo. The Voice card draws the engine: the wavetable is a perspective stack of its real frames at the current HARMONICS and TIMBRE, and dragging it across sets MORPH while dragging up sets TIMBRE. HARMONICS sweeps the four banks forward and back, TIMBRE picks the row and MORPH the column. The additive engine shows its partials, the drums their bodies, and the other engines show figures for the macros that shape them. Philtermangler provides the filter shapes and pad; kijambiya provides Alligator’s three parallel filtered channels and pattern player; Sidechain provides the ducking; and Scopes and Lissajous provide the figures.',
-      'The Mixer has track faders, VCA groups, a selected-track strip with sends, and four return buses with their own filter, gain and pan. Track mute and solo decide audibility; the gate both engines use is the same one the mixer shows.',
+      'The Mixer tab in the centre holds a master strip, a strip for every track (fader, mute, solo, VCA group, voice count, sends and solo-safe), VCA groups and four return buses with their own filter, gain and pan. Track mute and solo decide audibility; the gate both engines use is the same one the mixer shows.',
+      'The Load tab in Studio shows a CPU estimate per track and the real master headroom, and holds Freeze and Unfreeze for the selected track.',
       'A hosted plugin renders its own audio, so its internal controls are not part of the built-in chain. ⌘P opens the plugin browser; the plugin’s own editor can open as a separate window.',
       'A sample instrument’s zones are key ranges over the sample bank. Edit opens the waveform: select a range, then slice it in equal spans or at transients found by the RMS rise. Slice to instrument makes a new sampler whose consecutive degrees play the slices, starting at the current octave; the source sample and instrument stay unchanged.',
     ],
@@ -260,7 +261,7 @@ export const KEYMAP_GROUPS: KeymapGroup[] = [
   {
     title: 'View and modulation',
     rows: [
-      { keys: '⌘1 / ⌘2 / ⌘3', action: 'Pattern / arranger / vertical piano scroll' },
+      { keys: '⌘1 / ⌘2 / ⌘3 / ⌘4', action: 'Pattern / arranger / vertical piano scroll / mixer' },
       { keys: 'Alt+F', action: 'Tracker focus: hide or show the tuning and order rails' },
       { keys: 'Alt+P', action: 'Open the piano scroll, or return to the pattern' },
       { keys: '⌘⌥V', action: 'Toggle the vertical arranger' },

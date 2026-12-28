@@ -731,10 +731,11 @@ pub fn scan() -> Vec<Vst3Info> {
     let exe = std::env::current_exe().unwrap_or_default();
     let mut out = Vec::new();
     for bundle in bundles() {
-        let output = std::process::Command::new(&exe)
-            .arg("--vst3-probe")
-            .arg(&bundle)
-            .output();
+        // An Intel-only bundle is probed by the x86_64 probe under Rosetta, so
+        // the list stays the same whichever slice this host runs as.
+        let binary = binary_in(&bundle);
+        let mut cmd = crate::arch::probe_command(&exe, binary.as_deref());
+        let output = cmd.arg("--vst3-probe").arg(&bundle).output();
         match output {
             Ok(o) if o.status.success() => {
                 let text = String::from_utf8_lossy(&o.stdout);

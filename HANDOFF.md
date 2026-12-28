@@ -642,6 +642,33 @@ The helper is itself unsigned and quarantined, so the user has to right-click it
 and choose Open once (or use System Settings → Privacy & Security → Open Anyway).
 That approval is unavoidable without a Developer ID. The image is not notarized.
 
+### Intel-only plugins and the Rosetta host
+
+On Apple silicon the audio host starts natively. Scans stay the same whichever
+host runs: `native/src/arch.rs` reads a bundle's slices with `lipo -archs` and
+runs its probe child as the slice the bundle carries — `/usr/bin/arch -x86_64`
+under Rosetta for an Intel-only CLAP or VST3, the native `arch -arm64` for an
+arm64-only bundle when the host is Rosetta — so the browser lists both kinds.
+Loading an Intel-only plugin into the arm64 host fails in `dlopen` with an
+architecture error. The host flags the `assign` reply (only on failure) and the
+`fxins` reply with `intel: true`. The Tauri page then calls `host_arch intel`,
+and `onHostRestarted` re-scans, restores the song and chains, and loads the
+plugin on the Rosetta host. Daruma Native (`native-app/`) does the switch
+itself: `host_proc.rs` stops the host by the `pid` in its `hello` reply and
+starts it through `/usr/bin/arch -x86_64`; the link worker reconnects and
+`sync_host_session` resends the session. `scripts/build-native-app.sh` builds
+both slices and lipos `native/target/release/edo-host`, so the app bundle's host
+is universal; the Rosetta probe needs that universal binary (`arch -x86_64` on
+an arm64-only copy fails). An Intel-only AU still loads natively (macOS serves
+it out of process) and uses the switch only for its editor, as before. Rosetta
+must be installed; without it the switch refuses and the status line says so.
+Measured on this Mac: Daruma Native `--open` with an instrument on LIRA-8's
+Intel-only VST3 (`vst3:/Library/Audio/Plug-Ins/VST3/LIRA-8.vst3|…`) connected
+to the arm64 host, the host failed with the wrong-architecture `dlopen` error,
+the app started pid 19242 under Rosetta on 8766, the host log read
+`loaded 'LIRA-8' into instrument 0`, and `vmmap` showed the Rosetta runtime.
+The browser listed LIRA-8 VST3i beside the AU after the scan.
+
 ### Free Gumroad listing (0.3.1 live)
 
 The free Gumroad listing, product ID `DX-SJOoTZgxFqtEwWcPtDQ==`, is saved in

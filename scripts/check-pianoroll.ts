@@ -15,11 +15,15 @@ import {
   retriggerGate,
   startResizeHolds,
 } from '../src/pattern';
+import { Sequencer, type Msg } from '../src/sequencer';
+import { voicesNeededAt } from '../src/timing';
 import {
   attackRowOnClick,
   barAtPoint,
+  dragScrollRow,
   drawArmed,
   drawnEnd,
+  movePreviewSpan,
   planStartPlacement,
   timeEdgeAt,
   type Bar,
@@ -36,6 +40,7 @@ import {
   normaliseCell,
   trackVoices,
   type Pattern,
+  type Song,
 } from '../src/song';
 
 let failed = 0;
@@ -314,6 +319,13 @@ function eventPattern(): Pattern {
       close(barEndAt(swingPat, 0, 31, swingSong), swingProjection!.end) &&
       barEndAt(swingPat, 0, 31, swingSong) <= 32 + 1e-9,
   );
+  // Scrollbar dragging moves by pointer distance, so pressing a rounded thumb
+  // on a very tall pattern never jumps to the next row.
+  check('a scrollbar press keeps its row', dragScrollRow(1, 0, 595, 993) === 1);
+  check('a scrollbar drag follows the pointer', dragScrollRow(10, 20, 100, 50) === 20);
+  check('a scrollbar drag clamps at the top', dragScrollRow(2, -100, 100, 50) === 0);
+  check('a scrollbar drag clamps at the bottom', dragScrollRow(48, 500, 100, 50) === 50);
+  check('a scrollbar without travel stays at zero', dragScrollRow(9, 20, 0, 50) === 0);
 }
 
 {
@@ -361,7 +373,8 @@ function eventPattern(): Pattern {
   chorded.rows[4]![0]!.note = 0;
   chorded.rows[4]![0]!.chord = [4];
   chorded.rows[12]![0]!.note = 8;
-  check('a held chord keeps every voice', gateBeforeAdd(chorded, 0, 8, song)?.len === 48);
+  const heldChord = gateBeforeAdd(chorded, 0, 8, song);
+  check('a held chord keeps every voice', heldChord?.len === 48);
   const target = makePattern(1, 32, 'gate-target');
   target.rows[4]![0]!.note = 0;
   target.rows[8]![0]!.note = 4;
@@ -409,6 +422,7 @@ function eventPattern(): Pattern {
   chord.rows[4]![0]!.chord = [4];
   chord.rows[12]![0]!.note = 8;
   check('a full source chord still holds the bar above', gateBeforeAdd(chord, 0, 8, full)?.len === 48);
+  check('a chord at the track voice limit is still held', gateBeforeAdd(chord, 0, 8, full)?.len === 48);
   const gateCell = emptyCell();
   gateCell.note = 0;
   const undoGate = pinGate(gateCell, 48);
@@ -571,6 +585,64 @@ function eventPattern(): Pattern {
 }
 
 {
+  // The drag ghost must show the bar that the drop really produces: a carried
+  // explicit gate, the destination's timing when joining a chord, and the next
+  // event after the new row when a chord leaves its old row sounding.
+  const song = blankSong(32);
+  song.speed = 6;
+  const pat = makePattern(1, 32, 'move-preview');
+  pat.rows[4]![0]!.note = 4;
+  pat.rows[4]![0]!.len = 24;
+  pat.rows[20]![0]!.note = 9;
+  const gated = movePreviewSpan(pat, 0, 4, 4, 10, song);
+  check('move preview carries an explicit gate', gated?.start === 10 && close(gated.end, 14));
+  delete pat.rows[4]![0]!.len;
+  const plain = movePreviewSpan(pat, 0, 4, 4, 10, song);
+  check('move preview uses the next event without a gate', plain?.start === 10 && close(plain.end, 20));
+  pat.rows[4]![0]!.at = 3;
+  pat.rows[4]![0]!.len = 12;
+  const timed = movePreviewSpan(pat, 0, 4, 4, 10, song);
+  check('move preview carries micro-time', timed !== null && close(timed.start, 10.5) && close(timed.end, 12.5));
+
+  const chordSong = blankSong(32);
+  chordSong.speed = 6;
+  chordSong.tracks[0]!.voices = 2;
+  const chord = makePattern(1, 32, 'move-join');
+  chord.rows[4]![0]!.note = 4;
+  chord.rows[10]![0]!.note = 2;
+  chord.rows[10]![0]!.chord = [3];
+  chord.rows[10]![0]!.len = 12;
+  const join = movePreviewSpan(chord, 0, 4, 4, 10, chordSong);
+  check('move preview joining a chord keeps its timing', join?.start === 10 && close(join.end, 12));
+  chord.rows[10]![0]!.chord = [4];
+  const dup = movePreviewSpan(chord, 0, 4, 4, 10, chordSong);
+  check('move preview onto an existing pitch keeps its bar', dup?.start === 10 && close(dup.end, 12));
+
+  const monoSong = blankSong(32);
+  monoSong.speed = 6;
+  monoSong.tracks[0]!.voices = 1;
+  const monoPat = makePattern(1, 32, 'move-mono');
+  monoPat.rows[4]![0]!.note = 4;
+  monoPat.rows[4]![0]!.len = 24;
+  monoPat.rows[10]![0]!.note = 2;
+  monoPat.rows[10]![0]!.len = 12;
+  const mono = movePreviewSpan(monoPat, 0, 4, 4, 10, monoSong);
+  check('move preview replaces a mono destination and takes its gate', mono?.start === 10 && close(mono.end, 14));
+
+  const early = makePattern(1, 32, 'move-early');
+  early.rows[6]![0]!.note = 2;
+  early.rows[10]![0]!.note = 0;
+  early.rows[20]![0]!.note = 9;
+  const earlier = movePreviewSpan(early, 0, 10, 0, 4, song);
+  check('move preview skips an emptied source row', earlier?.start === 4 && close(earlier.end, 6));
+  early.rows[10]![0]!.chord = [4];
+  early.rows[6]![0] = emptyCell();
+  const kept = movePreviewSpan(early, 0, 10, 0, 4, song);
+  check('move preview keeps a source row that still sounds', kept?.start === 4 && close(kept.end, 10));
+  check('move preview ignores a missing voice', movePreviewSpan(early, 0, 10, 7, 4, song) === null);
+}
+
+{
   // A monophonic track grows to take the new voice. This is the case that used
   // to replace the old note when a chord was clicked into one cell.
   const song = blankSong();
@@ -597,6 +669,76 @@ function eventPattern(): Pattern {
   check('a full cell refuses a new note', addCellNote(cell, track, 8) === 'full');
   check('a full cell keeps every voice', cellNotes(cell).join(',') === before);
   check('a full cell keeps its voice limit', trackVoices(track) === MAX_VOICES);
+}
+
+{
+  // Voice fit: a held source and a target chord (or a single note) count
+  // together, so the write path raises the track limit before playback.
+  const song = blankSong(32);
+  song.speed = 6;
+  const pat = makePattern(1, 32, 'voices-needed');
+  pat.rows[4]![0]!.note = 0;
+  pat.rows[4]![0]!.len = 48; // ends at row 12
+  check('a held source asks for a second voice', voicesNeededAt(pat, 0, 8, 1, song) === 2);
+  check('a chord added under a held source counts both', voicesNeededAt(pat, 0, 8, 2, song) === 3);
+  pat.rows[4]![0]!.chord = [4];
+  check('a held chord plus a target chord counts every voice', voicesNeededAt(pat, 0, 8, 2, song) === 4);
+  check('a gate ending on the row adds no voice', voicesNeededAt(pat, 0, 12, 1, song) === 1);
+  check('a gate ending before the row adds no voice', voicesNeededAt(pat, 0, 20, 1, song) === 1);
+  const full = makePattern(1, 32, 'voices-full');
+  full.rows[0]![0]!.note = 0;
+  full.rows[0]![0]!.len = 600;
+  check('voices clamp at MAX_VOICES', voicesNeededAt(full, 0, 8, 8, song) === MAX_VOICES);
+}
+
+/** Every message from the first `rows` rows, grouped by the row that emitted it. */
+function walkSeq(song: Song, rows: number): Array<{ row: number; frame: number; msgs: Msg[] }> {
+  const seq = new Sequencer(song, 0, 0, 48_000, { loopSong: false, loopPattern: false });
+  const out: Array<{ row: number; frame: number; msgs: Msg[] }> = [];
+  for (let i = 0; i < rows * Math.max(1, song.speed) + 12; i++) {
+    const step = seq.next();
+    if (!step) break;
+    if (step.rowStart) out.push({ row: step.rowStart.row, frame: step.frame, msgs: [] });
+    out.at(-1)?.msgs.push(...step.msgs);
+    if (step.rowStart && step.rowStart.row >= rows - 1) break;
+  }
+  return out;
+}
+
+{
+  // A held chord keeps playing under the new note and under a chord added
+  // later. The early chord cleanup releases only the previous ungated cell's
+  // own gate tokens, never the older held gate.
+  const song = blankSong(32);
+  song.speed = 6;
+  song.chase = false;
+  const pat = song.patterns[0]!;
+  pat.rows[0]![0]!.note = 0;
+  pat.rows[0]![0]!.chord = [4];
+  pat.rows[0]![0]!.len = 96; // rows 0 to 16
+  pat.rows[4]![0]!.note = 7;
+  pat.rows[8]![0]!.note = 11;
+  pat.rows[8]![0]!.chord = [9];
+  const walked = walkSeq(song, 20);
+  const row = (n: number) => walked.find((w) => w.row === n)?.msgs ?? [];
+  const ons = row(0).filter((m) => m.t === 'on' && m.tr === 0);
+  const sourceGate = Number(ons[0]?.gate ?? 0);
+  check('a held chord starts on one positive gate', ons.length === 2 && sourceGate > 0 && ons.every((m) => m.gate === sourceGate));
+  check('a held chord is not cut at the next single note', row(4).every((m) => m.t !== 'off' || m.tr !== 0));
+  const row8Offs = row(8).filter((m) => m.t === 'off' && m.tr === 0);
+  const row4Gate = Number(row(4).find((m) => m.t === 'on' && m.tr === 0)?.gate ?? 0);
+  check(
+    'a chord add clears the previous ungated note by its own gate only',
+    row8Offs.length === 1 && row8Offs[0]?.gate === row4Gate && row4Gate !== 0 && row4Gate !== sourceGate,
+  );
+  check('a held chord is not cut at a new chord', !row8Offs.some((m) => m.gate === sourceGate || m.gate === 0));
+  const sourceOffs = walked.flatMap((w) => w.msgs).filter((m) => m.t === 'off' && m.tr === 0 && m.gate === sourceGate);
+  const row16Frame = walked.find((w) => w.row === 16)?.frame;
+  check('the held chord keeps its one scheduled gate off', sourceOffs.length === 1);
+  check(
+    'the held chord ends on its original end row',
+    row16Frame !== undefined && sourceOffs[0]?.at === row16Frame,
+  );
 }
 
 if (failed > 0) {

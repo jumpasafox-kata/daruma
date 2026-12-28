@@ -1,5 +1,5 @@
 import './style.css';
-import { activeLocale, initI18n, setLocale, t as translate, type Locale } from './i18n';
+import { activeLocale, initI18n, LOCALES, setLocale, t as translate, type Locale } from './i18n';
 import type { TrackerEngine } from './backend';
 import type { MeterState } from './sequencer';
 import { MAX_INSERTS, NativeEngine, type PluginInfo, type PluginParam } from './native';
@@ -155,6 +155,7 @@ import {
   type ScopeScales,
 } from './scopes';
 import { applyTheme, currentThemeId, initTheme, scopeColors, themeGroups, themes } from './theme';
+import { luminance } from './theme-color';
 import {
   MAX_RETURN,
   MAX_VCA,
@@ -660,12 +661,12 @@ const host: PatternHost = {
     updateStatusLine();
     updateBlockBar();
     view.refreshHeads();
-    // The mixer's strip follows the track the cursor is on. Rebuilding the
-    // whole mixer on every arrow key put a few hundred DOM nodes between a
-    // keystroke and the grid's redraw; only a track change can change the strip.
+    // The mixer's selected strip follows the track the cursor is on. Only a
+    // track change can move the highlight, and moving it must not rebuild the
+    // whole rack between a keystroke and the grid's redraw.
     if (mixerSel !== view.cursor.track) {
       mixerSel = view.cursor.track;
-      renderMixer();
+      syncMixerSelection();
     }
     refreshSpiral?.();
   },
@@ -790,6 +791,7 @@ function loadDemo(kind: DemoKind): void {
   // A demo has no file of its own: Save must ask, never write the demo over the
   // project that was open before it.
   sessionPath = null;
+  renderProjectHeader();
   markSessionSaved();
   history.reset(snapshot());
   updateHistoryButtons();
@@ -2314,6 +2316,58 @@ function setStatus(msg: string): void {
   $('status-msg').textContent = msg;
   // Long ones (a saved path, a bounce size) are cut by the footer's width.
   $('status-msg').title = msg;
+  // The footer's dot follows Daruma Native: accent on a problem, green while
+  // playing or connected, quiet otherwise.
+  const dot = document.getElementById('status-dot');
+  if (dot) {
+    const bad = /not reachable|failed|Could not|crashed|disconnected/i.test(msg);
+    const active = engine.playing || nativeEngine.connected || Boolean(document.getElementById('btn-play')?.classList.contains('on'));
+    dot.classList.toggle('bad', bad);
+    dot.classList.toggle('ok', !bad && active);
+  }
+}
+
+/** Master fader readout in dB, as Daruma Native prints it. */
+function syncMasterDb(): void {
+  const el = document.getElementById('master-db');
+  if (!el) return;
+  const g = state.song.masterGain;
+  el.textContent = g <= 0.0001 ? '-∞ dB' : `${(20 * Math.log10(g)).toFixed(1)} dB`;
+}
+
+/** m:ss.t clock for the transport's elapsed / total readout. */
+function fmtClockTime(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const m = Math.floor(s / 60);
+  return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`;
+}
+
+function updateClockTime(): void {
+  const elapsed = document.getElementById('clk-elapsed');
+  if (elapsed) {
+    const running = engine.playing && playClockAt > 0;
+    elapsed.textContent = fmtClockTime(running ? (performance.now() - playClockAt) / 1000 : 0);
+  }
+  const total = document.getElementById('clk-total');
+  if (total) total.textContent = fmtClockTime(songDurationSeconds(state.song));
+}
+
+/** Footer file name and host state, matching Daruma Native's status bar. */
+function updateHostBadge(): void {
+  const host = document.getElementById('host-status');
+  if (host) {
+    const online = nativeEngine.connected;
+    host.textContent = online ? 'edo-host · online' : 'edo-host · offline';
+    host.classList.toggle('online', online);
+  }
+  const file = document.getElementById('status-file');
+  const sep = document.getElementById('status-sep');
+  if (file) {
+    const name = sessionPath ? baseName(sessionPath) : '';
+    file.textContent = name;
+    file.hidden = !name;
+  }
+  if (sep) sep.hidden = !sessionPath;
 }
 
 /**
@@ -2478,6 +2532,31 @@ function revoiceDrifts(): void {
 
 /* ---------------------------------------------------------------- instruments */
 
+function selectInstrument(i: number): void {
+  state.instrument = i;
+  renderInstrumentList();
+  renderInstrumentEditor();
+  view.draw();
+}
+
+/** The inspector's own instrument picker, as in Daruma Native. */
+function syncInstPicker(): void {
+  const pick = document.getElementById('insp-inst') as HTMLSelectElement | null;
+  if (!pick) return;
+  pick.innerHTML = '';
+  state.song.instruments.forEach((inst, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.dataset.noI18n = '';
+    const kind = inst.source === 'sample' ? 'SMP' : 'OSC';
+    opt.textContent =
+      'INST ' + i.toString(16).toUpperCase().padStart(2, '0') + ' · ' + inst.name + ' (' + kind + ')';
+    pick.appendChild(opt);
+  });
+  pick.value = String(state.instrument);
+  pick.onchange = () => selectInstrument(Number(pick.value));
+}
+
 function renderInstrumentList(): void {
   const box = $('inst-list');
   box.innerHTML = '';
@@ -2503,15 +2582,11 @@ function renderInstrumentList(): void {
       b.title = dot.title;
     }
     if (i === state.instrument) b.classList.add('active');
-    b.onclick = () => {
-      state.instrument = i;
-      renderInstrumentList();
-      renderInstrumentEditor();
-      // The automation lane shows the selected instrument's curve.
-      view.draw();
-    };
+    // The automation lane shows the selected instrument's curve.
+    b.onclick = () => selectInstrument(i);
     box.appendChild(b);
   });
+  syncInstPicker();
 }
 
 function slider(
@@ -3787,9 +3862,9 @@ function modDestLabel(dest: number, inst: Instrument): string {
 }
 
 /**
- * One card in the dock's chain. The head carries the device name and, when the
- * card is an insert effect (`index` given), the arrows that reorder it and the
- * cross that removes it.
+ * One card in the instrument inspector's chain. The head carries the device
+ * name and, when the card is an insert effect (`index` given), the arrows that
+ * reorder it and the cross that removes it.
  */
 function deviceCard(
   title: string,
@@ -5381,21 +5456,113 @@ function drawFilterCurve(canvas: HTMLCanvasElement, inst: Instrument): void {
   g.setLineDash([]);
 }
 
-/**
- * The dock head's pointer to the devices past the chain's right edge. A card
- * that is scrolled out of sight is otherwise indistinguishable from a card that
- * was never there, which is exactly what a wide device chain used to look like.
- */
-function syncChainMore(): void {
-  const chain = $('device-chain');
-  const more = $('btn-chain-more') as HTMLButtonElement;
-  const max = chain.scrollWidth - chain.clientWidth;
-  const atEnd = max > 8 && chain.scrollLeft >= max - 8;
-  more.hidden = max <= 8;
-  more.textContent = atEnd ? '‹ Start' : 'More devices ›';
-  more.title = atEnd
-    ? 'Back to the start of the device chain'
-    : 'Devices continue past the right edge of the chain';
+/* ------------------------------------------- rails, inspector tabs and header */
+
+type InstTab = 'sound' | 'fx' | 'mod' | 'sampler';
+const INST_TABS: readonly InstTab[] = ['sound', 'fx', 'mod', 'sampler'];
+const FOLD_KEY = 'edo.folds';
+
+/** Fold state of both side rails and the left cards, shared with the DOM. */
+function readPanelFolds(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(FOLD_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, boolean>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePanelFold(key: string, folded: boolean): void {
+  const folds = readPanelFolds();
+  folds[key] = folded;
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(folds));
+  } catch {
+    // Private browsing can refuse storage; the fold still works this session.
+  }
+}
+
+function redrawForRail(): void {
+  if (typeof view !== 'undefined' && view) {
+    view.resize();
+    view.draw();
+  }
+}
+
+/** Fold or restore the whole left rail: its cards give their width back. */
+function setLeftRailCollapsed(collapsed: boolean, persist = true): void {
+  const rail = document.getElementById('left');
+  if (!rail) return;
+  rail.classList.toggle('rail-collapsed', collapsed);
+  if (persist) writePanelFold('left', collapsed);
+  redrawForRail();
+}
+
+/** Fold or restore the whole right instrument inspector. */
+function setInspectorCollapsed(collapsed: boolean, persist = true): void {
+  const rail = document.getElementById('right');
+  if (!rail) return;
+  rail.classList.toggle('rail-collapsed', collapsed);
+  if (persist) writePanelFold('right', collapsed);
+  redrawForRail();
+}
+
+/** Show one right-inspector page: Sound, FX, Mod or Sampler. */
+function selectInstTab(tab: InstTab, persist = true): void {
+  if (!INST_TABS.includes(tab)) return;
+  const rail = document.getElementById('right');
+  if (rail) rail.dataset.instTab = tab;
+  document.querySelectorAll<HTMLButtonElement>('.inspector-tabs .inst-tab').forEach((btn) => {
+    const on = btn.dataset.instTab === tab;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+  });
+  if (persist) {
+    try {
+      localStorage.setItem('edo.instTab', tab);
+    } catch {
+      // Storage can be unavailable; the tab still switches this session.
+    }
+  }
+}
+
+/** Title, file name and workspace meta in the top bar and view tabs. */
+function renderProjectHeader(): void {
+  const title = state.song.title.trim() || translate('Untitled');
+  const titleEl = document.getElementById('project-title');
+  if (titleEl) {
+    titleEl.textContent = title;
+    titleEl.dataset.noI18n = '';
+  }
+  const fileEl = document.getElementById('project-file');
+  if (fileEl) {
+    fileEl.textContent = sessionPath ? baseName(sessionPath) : translate('unsaved project');
+    fileEl.title = sessionPath ?? '';
+  }
+  updateWorkspaceMeta();
+  updateHostBadge();
+  document.title = `${title} — Daruma`;
+}
+
+function updateWorkspaceMeta(): void {
+  const el = document.getElementById('workspace-meta');
+  if (!el) return;
+  const title = state.song.title.trim() || translate('Untitled');
+  const pat = state.song.patterns[state.patternIndex];
+  el.dataset.noI18n = '';
+  el.textContent = pat ? `${title}  /  ${String(state.patternIndex).padStart(2, '0')} · ${pat.name}` : title;
+  // READY / PLAYING pill at the right of the workspace tabs, as in the native app.
+  const ready = document.getElementById('workspace-ready');
+  if (ready) {
+    const playing = Boolean(document.getElementById('btn-play')?.classList.contains('on'));
+    ready.textContent = playing ? 'PLAYING' : 'READY';
+    ready.classList.toggle('playing', playing);
+  }
 }
 
 /** The instrument panel as a chain: the sound source, then the insert effects. */
@@ -5416,7 +5583,10 @@ function renderInstrumentEditor(): void {
   voiceFace?.dispose();
   voiceFace = null;
   pruneScopeWindows();
-  const title = $('inst-title');
+  const picker = document.getElementById('insp-inst') as HTMLSelectElement | null;
+  const zonesLabel = document.getElementById('inst-zones');
+  const nameInput = document.getElementById('inst-name-input') as HTMLInputElement | null;
+  const colorDot = document.getElementById('inst-color-dot');
 
   // The scopes' canvases are one node that the chain moves into its card. It has
   // to be parked back on the body before the chain is cleared, or emptying the
@@ -5428,18 +5598,69 @@ function renderInstrumentEditor(): void {
   }
 
   box.innerHTML = '';
+  const badge = document.getElementById('inst-badge');
   if (!inst) {
-    title.textContent = '';
+    if (picker) picker.value = '';
+    if (badge) badge.hidden = true;
+    if (zonesLabel) zonesLabel.textContent = '';
+    if (nameInput) {
+      nameInput.value = '';
+      nameInput.disabled = true;
+    }
+    if (colorDot) colorDot.style.background = 'var(--dim-2)';
     return;
   }
   const plugin = state.assignments[state.instrument] ?? '';
   const pluginInfo = plugin ? state.plugins.find((p) => p.id === plugin) : undefined;
   const pluginLabel = plugin ? `${pluginInfo?.name ?? plugin}${pluginInfo ? ` · ${pluginInfo.format}` : ''}` : '';
-  title.textContent = `${state.instrument.toString(16).toUpperCase().padStart(2, '0')} ${inst.name}`;
+  if (picker) picker.value = String(state.instrument);
+  if (nameInput) {
+    if (document.activeElement !== nameInput) nameInput.value = inst.name;
+    nameInput.disabled = false;
+  }
+  if (colorDot) colorDot.style.background = instrumentColor(state.instrument);
+  if (badge) {
+    badge.hidden = false;
+    if (plugin) {
+      badge.textContent = pluginInfo?.format ?? translate('Plugin');
+      badge.setAttribute('data-no-i18n', '');
+      badge.className = 'badge ' + 'plugin';
+    } else {
+      badge.removeAttribute('data-no-i18n');
+      badge.textContent = inst.source === 'sample' ? 'SAMPLER' : 'OSCILLATOR';
+      badge.className = 'badge ' + (inst.source === 'sample' ? 'sampler' : 'osc');
+    }
+  }
+  if (zonesLabel) {
+    const zones = inst.zones?.length ?? 0;
+    zonesLabel.textContent = `${zones} zone${zones === 1 ? '' : 's'}`;
+  }
 
-  // Only a plugin instrument has an editor window to open.
-  const windowBtn = $('btn-inst-window');
-  windowBtn.style.display = plugin ? '' : 'none';
+  // One page per inspector tab. CSS shows only the page the rail's
+  // data-inst-tab names, so a tab switch costs no rebuild.
+  const page = (tab: InstTab): HTMLElement => {
+    const el = div('insp-page');
+    el.dataset.tab = tab;
+    box.appendChild(el);
+    return el;
+  };
+  const soundPage = page('sound');
+  const fxPage = page('fx');
+  const modPage = page('mod');
+  const samplerPage = page('sampler');
+
+  /* --------------------------------------------------------------- sampler */
+  if (plugin) {
+    const note = div('insp-empty');
+    note.textContent = 'A plugin renders this instrument. Sample zones apply to sampler instruments only.';
+    samplerPage.appendChild(note);
+  } else if (inst.source === 'sample') {
+    renderSampleZones(samplerPage, inst, state.instrument);
+  } else {
+    const note = div('insp-empty');
+    note.textContent = 'No zones yet — choose “Samples (zones)” as the sound source to start a sampler instrument.';
+    samplerPage.appendChild(note);
+  }
 
   /* ---------------------------------------------------------- sound source */
   const sound = deviceCard(
@@ -5451,22 +5672,6 @@ function renderInstrumentEditor(): void {
   // The Sound card is the widest in the chain: it carries the two pictures
   // beside their sliders, and those rows need the room to stay usable.
   sound.card.classList.add('device-wide');
-
-  const nameRow = div('param');
-  const nameLabel = document.createElement('label');
-  nameLabel.textContent = 'Name';
-  const nameInput = document.createElement('input');
-  nameInput.type = 'text';
-  nameInput.value = inst.name;
-  nameInput.className = 'wide-input';
-  nameInput.oninput = () => {
-    inst.name = nameInput.value;
-    commit('instrument name', true);
-    renderInstrumentList();
-    $('inst-title').textContent = `${state.instrument.toString(16).toUpperCase().padStart(2, '0')} ${inst.name}`;
-  };
-  nameRow.append(nameLabel, nameInput);
-  sound.body.appendChild(nameRow);
 
   const soundRow = div('param');
   const soundLabel = document.createElement('label');
@@ -5536,6 +5741,16 @@ function renderInstrumentEditor(): void {
   soundSel.className = 'sound-select';
   soundRow.append(soundLabel, soundSel);
   sound.body.appendChild(soundRow);
+  // Plugin browser and test note sit under the source, as in Daruma Native.
+  const sourceTools = div('insp-tools');
+  const browseBtn = button('Plugins…', 'preset');
+  browseBtn.title = 'Browse AU, CLAP, VST3, VST2 and LADSPA plugins for this instrument (⌘P)';
+  browseBtn.onclick = () => openPluginLoader();
+  const testBtn = button('Test', 'preset');
+  testBtn.title = 'Play a C4 with this instrument, to hear what the panel is set to';
+  testBtn.onclick = () => testInstrument();
+  sourceTools.append(browseBtn, testBtn);
+  sound.body.appendChild(sourceTools);
 
   if (plugin) {
     // A plugin instrument says nothing about the internal synth: the oscillator,
@@ -5561,12 +5776,6 @@ function renderInstrumentEditor(): void {
     btnRow.append(editor, paramsBtn, change, internalBtn);
     sound.body.appendChild(btnRow);
   } else {
-    if (inst.source === 'sample') {
-      // A sample instrument is a list of key ranges; the envelope and filter
-      // below still shape whatever the zones play.
-      renderSampleZones(sound.body, inst, state.instrument);
-    }
-
     // Ten controls in one column read as an undifferentiated list, so the card
     // says which of them shape the note, which shape its tone, and which set the
     // level. Glide and Mono stay with the envelope: both are how a note is
@@ -5638,7 +5847,7 @@ function renderInstrumentEditor(): void {
       pushChain();
     });
     // A card has no width until the render returns, so the first paint waits a
-    // frame; a dock resize repaints at the new width.
+    // frame; a rail resize repaints at the new width.
     requestAnimationFrame(() => graphPaint());
     new ResizeObserver(() => graphPaint()).observe(sound.body);
   }
@@ -5657,7 +5866,7 @@ function renderInstrumentEditor(): void {
   });
   sound.body.appendChild(outPair);
 
-  box.appendChild(sound.card);
+  soundPage.appendChild(sound.card);
 
   // The voice: what makes the pitch. A Plaits engine and a vector figure — a
   // stereo oscillator whose two outputs draw the shape — are both voices, so
@@ -5867,7 +6076,7 @@ function renderInstrumentEditor(): void {
       gateHint.textContent = 'Aux blends the second output; Decay and Colour shape the low-pass gate.';
       voice.body.appendChild(gateHint);
     }
-    box.appendChild(voice.card);
+    soundPage.appendChild(voice.card);
   }
 
   /* -------------------------------------------------------- insert devices */
@@ -5895,7 +6104,7 @@ function renderInstrumentEditor(): void {
         missing.innerHTML = '<div class="dim">the scope canvases are missing from this page</div>';
         card.body.appendChild(missing);
       }
-      box.appendChild(card.card);
+      fxPage.appendChild(card.card);
       // The card opens on the scales its device stores, and the pad writes them
       // back here, so a reopened song shows the picture it was left with. Read
       // after the card is in the document: the readout lives inside it.
@@ -6092,7 +6301,8 @@ function renderInstrumentEditor(): void {
         setColourControl(background, look.bg);
         if (crosshairBox.checked !== look.crosshair) crosshairBox.checked = look.crosshair;
       });
-      box.appendChild(card.card);
+      fxPage.appendChild(card.card);
+      fxPage.appendChild(card.card);
       // The grid has no width until its card is in the page, so it is painted
       // once the card is, and again on every drag.
       refreshLissajousControls(dev);
@@ -6132,7 +6342,7 @@ function renderInstrumentEditor(): void {
       paramsBtn.onclick = () => void openPluginParams(state.instrument, insertSlotOf(fxChain(), i));
       row.append(open, paramsBtn);
       card.body.appendChild(row);
-      box.appendChild(card.card);
+      fxPage.appendChild(card.card);
       return;
     }
 
@@ -6304,7 +6514,7 @@ function renderInstrumentEditor(): void {
         '<div class="dim">the host’s own synth runs this chain — the same stages, so what you set above is what you hear</div>';
       card.body.appendChild(note);
     }
-    box.appendChild(card.card);
+    fxPage.appendChild(card.card);
   });
 
   const add = document.createElement('select');
@@ -6325,7 +6535,7 @@ function renderInstrumentEditor(): void {
     add.value = '';
     if (kind) addFx(kind);
   };
-  box.appendChild(add);
+  fxPage.appendChild(add);
 
   /* ------------------------------------------------------ modulation matrix */
   const modCard = deviceCard(
@@ -6695,10 +6905,7 @@ function renderInstrumentEditor(): void {
   if (matrix.routes.some((r) => r.dest === MOD_PLUGIN_PARAM) && !modParamCache.has(state.instrument)) {
     requestParamChoices();
   }
-  box.appendChild(modCard.card);
-  // Measure once the new cards are laid out, then show or hide the head's
-  // pointer to the part of the chain that is past the edge.
-  requestAnimationFrame(syncChainMore);
+  modPage.appendChild(modCard.card);
 }
 
 /* -------------------------------------------------------------------- tuning */
@@ -7179,31 +7386,42 @@ function stepOrderSlot(delta: number): void {
 }
 
 /**
- * The three readings of one song: the pattern editor, the vertical piano scroll,
- * or the linear arranger. Switching keeps the transport, the selection and the
- * song untouched; only the canvas in the centre changes. The roll is not a
- * second editor with its own notes — it edits the same cells the grid draws.
+ * The workspaces in the centre: the pattern editor, the vertical piano roll,
+ * the linear arranger and the mixer. Switching keeps the transport, the
+ * selection and the song untouched; only the centre changes. The roll is not
+ * a second editor with its own notes — it edits the same cells the grid draws.
  */
-function setViewMode(mode: 'pattern' | 'arranger' | 'roll'): void {
+function setViewMode(mode: 'pattern' | 'arranger' | 'roll' | 'mixer'): void {
   const linear = mode === 'arranger';
   const rolling = mode === 'roll';
+  const mixing = mode === 'mixer';
   const wasLinear = document.body.classList.contains('arranger');
   const wasRoll = document.body.classList.contains('roll');
+  const wasMixer = document.body.classList.contains('mixer-view');
   document.body.classList.toggle('arranger', linear);
   document.body.classList.toggle('roll', rolling);
+  document.body.classList.toggle('mixer-view', mixing);
   const pat = $('pattern-canvas') as HTMLElement;
   const lin = $('arranger-canvas') as HTMLElement;
   const rollCanvas = $('roll-canvas') as HTMLElement;
-  pat.hidden = linear || rolling;
-  ($('track-heads') as HTMLElement).hidden = linear || rolling;
+  pat.hidden = linear || rolling || mixing;
+  ($('track-heads') as HTMLElement).hidden = linear || rolling || mixing;
   lin.hidden = !linear;
   rollCanvas.hidden = !rolling;
   const videoDock = document.getElementById('video-dock');
   if (videoDock) videoDock.hidden = !linear;
-  $('btn-view-pattern').classList.toggle('on', !linear && !rolling);
+  const mixerBoard = document.getElementById('mixer-board');
+  if (mixerBoard) mixerBoard.hidden = !mixing;
+  $('btn-view-pattern').classList.toggle('on', !linear && !rolling && !mixing);
   $('btn-view-roll').classList.toggle('on', rolling);
   $('btn-view-arranger').classList.toggle('on', linear);
-  if (linear) {
+  $('btn-view-mixer').classList.toggle('on', mixing);
+  if (mixing) {
+    roll.hide();
+    arranger.hide();
+    renderMixer();
+    setStatus('Mixer — master, track faders, sends, returns and VCA groups');
+  } else if (linear) {
     roll.hide();
     arranger.show();
     arranger.fit();
@@ -7226,7 +7444,7 @@ function setViewMode(mode: 'pattern' | 'arranger' | 'roll'): void {
     arranger.hide();
     roll.hide();
     view.draw();
-    if (wasLinear || wasRoll) {
+    if (wasLinear || wasRoll || wasMixer) {
       ($('pattern-canvas') as HTMLCanvasElement).focus({ preventScroll: true });
       setStatus('Pattern — arrows move, keys write');
     }
@@ -7261,8 +7479,8 @@ function toggleArrangerVertical(): void {
 
 /** Bring the matrix into view without opening a window over the grid. */
 function showModMatrix(): void {
-  const dock = $('inst-dock');
-  if (dock.classList.contains('collapsed')) $('btn-inst-collapse').click();
+  setInspectorCollapsed(false);
+  selectInstTab('mod');
   const focus = (): void => {
     const card = document.getElementById('mod-card');
     if (!card) return;
@@ -7275,8 +7493,7 @@ function showModMatrix(): void {
     setStatus('Modulation in view — the pattern grid keeps the keyboard; Space still runs the transport');
   };
   // A song load can replace the editor in the same tick; wait for its cards.
-  if (document.getElementById('mod-card')) focus();
-  else requestAnimationFrame(() => requestAnimationFrame(focus));
+  requestAnimationFrame(() => requestAnimationFrame(focus));
 }
 
 function renderOrder(): void {
@@ -7340,6 +7557,7 @@ function syncPatternSelect(): void {
   });
   sel.value = String(state.patternIndex);
   syncPatternLength();
+  updateWorkspaceMeta();
 }
 
 /** Keep the Rows field on the selected pattern, including after an undo/load. */
@@ -7564,20 +7782,21 @@ function openTutorialView(target: TutorialView): void {
       studio.show('timing');
       break;
     case 'mixer': {
+      setViewMode('mixer');
       const list = document.getElementById('vca-list');
-      const right = document.getElementById('right');
-      if (list && right) {
+      const rack = document.getElementById('mixer-rack');
+      if (list && rack) {
         // Center the VCA bank in the mixer's own scroller. scrollIntoView can
         // leave this nested panel where it was in some webviews; the explicit
         // offset puts the bank under the eye on every host.
-        const top =
-          right.scrollTop +
-          list.getBoundingClientRect().top -
-          right.getBoundingClientRect().top -
-          (right.clientHeight - list.offsetHeight) / 2;
+        const left =
+          rack.scrollLeft +
+          list.getBoundingClientRect().left -
+          rack.getBoundingClientRect().left -
+          (rack.clientWidth - list.offsetWidth) / 2;
         // Instant, not smooth: some webviews pause smooth scrolling when the
         // window is not focused, leaving this step apparently dead.
-        right.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        rack.scrollTo({ left: Math.max(0, left), behavior: 'auto' });
         list.classList.remove('tutorial-focus');
         // Restart the highlight when the button is pressed again.
         void list.offsetWidth;
@@ -7585,7 +7804,7 @@ function openTutorialView(target: TutorialView): void {
         window.clearTimeout(tutorialMixerTimer);
         tutorialMixerTimer = window.setTimeout(() => list.classList.remove('tutorial-focus'), 1800);
       }
-      setStatus('Mixer — VCA groups above the selected strip');
+      setStatus('Mixer — master, track faders, sends, returns and VCA groups');
       break;
     }
     default:
@@ -7788,6 +8007,7 @@ function renderSongInfo(): void {
   input.value = state.song.title;
   input.oninput = () => {
     state.song.title = input.value;
+    renderProjectHeader();
   };
   titleRow.append(label, input);
   box.appendChild(titleRow);
@@ -7870,22 +8090,93 @@ function renderSongInfo(): void {
   // The mixer is part of the song too, so it is rebuilt wherever the song
   // panel is: a load, an undo and an edit all go through here.
   renderMixer();
+  renderProjectHeader();
 }
 
 /**
- * The mixer: a fader per track, a fader per VCA, the selected track's strip and
- * the four return buses. A track's fader and VCA scale every note on that track
- * — exactly on the internal synth, and on a hosted plugin's single bus by the
- * newest note's track — and they are applied where the voices are summed, so a
- * note that is already sounding follows the drag.
+ * The mixer rack in the centre tab: a master strip, a strip for every track and
+ * VCA, and the four return buses, as Daruma Native lays them out. A track's
+ * fader and VCA scale every note on that track — exactly on the internal synth,
+ * and on a hosted plugin's single bus by the newest note's track — and they are
+ * applied where the voices are summed, so a note that is already sounding
+ * follows the drag.
  */
 let mixerSel = 0;
 
+/** Move the selected-strip border without rebuilding the rack. */
+function syncMixerSelection(): void {
+  const list = $('mixer-list');
+  if (!list) return;
+  const sel = Math.max(0, Math.min(mixerSel, list.children.length - 1));
+  Array.from(list.children).forEach((strip, i) => strip.classList.toggle('sel', i === sel));
+}
+
+/** Keep the master strip in step when the top bar or a learned control changes master gain. */
+function syncMasterStrip(): void {
+  const strip = $('master-strip');
+  if (!strip) return;
+  const input = strip.querySelector<HTMLInputElement>('input[type=range]');
+  const out = strip.querySelector<HTMLElement>('.mix-val');
+  const v = Math.round(state.song.masterGain * 100);
+  if (input) input.value = String(v);
+  if (out) out.textContent = dbText(v / 100);
+}
+
 const dbText = (g: number): string => (g <= 0.001 ? '−∞' : (20 * Math.log10(g)).toFixed(1));
 
+/** Strip colours, in the order Daruma Native draws its track and instrument strips. */
+const STRIP_COLORS = [
+  'var(--accent)',
+  'var(--accent-2)',
+  'var(--pat-inst)',
+  'var(--pat-vol)',
+  'var(--code)',
+  'var(--meter-c)',
+  'var(--ok)',
+  'var(--meter-b)',
+];
+
+function trackStripColor(index: number): string {
+  return STRIP_COLORS[index % STRIP_COLORS.length]!;
+}
+
+/** Same colour order as Daruma Native's instrument dot and track strips. */
+function instrumentColor(index: number): string {
+  return trackStripColor(index * 3 + 1);
+}
+
+/** One mixer strip card: colour bar, title, controls. */
+function mixStrip(parent: HTMLElement, title: string, color: string, extra = ''): HTMLElement {
+  const strip = div(`mix-strip${extra ? ` ${extra}` : ''}`);
+  const head = div('mix-strip-head');
+  const bar = document.createElement('i');
+  bar.className = 'mix-strip-bar';
+  bar.style.background = color;
+  const name = document.createElement('span');
+  name.className = 'mix-strip-title';
+  name.textContent = title;
+  name.title = title;
+  head.append(bar, name);
+  const body = div('mix-strip-body');
+  strip.append(head, body);
+  parent.appendChild(strip);
+  return body;
+}
+
+/** A labelled select row inside a strip. */
+function mixSelectRow(parent: HTMLElement, label: string, select: HTMLSelectElement): void {
+  const row = div('mix-row');
+  row.classList.add('mix-select-row');
+  const name = document.createElement('span');
+  name.className = 'mix-name';
+  name.textContent = label;
+  row.append(name, select);
+  parent.appendChild(row);
+}
+
 /**
- * A compact fader row: a short label, the range, and its value. The right aside
- * is narrow, so every control in the mixer uses this one shape.
+ * A compact fader row: a short label, the range, and its value. Every strip in
+ * the mixer (master, tracks, returns and VCAs) uses this one shape.
  */
 function mixRow(
   parent: HTMLElement,
@@ -7925,12 +8216,165 @@ function mixRow(
 }
 
 function renderMixer(): void {
+  const tracks = state.song.tracks;
+  const buses = state.song.returns ?? [];
+  const vcaList = state.song.vcas ?? [];
+  const counts = document.getElementById('mixer-counts');
+  if (counts) {
+    counts.textContent = `${tracks.length} tracks · ${buses.length} returns · ${vcaList.length} VCA groups`;
+  }
+  const soloBadge = document.getElementById('mixer-solo-badge');
+  if (soloBadge) soloBadge.hidden = !tracks.some((t) => t.solo);
+
+  // Master strip.
+  const master = $('master-strip');
+  master.textContent = '';
+  const masterBody = mixStrip(master, 'Master', 'var(--accent)', 'mix-strip--master');
+  mixRow(
+    masterBody,
+    'Level',
+    0,
+    140,
+    1,
+    Math.round(state.song.masterGain * 100),
+    (v) => dbText(v / 100),
+    'Master level',
+    (v) => {
+      state.song.masterGain = Math.max(0, Math.min(1.4, v / 100));
+      nativeEngine.setMaster(state.song.masterGain);
+      const top = document.getElementById('in-master') as HTMLInputElement | null;
+      if (top) top.value = String(Math.round(state.song.masterGain * 100));
+    },
+    () => commit('master'),
+  );
+
+  // Track strips. Each strip carries the controls the narrow side panel had
+  // (VCA, voices, solo-safe, sends) beside its fader, as Daruma Native does.
   const list = $('mixer-list');
   list.textContent = '';
-  state.song.tracks.forEach((t, i) => {
+  const sel = Math.max(0, Math.min(mixerSel, tracks.length - 1));
+  tracks.forEach((t, i) => {
+    const body = mixStrip(list, `${trackNum(i)} ${t.name}`, trackStripColor(i), i === sel ? 'sel' : '');
+    const pills = div('mix-pills');
+    const mute = button('M', 'mix-pill');
+    mute.classList.add('mute');
+    if (t.freeze ? t.freeze.wasMuted : t.mute) mute.classList.add('on');
+    mute.title = 'Mute this track';
+    mute.setAttribute('aria-pressed', String(t.freeze ? Boolean(t.freeze.wasMuted) : Boolean(t.mute)));
+    mute.onclick = () => {
+      if (t.freeze) t.freeze.wasMuted = !t.freeze.wasMuted;
+      else t.mute = !t.mute;
+      commit(`track ${trackNum(i)} mute`);
+      engine.sendSongState(state.song);
+      view.refreshHeads();
+      renderMixer();
+      cpuPanel?.render();
+    };
+    const solo = button('S', 'mix-pill');
+    solo.classList.add('solo');
+    if (t.solo) solo.classList.add('on');
+    solo.title = 'Solo this track';
+    solo.setAttribute('aria-pressed', String(Boolean(t.solo)));
+    solo.onclick = () => {
+      t.solo = !t.solo;
+      commit(`track ${trackNum(i)} solo`);
+      engine.sendSongState(state.song);
+      view.refreshHeads();
+      renderMixer();
+      cpuPanel?.render();
+    };
+    pills.append(mute, solo);
+    body.appendChild(pills);
+
+    // VCA assignment.
+    const vcaSel = document.createElement('select');
+    vcaSel.className = 'mix-select';
+    vcaSel.title = 'Route this track through a VCA, so one fader moves every track in the group';
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '—';
+    vcaSel.appendChild(none);
+    vcaList.forEach((v, vi) => {
+      const o = document.createElement('option');
+      o.value = String(vi);
+      o.dataset.noI18n = '';
+      o.textContent = v.name;
+      vcaSel.appendChild(o);
+    });
+    vcaSel.value = t.vca === null || t.vca === undefined ? '' : String(t.vca);
+    vcaSel.onchange = () => {
+      t.vca = vcaSel.value === '' ? null : Number(vcaSel.value);
+      engine.setVca(i, t.vca);
+      nativeEngine.setVca(i, t.vca);
+      commit(`track ${trackNum(i)} vca`);
+    };
+    mixSelectRow(body, 'VCA', vcaSel);
+
+    // Voice count.
+    const voiceSel = document.createElement('select');
+    voiceSel.className = 'mix-select';
+    voiceSel.title =
+      'How many notes this track sounds at once. 1 is a classic tracker track; more lets one cell hold a chord.';
+    for (let n = 1; n <= MAX_VOICES; n++) {
+      const o = document.createElement('option');
+      o.value = String(n);
+      o.textContent = n === 1 ? '1 · mono' : `${n} · chord`;
+      voiceSel.appendChild(o);
+    }
+    voiceSel.value = String(trackVoices(t));
+    voiceSel.onchange = () => {
+      t.voices = Number(voiceSel.value);
+      engine.sendSongState(state.song);
+      nativeEngine.sendSongState(state.song);
+      commit(`track ${trackNum(i)} voices`);
+    };
+    mixSelectRow(body, 'Voices', voiceSel);
+
+    // Sends to the four return buses.
+    const sendHead = div('mix-section-label');
+    sendHead.textContent = 'Sends';
+    body.appendChild(sendHead);
+    buses.forEach((bus, r) => {
+      mixRow(
+        body,
+        bus.name,
+        0,
+        100,
+        1,
+        Math.round((t.sends?.[r] ?? 0) * 100),
+        (v) => `${Math.round(v)}%`,
+        `Send from ${t.name} to return ${bus.name}, post-fader`,
+        (v) => {
+          setSend(i, r, v / 100);
+          const target = (['tsnd0', 'tsnd1', 'tsnd2', 'tsnd3'] as const)[r];
+          if (target) recordAutomation(target, i, v / 100);
+        },
+        () => commit(`track ${trackNum(i)} send ${bus.name}`),
+      );
+    });
+
+    // Solo-safe.
+    const safeBox = document.createElement('input');
+    safeBox.type = 'checkbox';
+    safeBox.checked = Boolean(t.soloSafe);
+    safeBox.title = 'Solo-safe: this track stays audible when another is soloed';
+    safeBox.onchange = () => {
+      t.soloSafe = safeBox.checked;
+      engine.sendSongState(state.song);
+      nativeEngine.sendSongState(state.song);
+      commit(`solo-safe ${trackNum(i)}`);
+    };
+    const safeLabel = document.createElement('label');
+    safeLabel.className = 'mix-check';
+    safeLabel.append(safeBox, document.createTextNode('Solo-safe'));
+    body.appendChild(safeLabel);
+
+    // Fader, pushed to the bottom of the strip.
+    const fader = div('mix-fader');
+    body.appendChild(fader);
     mixRow(
-      list,
-      trackNum(i),
+      fader,
+      'Level',
       0,
       120,
       1,
@@ -7945,143 +8389,11 @@ function renderMixer(): void {
     );
   });
 
-  const vcas = $('vca-list');
-  vcas.textContent = '';
-  (state.song.vcas ?? []).forEach((v, i) => {
-    const slot = `VCA ${i + 1}`;
-    // A custom group name gets its own line, so it reads in full instead of
-    // squeezing the fader into a few pixels. Default groups need no caption:
-    // their slot is already their name.
-    if (v.name && v.name !== slot) {
-      const caption = div('vca-caption');
-      caption.dataset.noI18n = '';
-      caption.textContent = v.name;
-      caption.title = `${slot} group · ${v.name}`;
-      vcas.appendChild(caption);
-    }
-    mixRow(
-      vcas,
-      `V${i + 1}`,
-      0,
-      120,
-      1,
-      Math.round(v.gain * 100),
-      (x) => dbText(x / 100),
-      `${v.name && v.name !== slot ? `${slot} · ${v.name}` : slot} — one fader for every track assigned to it`,
-      (x) => {
-        v.gain = Math.max(0, Math.min(1.2, x / 100));
-        engine.setVcaGain(i, v.gain);
-        nativeEngine.setVcaGain(i, v.gain);
-      },
-      () => commit(`vca ${i + 1}`),
-    );
-  });
-
-  // The strip of the track the pattern cursor is on: its VCA, solo-safe and its
-  // send into each return.
-  const sel = Math.max(0, Math.min(mixerSel, state.song.tracks.length - 1));
-  const track = state.song.tracks[sel];
-  $('strip-summary').textContent = `Strip · ${track?.name ?? '—'}`;
-  const body = $('strip-body');
-  body.textContent = '';
-  if (track) {
-    const vcaRow = div('mix-row');
-    const voiceRow = div('mix-row');
-    const voiceName = document.createElement('span');
-    voiceName.className = 'mix-name';
-    voiceName.textContent = 'Voices';
-    const voiceSel = document.createElement('select');
-    voiceSel.className = 'mix-select';
-    voiceSel.title =
-      'How many notes this track sounds at once. 1 is a classic tracker track; more lets one cell hold a chord.';
-    for (let n = 1; n <= MAX_VOICES; n++) {
-      const o = document.createElement('option');
-      o.value = String(n);
-      o.textContent = n === 1 ? '1 · mono' : `${n} · chord`;
-      voiceSel.appendChild(o);
-    }
-    voiceSel.value = String(trackVoices(track));
-    voiceSel.onchange = () => {
-      track.voices = Number(voiceSel.value);
-      engine.sendSongState(state.song);
-      nativeEngine.sendSongState(state.song);
-      commit(`track ${trackNum(sel)} voices`);
-    };
-    voiceRow.append(voiceName, voiceSel);
-    body.appendChild(voiceRow);
-
-    const vcaName = document.createElement('span');
-    vcaName.className = 'mix-name';
-    vcaName.textContent = 'VCA';
-    const vcaSel = document.createElement('select');
-    vcaSel.className = 'mix-select';
-    vcaSel.title = 'Route this track through a VCA, so one fader moves every track in the group';
-    const none = document.createElement('option');
-    none.value = '';
-    none.textContent = '—';
-    vcaSel.appendChild(none);
-    (state.song.vcas ?? []).forEach((v, i) => {
-      const o = document.createElement('option');
-      o.value = String(i);
-      o.dataset.noI18n = '';
-      o.textContent = v.name;
-      vcaSel.appendChild(o);
-    });
-    vcaSel.value = track.vca === null || track.vca === undefined ? '' : String(track.vca);
-    vcaSel.onchange = () => {
-      track.vca = vcaSel.value === '' ? null : Number(vcaSel.value);
-      engine.setVca(sel, track.vca);
-      nativeEngine.setVca(sel, track.vca);
-      commit(`track ${trackNum(sel)} vca`);
-    };
-    vcaRow.append(vcaName, vcaSel);
-    body.appendChild(vcaRow);
-
-    const safeRow = div('mix-row');
-    const safeBox = document.createElement('input');
-    safeBox.type = 'checkbox';
-    safeBox.checked = Boolean(track.soloSafe);
-    safeBox.title = 'Solo-safe: this track stays audible when another is soloed';
-    safeBox.onchange = () => {
-      track.soloSafe = safeBox.checked;
-      engine.sendSongState(state.song);
-      nativeEngine.sendSongState(state.song);
-      commit(`solo-safe ${trackNum(sel)}`);
-    };
-    const safeLabel = document.createElement('label');
-    safeLabel.className = 'mix-check';
-    safeLabel.append(safeBox, document.createTextNode('Solo-safe'));
-    safeRow.append(safeLabel);
-    body.appendChild(safeRow);
-
-    (state.song.returns ?? []).forEach((bus, r) => {
-      mixRow(
-        body,
-        bus.name,
-        0,
-        100,
-        1,
-        Math.round((track.sends?.[r] ?? 0) * 100),
-        (v) => `${Math.round(v)}%`,
-        `Send from ${track.name} to return ${bus.name}, post-fader`,
-        (v) => {
-          setSend(sel, r, v / 100);
-          const target = (['tsnd0', 'tsnd1', 'tsnd2', 'tsnd3'] as const)[r];
-          if (target) recordAutomation(target, sel, v / 100);
-        },
-        () => commit(`track ${trackNum(sel)} send ${bus.name}`),
-      );
-    });
-  }
-
+  // Return strips.
   const returns = $('returns-list');
   returns.textContent = '';
-  (state.song.returns ?? []).forEach((bus, i) => {
-    const head = div('mix-row');
-    const name = document.createElement('span');
-    name.className = 'mix-name';
-    name.textContent = bus.name;
-    name.title = `Return ${bus.name}: every send to it, filtered once and panned back in`;
+  buses.forEach((bus, i) => {
+    const body = mixStrip(returns, `Return ${bus.name}`, 'var(--accent-2)', 'mix-strip--return');
     const type = document.createElement('select');
     type.className = 'mix-select';
     for (const t of FILTER_TYPES) {
@@ -8097,10 +8409,9 @@ function renderMixer(): void {
       pushReturn(i);
       commit(`return ${bus.name} filter`);
     };
-    head.append(name, type);
-    returns.appendChild(head);
+    mixSelectRow(body, 'Type', type);
     mixRow(
-      returns,
+      body,
       'Gain',
       0,
       120,
@@ -8115,7 +8426,7 @@ function renderMixer(): void {
       () => commit(`return ${bus.name} gain`),
     );
     mixRow(
-      returns,
+      body,
       'Pan',
       0,
       100,
@@ -8132,7 +8443,7 @@ function renderMixer(): void {
     const toSlider = (hz: number): number => (Math.log(Math.max(20, hz) / 20) / Math.log(1000)) * 1000;
     const toHz = (v: number): number => 20 * Math.pow(1000, v / 1000);
     mixRow(
-      returns,
+      body,
       'Cut',
       0,
       1000,
@@ -8147,7 +8458,7 @@ function renderMixer(): void {
       () => commit(`return ${bus.name} cutoff`),
     );
     mixRow(
-      returns,
+      body,
       'Res',
       0,
       97,
@@ -8160,6 +8471,31 @@ function renderMixer(): void {
         pushReturn(i);
       },
       () => commit(`return ${bus.name} resonance`),
+    );
+  });
+
+  // VCA group strips.
+  const vcas = $('vca-list');
+  vcas.textContent = '';
+  vcaList.forEach((v, i) => {
+    const slot = `VCA ${i + 1}`;
+    const title = v.name && v.name !== slot ? `${slot} · ${v.name}` : slot;
+    const body = mixStrip(vcas, title, 'var(--meter-b)', 'mix-strip--vca');
+    mixRow(
+      body,
+      'Gain',
+      0,
+      120,
+      1,
+      Math.round(v.gain * 100),
+      (x) => dbText(x / 100),
+      `${v.name && v.name !== slot ? `${slot} · ${v.name}` : slot} — one fader for every track assigned to it`,
+      (x) => {
+        v.gain = Math.max(0, Math.min(1.2, x / 100));
+        engine.setVcaGain(i, v.gain);
+        nativeEngine.setVcaGain(i, v.gain);
+      },
+      () => commit(`vca ${i + 1}`),
     );
   });
 
@@ -8177,6 +8513,8 @@ function renderMixer(): void {
     nativeEngine.sendSongState(state.song);
     commit('clear solos');
     view.refreshHeads();
+    renderMixer();
+    cpuPanel?.render();
     setStatus(`Cleared ${n} solo${n === 1 ? '' : 's'}`);
   };
   cpuPanel?.render();
@@ -8228,10 +8566,16 @@ function syncTransport(): void {
   $input('in-octave').value = String(state.octave);
   $input('in-step').value = String(state.step);
   $input('in-master').value = String(Math.round(state.song.masterGain * 100));
+  syncMasterStrip();
+  syncMasterDb();
+  $('btn-edit')?.classList.toggle('on', editArmed);
   $('btn-follow').classList.toggle('on', state.followOn);
   $('btn-loop-song').classList.toggle('on', state.song.loopSong);
   $('btn-loop-pat').classList.toggle('on', state.song.loopPattern);
   $('clk-tempo').textContent = String(state.song.bpm);
+  updateClockTime();
+  updateWorkspaceMeta();
+  updateHostBadge();
 }
 
 /**
@@ -8241,6 +8585,8 @@ function syncTransport(): void {
  * "playing" over a host with nothing to play.
  */
 let transportWanted = false;
+/** EDIT pill: lit, note keys and hex digits write cells; dark, they do not. */
+let editArmed = true;
 
 /** Start the transport at the cursor row; the one place that lights the button. */
 async function startPlayback(): Promise<boolean> {
@@ -8255,6 +8601,8 @@ async function startPlayback(): Promise<boolean> {
     }
     transportWanted = true;
     $('btn-play').classList.add('on');
+    $('btn-play').textContent = 'Stop';
+    updateWorkspaceMeta();
     startPluginMod();
     // If the first row already landed while the host was starting, use it;
     // otherwise the cursor is still the right place for the picture to wait.
@@ -8599,6 +8947,7 @@ function rememberSavePath(path: string): void {
   const dir = dirOf(path);
   if (dir) rememberSaveDir(dir);
   rememberRecentProject(path, state.song.title);
+  renderProjectHeader();
 }
 
 /** `My Song` → `My song.drmi`; a typed project extension is kept, a path is not. */
@@ -9408,17 +9757,6 @@ function scheduleAutosave(): void {
   }, 1200);
 }
 
-/** A route into the app: a label, and the line that says where it leads. */
-function welcomeAction(name: string, detail: string): HTMLButtonElement {
-  const action = button('', 'welcome-action');
-  const label = document.createElement('b');
-  label.textContent = name;
-  const note = document.createElement('span');
-  note.textContent = detail;
-  action.append(label, note);
-  return action;
-}
-
 /** Take down the welcome sheet and let autosave follow the session from here. */
 function dismissWelcome(): void {
   if (welcomeEscape) {
@@ -9456,8 +9794,8 @@ async function showWelcome(): Promise<void> {
   modal.setAttribute('aria-labelledby', 'welcome-title');
 
   const box = div('modal-box welcome-box');
-  const close = button('×', 'modal-close');
-  close.title = 'Close';
+  const close = button('Close', 'modal-close welcome-close');
+  close.title = 'Close the start screen (Esc)';
   close.onclick = () => dismissWelcome();
 
   // The doll alone, as on the splash and the icon: no plate behind him.
@@ -9469,13 +9807,28 @@ async function showWelcome(): Promise<void> {
   mark.append(face);
   const copy = div('welcome-copy');
   const kicker = div('welcome-kicker');
-  kicker.textContent = 'Daruma tracker';
+  kicker.textContent = 'Welcome to';
   const title = document.createElement('h2');
   title.id = 'welcome-title';
-  title.textContent = 'Welcome to Daruma';
+  title.textContent = 'DARUMA';
+  title.dataset.noI18n = '';
+  const sub = div('welcome-sub');
+  sub.textContent = 'Microtonal tracker';
   const lead = document.createElement('p');
-  lead.textContent = 'A tracker for any tuning. Pick up a session, open a project, or begin one.';
-  copy.append(kicker, title, lead);
+  lead.textContent =
+    'Write notes in any tuning, shape chords in the wheel, and mix through sends, VCAs and returns. Every song is a .drmi file you can reopen here or in the browser app.';
+  const chips = div('welcome-chips');
+  for (const [cls, text] of [
+    ['chip-accent', 'Any EDO tuning'],
+    ['chip-ok', 'Piano roll + chords'],
+    ['chip-solo', 'Mixer + FX + PaulStretch'],
+  ] as const) {
+    const chip = document.createElement('span');
+    chip.className = `welcome-chip ${cls}`;
+    chip.textContent = text;
+    chips.append(chip);
+  }
+  copy.append(kicker, title, sub, lead, chips);
   head.append(mark, copy);
   box.append(close, head);
 
@@ -9517,103 +9870,97 @@ async function showWelcome(): Promise<void> {
     box.append(resume);
   }
 
-  const heading = document.createElement('h3');
-  heading.textContent = 'Start';
-  box.append(heading);
-  const actions = div('welcome-actions');
-  const fresh = welcomeAction('New project', 'An empty song in 12-EDO');
-  fresh.onclick = () => {
-    dismissWelcome();
-    const song = blankSong();
-    adoptSong(song, `New project — “${song.title}”`);
+  // The start screen mirrors Daruma Native: a rule, three start cards in one
+  // row (new song, file from disk, the built-in Techno 01 demo) and a hint.
+  const rule = div('welcome-rule');
+  box.append(rule);
+  const cards = div('welcome-cards');
+  let fresh: HTMLButtonElement;
+  const startCard = (
+    badgeClass: string,
+    badgeText: string,
+    cardTitle: string,
+    description: string,
+    actionLabel: string,
+    primary: boolean,
+    onPick: () => void,
+  ): HTMLButtonElement => {
+    const cardBox = div('welcome-card');
+    const badge = document.createElement('span');
+    badge.className = `welcome-badge ${badgeClass}`;
+    badge.textContent = badgeText;
+    const name = document.createElement('b');
+    name.className = 'welcome-card-title';
+    name.textContent = cardTitle;
+    const desc = document.createElement('span');
+    desc.className = 'welcome-card-desc';
+    desc.textContent = description;
+    const go = button(actionLabel, primary ? 'tbtn primary' : 'tbtn');
+    go.type = 'button';
+    go.onclick = onPick;
+    cardBox.append(badge, name, desc, go);
+    cards.append(cardBox);
+    return go;
   };
-  const open = welcomeAction('Open project…', 'Choose a .drmi from disk');
-  open.onclick = () => {
-    void (async () => {
-      open.disabled = true;
-      try {
+
+  fresh = startCard(
+    'badge-ok',
+    'New song',
+    'New project',
+    'A clean 12-EDO song with one track and one synth.',
+    'New project',
+    true,
+    () => {
+      dismissWelcome();
+      const song = blankSong();
+      adoptSong(song, `New project — “${song.title}”`);
+    },
+  );
+
+  startCard(
+    'badge-solo',
+    'From disk',
+    'Open project',
+    'Choose a .drmi song from disk and keep editing.',
+    'Open project…',
+    false,
+    () => {
+      void (async () => {
         const path = await chooseProjectPath();
         if (path && !(await openProjectPath(path))) {
           const note = document.getElementById('welcome-hint');
           if (note) note.textContent = `Could not open ${baseName(path)}.`;
         }
-      } finally {
-        open.disabled = false;
-      }
-    })();
-  };
-  actions.append(fresh, open);
-  box.append(actions);
+      })();
+    },
+  );
 
-  // The tutorials are complete songs, not a guided overlay. Offer them here so
-  // a first session can start from a working example instead of an empty grid.
-  const tutorialHeading = document.createElement('h3');
-  tutorialHeading.textContent = 'Tutorials';
-  box.append(tutorialHeading);
-  const tutorialActions = div('welcome-actions');
-  for (const tutorial of TUTORIALS) {
-    const action = welcomeAction(tutorial.label, tutorial.note);
-    action.title = `${translate(tutorial.title)} — ${translate(tutorial.note)}`;
-    action.onclick = () => {
+  let demoFacts = '132 BPM · 8 tracks · 8 instruments · 4 patterns.';
+  try {
+    const demo = demoFor('tutorial-techno');
+    demoFacts = `${Math.round(demo.bpm)} BPM · ${demo.tracks.length} tracks · ${demo.instruments.length} instruments · ${demo.patterns.length} patterns.`;
+  } catch {
+    // Keep the known facts if the demo song cannot be built.
+  }
+  startCard(
+    'badge-accent',
+    'Built-in demo',
+    'Techno 01',
+    demoFacts,
+    'Load Techno 01',
+    false,
+    () => {
       dismissWelcome();
-      loadDemo(tutorial.kind);
-    };
-    tutorialActions.append(action);
-  }
-  box.append(tutorialActions);
-
-  const recentHeading = document.createElement('h3');
-  recentHeading.textContent = 'Recent projects';
-  box.append(recentHeading);
-  const list = div('welcome-recents');
-  const recent = recentProjects();
-  if (recent.length === 0) {
-    const empty = div('welcome-empty');
-    empty.textContent = appBridge()
-      ? 'Projects you open or save will appear here.'
-      : 'Recent projects are remembered in the desktop app.';
-    list.append(empty);
-  } else {
-    for (const entry of recent) {
-      const row = button('', 'welcome-recent');
-      row.type = 'button';
-      row.title = entry.path;
-      const recentCopy = div('welcome-recent-copy');
-      const name = document.createElement('b');
-      name.dataset.noI18n = '';
-      name.textContent = entry.title;
-      const path = document.createElement('small');
-      path.textContent = entry.path;
-      recentCopy.append(name, path);
-      const when = document.createElement('span');
-      when.className = 'recent-when';
-      when.textContent = entry.at
-        ? new Date(entry.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-        : '';
-      row.append(recentCopy, when);
-      row.onclick = () => {
-        void (async () => {
-          row.disabled = true;
-          const opened = await openProjectPath(entry.path);
-          if (!opened) {
-            row.disabled = false;
-            const note = document.getElementById('welcome-hint');
-            if (note) note.textContent = `Could not open ${entry.title} — it may have moved or changed.`;
-          }
-        })();
-      };
-      list.append(row);
-    }
-  }
-  box.append(list);
+      loadDemo('tutorial-techno');
+    },
+  );
+  box.append(cards);
 
   const foot = div('welcome-foot');
   const hint = document.createElement('span');
   hint.id = 'welcome-hint';
-  hint.textContent = 'Close this window to explore the demo song already open.';
-  const demo = button('Explore the demo', 'tbtn');
-  demo.onclick = () => dismissWelcome();
-  foot.append(hint, demo);
+  hint.textContent = 'Esc closes this screen · your current song stays open until you choose above';
+  foot.append(hint);
   box.append(foot);
 
   modal.append(box);
@@ -9625,7 +9972,7 @@ async function showWelcome(): Promise<void> {
     dismissWelcome();
   };
   window.addEventListener('keydown', welcomeEscape, true);
-  (resume ?? fresh).focus();
+  (resume ?? fresh)?.focus();
 }
 
 /** Re-load each instrument's plugin and hand it back its saved patch. */
@@ -9808,7 +10155,7 @@ function normaliseSong(raw: unknown, liveBank?: Record<string, SampleData>): Son
     });
   });
   // Every instrument gets a chain, even one loaded from a project that predates
-  // them, so the dock always has something to show; and every project from
+  // them, so the inspector always has something to show; and every project from
   // before samples gets the oscillator source and no zones.
   song.instruments = song.instruments.map((inst) => ({
     ...inst,
@@ -10484,8 +10831,8 @@ function handleRow(order: number, row: number): void {
   playAt = { order, row };
   videoSync?.onRow(order, row);
   wakeGateStrips();
-  $('clk-order').textContent = String(order).padStart(2, '0');
-  $('clk-row').textContent = String(row).padStart(2, '0');
+  $('clk-order').textContent = order.toString(16).toUpperCase().padStart(2, '0');
+  $('clk-row').textContent = row.toString(16).toUpperCase().padStart(2, '0');
   for (const paint of padPaints) paint(row);
   const patIdx = state.song.order[order];
   if (patIdx === state.patternIndex) view.setPlayRow(row);
@@ -10508,6 +10855,8 @@ function handleMeters({ peaks, master }: MeterState): void {
   view.setMeters(peaks);
   const bar = $('master-meter').firstElementChild as HTMLElement | null;
   if (bar) bar.style.width = `${Math.min(100, master * 190).toFixed(1)}%`;
+  updateClockTime();
+  updateHostBadge();
   cpuPanel?.setPeak(master);
 }
 
@@ -10523,13 +10872,17 @@ function clearTransport(): void {
   stopPluginMod();
   transportWanted = false;
   $('btn-play').classList.remove('on');
+  $('btn-play').textContent = 'Play';
   setMascot(false);
   playAt = null;
   playClockAt = 0;
   lastAutoRecord = '';
   view.setPlayRow(null);
   view.setMeters(null);
-  $('clk-row').textContent = '00';
+  $('clk-order').textContent = '--';
+  $('clk-row').textContent = '--';
+  updateClockTime();
+  updateWorkspaceMeta();
   for (const paint of padPaints) paint(null);
   settleGateStrips();
 }
@@ -10618,7 +10971,7 @@ function renderEnginePanel(): void {
     archBtn.disabled = !nativeEngine.connected || arch === null;
     archBtn.title = intel
       ? 'Restart the audio host on this Mac’s own architecture'
-      : 'Restart the audio host under Rosetta so Intel-only plugin editors can open in their own window';
+      : 'Restart the audio host under Rosetta so Intel-only plugins load and their editors open in their own window';
     archBtn.onclick = () => {
       // The restart rebuilds this panel; until then one click is the whole request,
       // not a second one asking for the opposite host.
@@ -10628,9 +10981,9 @@ function renderEnginePanel(): void {
     box.appendChild(archBtn);
     archLine =
       arch === 'x86_64'
-        ? 'plugin host: Intel (Rosetta) — Intel-only editors draw their own window; plugins with no Intel slice cannot load'
+        ? 'plugin host: Intel (Rosetta) — Intel-only plugins load here; plugins with no Intel slice cannot load'
         : arch
-          ? 'plugin host: native — an Intel-only editor is opened by switching this host to Rosetta'
+          ? 'plugin host: native — Intel-only plugins and their editors load by switching this host to Rosetta'
           : 'plugin host: not connected';
   }
   const archInfo = div('tune-info');
@@ -10657,15 +11010,30 @@ function renderEnginePanel(): void {
  * live here rather than on the main surface: neither is something a session
  * changes mid-phrase.
  */
+let prefsReturnFocus: HTMLElement | null = null;
+
 function openPreferences(): void {
+  const modal = $('prefs-modal');
+  if (!modal.classList.contains('hidden')) return;
+  prefsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // The engine status is worth refreshing on every open — it is where the host
   // is chosen, and a host can come or go between visits.
   renderEnginePanel();
-  $('prefs-modal').classList.remove('hidden');
+  modal.classList.remove('hidden');
+  // Bring the current palette card into view and focus it, so the theme
+  // picker answers arrow keys as soon as the sheet opens.
+  const currentTheme = document.querySelector<HTMLElement>(
+    '#theme-picker .theme-card.selected',
+  );
+  currentTheme?.scrollIntoView({ block: 'nearest' });
+  currentTheme?.focus({ preventScroll: true });
 }
 
 function closePreferences(): void {
   $('prefs-modal').classList.add('hidden');
+  const back = prefsReturnFocus;
+  prefsReturnFocus = null;
+  if (back?.isConnected) back.focus({ preventScroll: true });
 }
 
 /**
@@ -10856,6 +11224,9 @@ function trafficLights(opts: TrafficLightOptions): TrafficLights {
 
 /** One traffic-light cluster per sheet: close, collapse, zoom. */
 function decorateSheet(box: HTMLElement): void {
+  // The start screen follows Daruma Native: a plain card with its own Close
+  // button and an accent bar, not the traffic-light cluster the sheets use.
+  if (box.classList.contains('welcome-box')) return;
   if (box.dataset.sheetLights === '1') return;
   box.dataset.sheetLights = '1';
   box.classList.add('has-lights');
@@ -11215,6 +11586,13 @@ function init(): void {
         view.placeCursor(atRow!, track);
       }
       view.draw();
+      // A resize is an edit like any other: the engine, song info, status line,
+      // spiral and load panel must see it before the next pointer click does.
+      engine.sendSongState(state.song);
+      renderSongInfo();
+      updateStatusLine();
+      refreshSpiral?.();
+      cpuPanel?.render();
       return true;
     },
     audition: (degree) => auditionNote(degree),
@@ -11234,6 +11612,7 @@ function init(): void {
         state.song.masterGain = Math.max(0, Math.min(1.4, v * 1.4));
         nativeEngine.setMaster(state.song.masterGain);
         $input('in-master').value = String(Math.round(state.song.masterGain * 100));
+        syncMasterStrip();
       },
     },
     {
@@ -11496,9 +11875,11 @@ function init(): void {
   const viewPattern = (): void => setViewMode('pattern');
   const viewRoll = (): void => setViewMode('roll');
   const viewArranger = (): void => setViewMode('arranger');
+  const viewMixer = (): void => setViewMode('mixer');
   $('btn-view-pattern').onclick = viewPattern;
   $('btn-view-roll').onclick = viewRoll;
   $('btn-view-arranger').onclick = viewArranger;
+  $('btn-view-mixer').onclick = viewMixer;
   const verticalBtn = $('btn-arranger-vertical');
   verticalBtn.classList.toggle('on', verticalArranger);
   verticalBtn.setAttribute('aria-pressed', verticalArranger ? 'true' : 'false');
@@ -11896,14 +12277,34 @@ function init(): void {
   };
   $input('in-octave').onchange = () => {
     state.octave = Math.max(0, Math.min(9, parseInt($input('in-octave').value, 10) || 0));
+    $input('in-octave').value = String(state.octave);
   };
+  const stepOctave = (delta: number): void => {
+    state.octave = Math.max(0, Math.min(9, state.octave + delta));
+    $input('in-octave').value = String(state.octave);
+    setStatus(`Octave ${state.octave}`);
+  };
+  $('btn-oct-down').onclick = () => stepOctave(-1);
+  $('btn-oct-up').onclick = () => stepOctave(1);
   $input('in-step').onchange = () => {
     state.step = Math.max(0, Math.min(16, parseInt($input('in-step').value, 10) || 0));
   };
   $input('in-master').oninput = () => {
     state.song.masterGain = Math.max(0, Math.min(1.4, parseFloat($input('in-master').value) / 100));
     engine.sendSongState(state.song);
+    syncMasterStrip();
+    syncMasterDb();
     commit('master', true);
+  };
+
+  // EDIT pill (Daruma Native's edit mode): unlit, printable keys and Backspace /
+  // Delete no longer edit cells; navigation and shortcuts still work.
+  const editBtn = $('btn-edit');
+  editBtn.onclick = () => {
+    editArmed = !editArmed;
+    editBtn.classList.toggle('on', editArmed);
+    editBtn.setAttribute('aria-pressed', String(editArmed));
+    setStatus(editArmed ? 'Edit mode on' : 'Edit mode off — note keys do not write cells');
   };
 
   $('btn-follow').onclick = () => {
@@ -11974,29 +12375,119 @@ function init(): void {
   const versionEl = document.getElementById('prefs-version');
   if (versionEl) versionEl.textContent = translate(`Version ${__APP_VERSION__} — Editing update`);
 
-  const themeSel = $('in-theme') as HTMLSelectElement;
-  for (const { label, match } of themeGroups()) {
-    const group = document.createElement('optgroup');
-    group.label = label;
-    for (const t of themes().filter(match)) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.dataset.noI18n = '';
-      opt.textContent = t.name;
-      group.append(opt);
+  // Preferences theme picker: a grid of palette cards like Daruma Native's.
+  // Each card paints its own palette as a miniature window instead of just
+  // naming it in a select; the list keeps the group order of the old picker.
+  const themePicker = $('theme-picker');
+  const themeCurrent = $('theme-current');
+  const allThemes = themes();
+  const themeById = new Map(allThemes.map((t) => [t.id, t]));
+
+  const syncThemePicker = (): void => {
+    const active = currentThemeId();
+    for (const card of themePicker.querySelectorAll<HTMLButtonElement>('.theme-card')) {
+      const on = card.dataset.themeId === active;
+      card.classList.toggle('selected', on);
+      card.setAttribute('aria-checked', String(on));
+      card.tabIndex = on ? 0 : -1;
     }
-    themeSel.append(group);
-  }
-  themeSel.value = currentThemeId();
-  themeSel.onchange = () => {
-    applyTheme(themeSel.value);
+    const current = themeById.get(active);
+    if (themeCurrent) {
+      themeCurrent.textContent = current?.name ?? '';
+      themeCurrent.dataset.noI18n = '';
+    }
+  };
+
+  const applyThemeChoice = (id: string): void => {
+    applyTheme(id);
     view.draw();
     // The pads are canvases too, and their colours came from the last theme.
     for (const paint of padPaints) paint(null);
     // The static voice figure and envelope curves read the palette when they
     // paint; rebuild the editor so none of them keep the old theme.
     renderInstrumentEditor();
+    syncThemePicker();
   };
+
+  const buildThemePicker = (): void => {
+    themePicker.replaceChildren();
+    for (const { label, match } of themeGroups()) {
+      const list = allThemes.filter(match);
+      if (!list.length) continue;
+      const group = div('theme-group');
+      const title = div('theme-group-title');
+      title.textContent = translate(label);
+      const grid = div('theme-cards');
+      for (const t of list) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'theme-card';
+        card.dataset.themeId = t.id;
+        card.setAttribute('role', 'radio');
+        card.title = t.name;
+        card.dataset.noI18n = '';
+        const vars = t.vars;
+        const st = card.style;
+        st.setProperty('--tc-bg', vars.bg ?? '#161616');
+        st.setProperty('--tc-panel', vars.panel ?? '#262626');
+        st.setProperty('--tc-well', vars.well ?? '#1f1f1f');
+        st.setProperty('--tc-line', vars.line ?? '#3a3a3a');
+        st.setProperty('--tc-text', vars.text ?? '#d7d7d7');
+        st.setProperty('--tc-dim', vars.dim ?? '#999999');
+        st.setProperty('--tc-accent', vars.accent ?? '#f16a32');
+        st.setProperty('--tc-ok', vars.ok ?? '#2a905e');
+        st.setProperty('--tc-cyan', vars['accent-2'] ?? '#42c1ea');
+        st.setProperty('--tc-ink', vars['pat-play-fg'] ?? '#ffffff');
+
+        const strip = div('theme-card-strip');
+        strip.append(div('theme-card-bar'));
+        const dots = div('theme-card-dots');
+        for (const tone of ['accent', 'ok', 'cyan']) {
+          const dot = document.createElement('i');
+          dot.className = tone;
+          dots.append(dot);
+        }
+        strip.append(dots);
+
+        const row = div('theme-card-row');
+        row.append(div('theme-card-well'), div('theme-card-line'));
+
+        const foot = div('theme-card-foot');
+        const name = div('theme-card-name');
+        name.textContent = t.name;
+        const mode = div('theme-card-mode');
+        const light = luminance(vars.bg ?? '#000000') > 0.5;
+        mode.textContent = translate(light ? 'Light' : 'Dark').toUpperCase();
+        foot.append(name, mode);
+
+        card.append(strip, row, foot, div('theme-card-check'));
+        card.addEventListener('click', () => applyThemeChoice(t.id));
+        grid.append(card);
+      }
+      group.append(title, grid);
+      themePicker.append(group);
+    }
+    syncThemePicker();
+  };
+
+  themePicker.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    const cards = [...themePicker.querySelectorAll<HTMLButtonElement>('.theme-card')];
+    const at = cards.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0 || !cards.length) return;
+    let next = at;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (at - 1 + cards.length) % cards.length;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (at + 1) % cards.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = cards.length - 1;
+    e.preventDefault();
+    cards[next]?.focus();
+    const id = cards[next]?.dataset.themeId;
+    if (id) applyThemeChoice(id);
+  });
+  buildThemePicker();
 
   // Readable-font toggle: OpenDyslexic for the panels and controls.
   const fontBtn = $('btn-font');
@@ -12117,73 +12608,73 @@ function init(): void {
   );
   $('btn-save').onclick = () => void saveProject();
   $('btn-load').onclick = () => void openProject();
-  // The instrument dock keeps the plugin actions in one place, so loading a
-  // plugin is one click (or ⌘P) from anywhere in the pattern editor.
-  $('btn-inst-plugin').onclick = () => openPluginLoader();
-  $('btn-inst-test').onclick = () => testInstrument();
-  $('btn-inst-window').onclick = () => void openPluginEditor(state.instrument);
-  // The chain runs sideways. The head's button scrolls it a page at a time and
-  // turns into “Start” once the far end is reached, so no device is ever a
-  // wheel-gesture secret.
-  const chainEl = $('device-chain');
-  $('btn-chain-more').onclick = () => {
-    const max = chainEl.scrollWidth - chainEl.clientWidth;
-    const atEnd = chainEl.scrollLeft >= max - 8;
-    chainEl.scrollTo({
-      left: atEnd ? 0 : Math.min(max, chainEl.scrollLeft + chainEl.clientWidth * 0.8),
-      behavior: 'smooth',
-    });
-  };
-  chainEl.addEventListener('scroll', syncChainMore, { passive: true });
-  new ResizeObserver(syncChainMore).observe(chainEl);
-  syncChainMore();
-  // Workspace folds: every panel header closes its panel, and the choice is
-  // remembered for the next launch. The left rail is one panel, so folding
-  // Tuning gives its width back to the pattern and leaves a narrow tab; the
-  // right sections keep their headers so one can be shut without the others.
-  const FOLD_KEY = 'edo.folds';
-  const readFolds = (): Record<string, boolean> => {
-    try {
-      const raw = localStorage.getItem(FOLD_KEY);
-      if (!raw) return {};
-      const parsed: unknown = JSON.parse(raw);
-      return parsed && typeof parsed === 'object'
-        ? (parsed as Record<string, boolean>)
-        : {};
-    } catch {
-      return {};
+  $('btn-save-as').onclick = () => openSaveAs();
+  $('btn-prefs').onclick = () => openPreferences();
+  // The top-bar language menu lists each locale by its own name. The language
+  // picker in Preferences stays in sync through the same stored choice.
+  const languageMenu = document.getElementById('tb-language-list');
+  if (languageMenu) {
+    languageMenu.innerHTML = '';
+    for (const loc of LOCALES) {
+      const item = button(loc.label, 'tb-menu-item' + (loc.id === activeLocale() ? ' active' : ''));
+      item.type = 'button';
+      item.dataset.noI18n = '';
+      item.onclick = () => {
+        (document.getElementById('tb-language') as HTMLDetailsElement | null)?.removeAttribute('open');
+        setLocale(loc.id);
+      };
+      languageMenu.appendChild(item);
     }
-  };
-  const writeFolds = (folds: Record<string, boolean>): void => {
-    try {
-      localStorage.setItem(FOLD_KEY, JSON.stringify(folds));
-    } catch {
-      // Private browsing can refuse storage; the folds still work this session.
-    }
-  };
-  const panelFolds = readFolds();
+  }
+  // A click outside the menu closes it, as a native menu would.
+  document.addEventListener('pointerdown', (e) => {
+    const menu = document.getElementById('tb-language') as HTMLDetailsElement | null;
+    if (menu?.open && !(e.target as HTMLElement | null)?.closest('#tb-language')) menu.open = false;
+  });
+  // The inspector header renames the selected instrument, as in Daruma Native.
+  const headerName = document.getElementById('inst-name-input') as HTMLInputElement | null;
+  if (headerName) {
+    headerName.oninput = () => {
+      const inst = state.song.instruments[state.instrument];
+      if (!inst) return;
+      inst.name = headerName.value;
+      commit('instrument name', true);
+      renderInstrumentList();
+    };
+  }
 
-  const setDockCollapsed = (collapsed: boolean, persist = true): void => {
-    const dock = $('inst-dock');
-    dock.classList.toggle('collapsed', collapsed);
-    const btn = $('btn-inst-collapse');
-    btn.textContent = collapsed ? '▴' : '▾';
-    btn.title = collapsed ? 'Expand the instrument panel' : 'Collapse the instrument panel';
-    if (persist) {
-      panelFolds.dock = collapsed;
-      writeFolds(panelFolds);
-    }
-    // The pattern canvas fills the space the dock gives back.
-    view.resize();
-    view.draw();
-  };
-  $('btn-inst-collapse').onclick = () =>
-    setDockCollapsed(!$('inst-dock').classList.contains('collapsed'));
-  setDockCollapsed(panelFolds.dock === true, false);
+  // Side rails: each folds to a slim strip, and each left card folds from its
+  // header. The right inspector also remembers its last tab.
+  const panelFolds = readPanelFolds();
+  $('btn-left-collapse').onclick = () => setLeftRailCollapsed(true);
+  $('btn-left-restore').onclick = () => setLeftRailCollapsed(false);
+  $('btn-inst-collapse').onclick = () => setInspectorCollapsed(true);
+  $('btn-right-restore').onclick = () => setInspectorCollapsed(false);
+  setLeftRailCollapsed(panelFolds.left === true, false);
+  setInspectorCollapsed(panelFolds.right === true, false);
+  document.querySelectorAll<HTMLButtonElement>('.inspector-tabs .inst-tab').forEach((tabBtn) => {
+    tabBtn.onclick = () => selectInstTab(tabBtn.dataset.instTab as InstTab);
+    tabBtn.onkeydown = (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const at = INST_TABS.indexOf(tabBtn.dataset.instTab as InstTab);
+      const next =
+        INST_TABS[(at + (e.key === 'ArrowRight' ? 1 : INST_TABS.length - 1)) % INST_TABS.length]!;
+      selectInstTab(next);
+      document.querySelector<HTMLButtonElement>(`.inspector-tabs .inst-tab[data-inst-tab="${next}"]`)?.focus();
+    };
+  });
+  let savedInstTab: InstTab = 'sound';
+  try {
+    const raw = localStorage.getItem('edo.instTab');
+    if (raw && (INST_TABS as readonly string[]).includes(raw)) savedInstTab = raw as InstTab;
+  } catch {
+    savedInstTab = 'sound';
+  }
+  selectInstTab(savedInstTab, false);
 
-  for (const panel of document.querySelectorAll<HTMLElement>(
-    '#left > .panel, #right > .panel',
-  )) {
+  // Every left card folds from its whole header row, like a Reason device.
+  for (const panel of document.querySelectorAll<HTMLElement>('#left .rail-scroll > .panel')) {
     const head = panel.querySelector<HTMLElement>(':scope > h2');
     if (!head) continue;
     const first = head.firstChild;
@@ -12199,26 +12690,18 @@ function init(): void {
     btn.className = 'panel-toggle';
     btn.textContent = '▾';
     btn.setAttribute('aria-expanded', 'true');
-    btn.setAttribute('aria-label', `Collapse the ${title} panel`);
-    btn.title = `Collapse the ${title} panel`;
+    btn.setAttribute('aria-label', `Collapse ${title}`);
+    btn.title = `Collapse ${title}`;
     head.prepend(btn);
-    const rail = panel.parentElement?.id === 'left' ? panel.parentElement : null;
+    const key = panel.dataset.panel ?? title;
     const setFolded = (collapsed: boolean, persist = true): void => {
       panel.classList.toggle('collapsed', collapsed);
-      rail?.classList.toggle('rail-collapsed', collapsed);
       btn.textContent = collapsed ? '▸' : '▾';
-      const label = `${collapsed ? 'Expand' : 'Collapse'} the ${title} panel`;
+      const label = `${collapsed ? 'Expand' : 'Collapse'} ${title}`;
       btn.setAttribute('aria-expanded', String(!collapsed));
       btn.setAttribute('aria-label', label);
       btn.title = label;
-      if (persist) {
-        panelFolds[title] = collapsed;
-        writeFolds(panelFolds);
-      }
-      if (rail) {
-        view.resize();
-        view.draw();
-      }
+      if (persist) writePanelFold(key, collapsed);
     };
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -12228,92 +12711,7 @@ function init(): void {
       if ((e.target as HTMLElement).closest('button, input, select, a')) return;
       setFolded(!panel.classList.contains('collapsed'));
     });
-    setFolded(panelFolds[title] === true, false);
-  }
-
-  // The dock's top edge drags. The grown effect cards (Philtermangler, kijambiya)
-  // need more than the default height, and the pattern editor should only give
-  // up rows when the drag asks for them: the chosen height is remembered, and a
-  // double-click on the grip goes back to the default.
-  {
-    const dock = $('inst-dock');
-    const grip = $('dock-grip');
-    const MIN_H = 172;
-    // The pattern editor scrolls, but it should never be dragged down to nothing:
-    // a drag stops once this much of the grid is left above the dock.
-    const MIN_PATTERN = 110;
-    /** How tall the dock may get right now, keeping the grid its last few rows. */
-    const ceiling = (): number => {
-      const pv = document.getElementById('pattern-canvas');
-      const spare = pv ? Math.max(0, pv.clientHeight - MIN_PATTERN) : 0;
-      const now = dock.getBoundingClientRect().height;
-      return Math.min(Math.round(window.innerHeight * 0.78), Math.round(now + spare));
-    };
-    const clamp = (h: number): number => Math.max(MIN_H, Math.min(Math.round(h), ceiling()));
-    const setHeight = (h: number | null): void => {
-      if (h === null) dock.style.removeProperty('--dock-h');
-      else dock.style.setProperty('--dock-h', `${Math.round(h)}px`);
-    };
-    const remember = (): void => {
-      localStorage.setItem('edo.dock', String(Math.round(dock.getBoundingClientRect().height)));
-    };
-    // A remembered height is applied as stored: the window may be bigger now
-    // than when it was dragged, and CSS keeps it inside 78vh until then.
-    const stored = parseInt(localStorage.getItem('edo.dock') ?? '', 10);
-    if (Number.isFinite(stored)) setHeight(Math.min(stored, Math.round(window.innerHeight * 0.78)));
-
-    let drag: { y: number; h: number; id: number } | null = null;
-    grip.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      // A synthetic or already-gone pointer cannot be captured; the drag works
-      // either way, so never let that abort the handler.
-      try {
-        grip.setPointerCapture(e.pointerId);
-      } catch {
-        /* no capture: pointermove still arrives while the button is down */
-      }
-      grip.focus();
-      dock.classList.add('resizing');
-      drag = { y: e.clientY, h: dock.getBoundingClientRect().height, id: e.pointerId };
-    });
-    grip.addEventListener('pointermove', (e) => {
-      if (drag === null || e.pointerId !== drag.id) return;
-      // Dragging up grows the dock, which takes rows from the pattern editor.
-      setHeight(clamp(drag.h + (drag.y - e.clientY)));
-    });
-    const endDrag = (e: PointerEvent): void => {
-      if (drag === null || e.pointerId !== drag.id) return;
-      drag = null;
-      dock.classList.remove('resizing');
-      if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId);
-      remember();
-      view.resize();
-      view.draw();
-    };
-    grip.addEventListener('pointerup', endDrag);
-    grip.addEventListener('pointercancel', endDrag);
-    grip.addEventListener('dblclick', () => {
-      setHeight(null);
-      localStorage.removeItem('edo.dock');
-      view.resize();
-      view.draw();
-    });
-    // Keyboard too, so the grip is not a mouse-only control.
-    grip.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault();
-      const step = e.key === 'ArrowUp' ? (e.shiftKey ? 64 : 16) : e.shiftKey ? -64 : -16;
-      setHeight(clamp(dock.getBoundingClientRect().height + step));
-      remember();
-      view.resize();
-      view.draw();
-    });
-    // A window that shrinks must not leave a remembered height past the cap.
-    window.addEventListener('resize', () => {
-      const h = dock.getBoundingClientRect().height;
-      if (h > Math.round(window.innerHeight * 0.78)) setHeight(Math.round(window.innerHeight * 0.78));
-    });
+    setFolded(panelFolds[key] === true, false);
   }
 
   // Read the remembered lines before the panel can be opened. Nothing stored is
@@ -12512,10 +12910,10 @@ function init(): void {
   const selAuto = $('sel-auto') as HTMLSelectElement;
   const laneOptions = (group: 'instrument' | 'track'): string =>
     AUTO_TARGETS.filter((t) => t.group === group)
-      .map((t) => `<option value="${t.id}">${t.label}</option>`)
+      .map((t) => `<option value="${t.id}">Auto: ${t.label}</option>`)
       .join('');
   selAuto.innerHTML =
-    '<option value="">off</option>' +
+    '<option value="">Auto: off</option>' +
     `<optgroup label="instrument">${laneOptions('instrument')}</optgroup>` +
     `<optgroup label="track">${laneOptions('track')}</optgroup>`;
   selAuto.value = state.autoTarget ?? '';
@@ -12595,6 +12993,40 @@ function init(): void {
   $('prefs-modal').addEventListener('mousedown', (e) => {
     if (e.target === $('prefs-modal')) closePreferences();
   });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const modal = document.getElementById('prefs-modal');
+      if (!modal || modal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closePreferences();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      // The sheet is modal, so Tab cycles inside it rather than reaching the
+      // workspace behind the overlay. Only the selected theme card sits in the
+      // tab order; the arrow keys move between theme cards.
+      const items = Array.from(
+        modal.querySelectorAll<HTMLElement>(
+          'button, select, input, textarea, a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && el.offsetParent !== null);
+      if (items.length === 0) return;
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey
+        ? at <= 0
+          ? items.length - 1
+          : at - 1
+        : at < 0 || at === items.length - 1
+          ? 0
+          : at + 1;
+      e.preventDefault();
+      items[next]?.focus();
+    },
+    true,
+  );
 
   $('btn-drift-close').onclick = () => closeDrift();
   $('btn-drift-keep').onclick = () => {
@@ -12682,6 +13114,10 @@ function init(): void {
   };
   $('btn-pat-add').onclick = () => newPattern();
   $('btn-pat-dupe').onclick = () => duplicatePattern();
+  $('btn-pat-new-tb').onclick = () => newPattern();
+  $('btn-pat-dup-tb').onclick = () => duplicatePattern();
+  $('btn-pat-oct-down').onclick = () => view.transposeOctave(-1);
+  $('btn-pat-oct-up').onclick = () => view.transposeOctave(1);
   const patLines = $input('in-pat-lines');
   patLines.onchange = () => setPatternLines(Number(patLines.value));
   patLines.onkeydown = (e) => {
@@ -12695,6 +13131,7 @@ function init(): void {
   bindEngine(nativeEngine);
   nativeEngine.onStatus = (m) => {
     setStatus(m);
+    updateHostBadge();
     cpuPanel?.render();
   };
   // A slow Wine scan can finish after the scan wait timed out. Adopt its list
@@ -12709,6 +13146,21 @@ function init(): void {
     setStatus(`${list.length} plugins found`);
   };
   nativeEngine.setScopeStream(true);
+  // A plugin whose binary has no slice for this host — an Intel-only plugin on
+  // an Apple silicon Mac — fails to load natively. The host flags the refusal;
+  // switching to Rosetta and restoring the session loads it on the new host.
+  nativeEngine.onIntelLoad = (_inst, _fx, name, error) => {
+    if (
+      nativeEngine.hostPlatform !== 'macos' ||
+      nativeEngine.hostArch !== 'aarch64' ||
+      !appBridge()
+    ) {
+      setStatus(`${name}: ${error}`);
+      return;
+    }
+    setStatus(`${name}: Intel-only plugin — restarting the audio host under Rosetta to load it…`);
+    void switchHostArch('intel');
+  };
   // The shell restarts the host after a crash; put the session back.
   nativeEngine.onHostRestarted = () => {
     cpuPanel?.setPeak(0);
@@ -12912,9 +13364,11 @@ function init(): void {
       showModMatrix();
       return;
     }
-    if (mod && !e.altKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+    if (mod && !e.altKey && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
       e.preventDefault();
-      setViewMode(e.key === '1' ? 'pattern' : e.key === '2' ? 'arranger' : 'roll');
+      setViewMode(
+        e.key === '1' ? 'pattern' : e.key === '2' ? 'arranger' : e.key === '3' ? 'roll' : 'mixer',
+      );
       return;
     }
     if (mod && e.shiftKey && (e.key === 'e' || e.key === 'E')) {
@@ -13062,9 +13516,12 @@ function init(): void {
     // The pattern view owns note and navigation keys only while it is the
     // visible surface. The arranger and the piano scroll have their own canvases;
     // letting the hidden grid take them would edit a surface nobody can see.
+    const typingKey =
+      !mod && !e.altKey && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete');
     if (
       !document.body.classList.contains('arranger') &&
       !document.body.classList.contains('roll') &&
+      !(typingKey && !editArmed) &&
       view.handleKey(e)
     ) {
       e.preventDefault();

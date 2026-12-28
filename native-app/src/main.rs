@@ -8,6 +8,7 @@ mod app;
 mod automation;
 mod chordlibrary;
 mod generative;
+mod host_proc;
 mod i18n;
 mod instance;
 mod ladspa;

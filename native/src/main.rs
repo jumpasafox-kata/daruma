@@ -6,6 +6,7 @@
 
 #[cfg(target_os = "macos")]
 mod au;
+mod arch;
 mod clap;
 #[cfg(target_os = "macos")]
 mod cocoa;
@@ -2407,6 +2408,9 @@ fn client_loop(
                         "sr": sr as u32,
                         "insts": MAX_INST,
                         "midi": midi::names(),
+                        // The app stops this host by pid when it restarts it
+                        // under Rosetta for an Intel-only plugin.
+                        "pid": std::process::id(),
                         // Which slice is running: the app shows it, and an
                         // Intel-only editor is only drawable by the x86_64 one.
                         "arch": std::env::consts::ARCH,
@@ -2605,6 +2609,7 @@ fn client_loop(
                         "inst": inst,
                         "slot": slot,
                         "req": req,
+                        "plugin": id,
                         "ok": true,
                         "name": "",
                     });
@@ -2660,6 +2665,8 @@ fn client_loop(
                                 // A crash the probe caught is a quarantine, not a
                                 // retry: the window leaves the plugin unloaded.
                                 reply["crashed"] = e.contains(PROBE_CRASH).into();
+                                // An Intel-only plugin needs the Rosetta host.
+                                reply["intel"] = arch::needs_rosetta(&e).into();
                                 reply["error"] = e.into();
                             }
                         }
@@ -2878,10 +2885,32 @@ fn client_loop(
                     );
                     messages
                 };
-                for line in messages {
+                for line in &messages {
                     println!("[edo-host] {line}");
                     let reply = serde_json::json!({ "t": "log", "msg": line });
                     let _ = ws.send(Message::Text(reply.to_string()));
+                }
+                // A plugin the loader rejected for its architecture can only
+                // load in a host of the other slice: tell the app so it can
+                // restart this host under Rosetta and restore the session.
+                if t == "assign" {
+                    let plugin = v.get("plugin").and_then(|x| x.as_str()).unwrap_or("");
+                    if !plugin.is_empty() {
+                        if let Some(error) = messages
+                            .iter()
+                            .find(|m| m.starts_with("load failed:") && arch::needs_rosetta(m))
+                        {
+                            let reply = serde_json::json!({
+                                "t": "assign",
+                                "inst": ju(&v, "inst").min(MAX_INST - 1),
+                                "plugin": plugin,
+                                "ok": false,
+                                "intel": true,
+                                "error": error,
+                            });
+                            let _ = ws.send(Message::Text(reply.to_string()));
+                        }
+                    }
                 }
                 let _ = ws.flush();
             }

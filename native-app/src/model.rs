@@ -3772,6 +3772,78 @@ impl Project {
         rows as f64
     }
 
+    /// Where a moved voice's bar will start and end after a drop on `to_row`.
+    /// Mirrors `move_note_at`: an empty destination (or a monophonic track)
+    /// takes the source cell's timing, a voice joining a chord keeps the
+    /// destination's timing, and a pitch the destination already sounds only
+    /// leaves the old cell. The roll's move ghost reads this so its outline
+    /// matches the bar the drop really produces.
+    pub fn move_preview_span(
+        &self,
+        pattern: usize,
+        track: usize,
+        from_row: usize,
+        from_degree: f64,
+        to_row: usize,
+    ) -> Option<(f64, f64)> {
+        let rows = self.pattern_rows(pattern);
+        if from_row >= rows || to_row >= rows {
+            return None;
+        }
+        self.cell_value(pattern, from_row, track)?;
+        self.cell_value(pattern, to_row, track)?;
+        let from_notes = self.cell_notes(pattern, from_row, track);
+        let target_degree = from_degree.round();
+        if !from_notes
+            .iter()
+            .any(|n| (n - target_degree).abs() < 0.5)
+        {
+            return None;
+        }
+        let target = self.cell_notes(pattern, to_row, track);
+        let dest_span = || {
+            Some((
+                self.start_of_row(pattern, track, to_row),
+                self.bar_end_at(pattern, track, to_row),
+            ))
+        };
+        if to_row == from_row
+            || target
+                .iter()
+                .any(|n| (n - target_degree).abs() < 0.5)
+        {
+            return dest_span();
+        }
+        let carries_timing = target.is_empty() || self.track_voices(track) == 1;
+        if !carries_timing {
+            return dest_span();
+        }
+        let speed = self.speed().max(1.0);
+        let start = to_row as f64
+            + (self.cell_start_ticks(pattern, from_row, track) as f64
+                + self.swing_ticks(track, to_row))
+                / speed;
+        if let Some(len) = self.cell_len_ticks(pattern, from_row, track) {
+            return Some((start, start + len as f64 / speed));
+        }
+        let skip = if from_notes.len() == 1 {
+            Some(from_row)
+        } else {
+            None
+        };
+        let mut end = rows as f64;
+        for r in (to_row + 1)..rows {
+            if Some(r) == skip {
+                continue;
+            }
+            if self.cell_note(pattern, r, track).is_some() {
+                end = self.start_of_row(pattern, track, r);
+                break;
+            }
+        }
+        Some((start, end))
+    }
+
     pub fn set_cell_len_raw(&mut self, pattern: usize, row: usize, track: usize, len: Option<i64>) -> bool {
         let Some(cell) = self.cell_mut(pattern, row, track) else {
             return false;
@@ -3882,6 +3954,10 @@ impl Project {
             if let Some(l) = len {
                 cell["len"] = json!(l.max(1));
             }
+        }
+        let needed = self.voices_needed_at(pattern, track, row, self.cell_notes(pattern, row, track).len());
+        if needed > self.track_voices(track) {
+            self.set_track_voices(track, needed);
         }
         AddNote::Added
     }
@@ -4600,6 +4676,35 @@ impl Project {
             add(self.gate_before_row(pattern, track, row, None));
         }
         out
+    }
+
+    /// Track voices needed when a cell at `row` holds `target_count` notes
+    /// while earlier explicit-gate bars still overlap its start.
+    pub fn voices_needed_at(
+        &self,
+        pattern: usize,
+        track: usize,
+        row: usize,
+        target_count: usize,
+    ) -> usize {
+        let speed = self.speed().max(1.0);
+        let start = self.start_of_row(pattern, track, row);
+        let mut held = 0usize;
+        for r in (0..row).rev() {
+            let notes = self.cell_notes(pattern, r, track);
+            if notes.is_empty() {
+                continue;
+            }
+            let Some(len) = self.cell_len_ticks(pattern, r, track) else {
+                continue;
+            };
+            let at = self.start_of_row(pattern, track, r);
+            if at + len as f64 / speed <= start + 1e-9 {
+                continue;
+            }
+            held += notes.len();
+        }
+        (target_count + held).min(MAX_VOICES)
     }
 
     /// Trim a source bar's explicit gate to a new attack's start when the same
@@ -8182,6 +8287,24 @@ mod tests {
     }
 
     #[test]
+    fn held_chord_is_not_cut_by_the_next_event() {
+        let mut p = roll_project();
+        let pat = 0;
+        p.write_note_at(pat, 0, 0, 48.0, 0, Some(96));
+        p.write_note_at(pat, 0, 0, 52.0, 0, None);
+        p.write_note_at(pat, 4, 0, 55.0, 0, None);
+        let (msgs, _, _) = schedule_song(&p, 48000.0, 0);
+        let ons: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "on").collect();
+        let offs: Vec<&Value> = msgs.iter().filter(|m| m["t"] == "off").collect();
+        let gate = ons[0]["gate"].as_u64().unwrap();
+        assert!(gate > 0);
+        // No cleanup off at row 4 (24000 frames) for the held chord.
+        assert!(!offs.iter().any(|m| m["at"] == 24000));
+        let end = offs.iter().find(|m| m["gate"] == gate).unwrap();
+        assert_eq!(end["at"], 96000);
+    }
+
+    #[test]
     fn move_transpose_and_remove_keep_chord_voices_consistent() {
         let mut p = roll_project();
         let pat = 0;
@@ -9994,5 +10117,56 @@ mod schedule_tests {
         assert_eq!(p.scale_block_rows(0, 4, 6, true), None);
         assert_eq!(p.scale_block_rows(0, 3, 2, true), None);
         assert_eq!(p.scale_block_rows(9, 0, 1, true), None);
+    }
+
+    #[test]
+    fn move_preview_span_matches_the_drop() {
+        let blank = || json!({"note": null, "inst": null, "vol": null, "fx": null});
+        let mut p = Project {
+            json: json!({
+                "speed": 6,
+                "tracks": [{"voices": 2}, {"voices": 1}],
+                "patterns": [{
+                    "name": "P",
+                    "lines": 32,
+                    "rows": (0..32).map(|_| json!([blank(), blank()])).collect::<Vec<_>>()
+                }]
+            }),
+        };
+        let set = |p: &mut Project, row: usize, track: usize, key: &str, value: Value| {
+            p.json["patterns"][0]["rows"][row][track][key] = value;
+        };
+        let clear = |p: &mut Project, row: usize, track: usize, key: &str| {
+            p.json["patterns"][0]["rows"][row][track]
+                .as_object_mut()
+                .unwrap()
+                .remove(key);
+        };
+        set(&mut p, 4, 0, "note", json!(4));
+        set(&mut p, 4, 0, "len", json!(24));
+        set(&mut p, 24, 0, "note", json!(9));
+        let gated = p.move_preview_span(0, 0, 4, 4.0, 10).unwrap();
+        assert!((gated.0 - 10.0).abs() < 1e-9 && (gated.1 - 14.0).abs() < 1e-9);
+        clear(&mut p, 4, 0, "len");
+        let plain = p.move_preview_span(0, 0, 4, 4.0, 10).unwrap();
+        assert!((plain.0 - 10.0).abs() < 1e-9 && (plain.1 - 24.0).abs() < 1e-9);
+        set(&mut p, 4, 0, "at", json!(3));
+        set(&mut p, 4, 0, "len", json!(12));
+        let timed = p.move_preview_span(0, 0, 4, 4.0, 10).unwrap();
+        assert!((timed.0 - 10.5).abs() < 1e-9 && (timed.1 - 12.5).abs() < 1e-9);
+        clear(&mut p, 4, 0, "at");
+        clear(&mut p, 4, 0, "len");
+        set(&mut p, 10, 0, "note", json!(2));
+        set(&mut p, 10, 0, "chord", json!([3]));
+        set(&mut p, 10, 0, "len", json!(12));
+        let join = p.move_preview_span(0, 0, 4, 4.0, 10).unwrap();
+        assert!((join.0 - 10.0).abs() < 1e-9 && (join.1 - 12.0).abs() < 1e-9);
+        set(&mut p, 4, 1, "note", json!(4));
+        set(&mut p, 4, 1, "len", json!(24));
+        set(&mut p, 10, 1, "note", json!(2));
+        set(&mut p, 10, 1, "len", json!(12));
+        let mono = p.move_preview_span(0, 1, 4, 4.0, 10).unwrap();
+        assert!((mono.0 - 10.0).abs() < 1e-9 && (mono.1 - 14.0).abs() < 1e-9);
+        assert!(p.move_preview_span(0, 0, 4, 7.0, 10).is_none());
     }
 }

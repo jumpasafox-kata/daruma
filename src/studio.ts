@@ -42,11 +42,12 @@ export interface StudioHost {
   exportScore(): void;
 }
 
-type Tab = 'timing' | 'clips' | 'routing' | 'control' | 'tempo' | 'dup' | 'score';
+type Tab = 'timing' | 'clips' | 'load' | 'routing' | 'control' | 'tempo' | 'dup' | 'score';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'timing', label: 'Timing' },
   { id: 'clips', label: 'Audio' },
+  { id: 'load', label: 'Load' },
   { id: 'routing', label: 'Routing' },
   { id: 'control', label: 'Control' },
   { id: 'tempo', label: 'Tempo & groove' },
@@ -187,6 +188,12 @@ export class Studio {
       };
       this.tabs.append(b);
     }
+    // The Load panel (CPU estimate, headroom, freeze) is persistent DOM built
+    // by CpuPanel, so it lives beside the body and is shown on its own tab.
+    const loadPanel = document.getElementById('studio-load-panel');
+    const onLoad = this.tab === 'load';
+    loadPanel?.classList.toggle('hidden', !onLoad);
+    this.body.classList.toggle('hidden', onLoad);
     this.body.replaceChildren();
     switch (this.tab) {
       case 'timing':
@@ -194,6 +201,8 @@ export class Studio {
         break;
       case 'clips':
         this.renderClips();
+        break;
+      case 'load':
         break;
       case 'routing':
         this.renderRouting();

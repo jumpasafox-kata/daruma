@@ -2,10 +2,13 @@
 // the studio panel. Keep them pure: every one of those surfaces must read a cell
 // the same way, or a roll handle would move a note the engine does not hear.
 import {
+  MAX_VOICES,
+  cellNotes,
   tempoAtRow,
   type AudioClip,
   type Cell,
   type NoteDuplicate,
+  type Pattern,
   type Song,
   type Track,
 } from './song';
@@ -63,6 +66,39 @@ export function swingTicks(song: Song, track: Track | undefined, row: number): n
   const amount = clamp(Number(track?.swing ?? song.swing ?? 0), 0, 0.75);
   if (amount <= 0) return 0;
   return amount * Math.max(1, song.speed) * 0.5;
+}
+
+/**
+ * Voices a track needs to sound `targetCount` notes at `row` beside notes that
+ * earlier explicit gates still hold there. The piano roll's chord adds and
+ * held-bar writes use this to raise the track limit before the engine starts
+ * the new notes, so the new voices do not steal the held ones. A target's own
+ * gate is excluded (pass its note count); the result is clamped to MAX_VOICES.
+ * A note-off or cut cell is skipped: counting an already released gate can only
+ * ask for a spare voice, never for too few.
+ */
+export function voicesNeededAt(
+  pat: Pattern,
+  track: number,
+  row: number,
+  targetCount: number,
+  song: Song,
+): number {
+  const speed = Math.max(1, song.speed);
+  const target = pat.rows[row]?.[track];
+  const start =
+    row + (cellStartTicks(target, speed) + swingTicks(song, song.tracks[track], row)) / speed;
+  let held = 0;
+  for (let r = row - 1; r >= 0; r--) {
+    const cell = pat.rows[r]?.[track];
+    if (!cell || cell.note === null || cell.note < 0) continue;
+    const len = cellLengthTicks(cell);
+    if (len === null) continue;
+    const at = r + (cellStartTicks(cell, speed) + swingTicks(song, song.tracks[track], r)) / speed;
+    if (at + len / speed <= start) continue;
+    held += cellNotes(cell).length;
+  }
+  return Math.min(MAX_VOICES, Math.max(0, Math.round(targetCount)) + held);
 }
 
 /** Seconds of one row at an absolute song row, through the tempo lane. */

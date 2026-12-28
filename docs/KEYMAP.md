@@ -26,7 +26,7 @@ Keyboard maps: [Mac](../public/keyboard-map-mac.svg) · [PC](../public/keyboard-
 
 | Keys | Action |
 | --- | --- |
-| ⌘1 / ⌘2 / ⌘3 | Pattern / arranger / vertical piano scroll |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | Pattern / arranger / vertical piano scroll / mixer |
 | Alt+F | Tracker focus: hide or show the tuning and order rails |
 | Alt+P | Open the piano scroll, or return to the pattern |
 | ⌘⌥V | Toggle the vertical arranger |

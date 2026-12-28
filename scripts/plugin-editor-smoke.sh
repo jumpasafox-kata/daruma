@@ -31,10 +31,12 @@ plugin_editor_window() {
 }
 
 # Screen point, measured on the 1600x1000 Xvfb screen both smokes start with
-# openbox. The dock's Plugin window button sits at a fixed place in the
-# instrument dock head.
-editor_dock_x=344
-editor_dock_y=552
+# openbox: the window is maximized, so the client area is 1600 wide with its
+# top edge under the 22 px openbox title bar. The right-hand Instrument
+# inspector's Sound tab shows the loaded plugin's Plugin window button at
+# (1347, 541).
+editor_dock_x=1347
+editor_dock_y=541
 
 # Wait for one exact host-log line. Seconds are whole steps, so the caller can
 # tell a slow load from a wrong click.
@@ -98,17 +100,25 @@ plugin_editor_open() {
     sleep 2
   done
 
-  # The dock redraws the loaded plugin's Sound card; its head gains the Plugin
-  # window button in the same row.
+  # The inspector redraws the loaded plugin's Sound card; the row under the
+  # plugin note gains the Plugin window button.
   sleep 2
-  xdotool mousemove "$editor_dock_x" "$editor_dock_y" click 1
-  if ! plugin_editor_wait "editor open: '$name' on instrument 0" 8; then
-    # A first click can be taken by the window manager as the focus click.
-    xdotool mousemove "$editor_dock_x" "$editor_dock_y" click 1
-    if ! plugin_editor_wait "editor open: '$name' on instrument 0" 12; then
-      echo "plugin-editor: the Plugin window button did not open the editor" >&2
-      return 1
+  opened=0
+  # Font metric differences can wrap the plugin note one line more or less,
+  # which moves the button by one 22.5 px line. Try the measured point first,
+  # then one line up and one line down. A first click can also be taken by
+  # the window manager as the focus click, so the measured point is tried
+  # twice.
+  for dy in 0 0 -23 23; do
+    xdotool mousemove "$editor_dock_x" $((editor_dock_y + dy)) click 1
+    if plugin_editor_wait "editor open: '$name' on instrument 0" 8; then
+      opened=1
+      break
     fi
+  done
+  if [ "$opened" -ne 1 ]; then
+    echo "plugin-editor: the Plugin window button did not open the editor" >&2
+    return 1
   fi
 
   plugin_editor_frame=$(sed -n \

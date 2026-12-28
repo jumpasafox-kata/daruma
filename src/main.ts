@@ -6302,7 +6302,6 @@ function renderInstrumentEditor(): void {
         if (crosshairBox.checked !== look.crosshair) crosshairBox.checked = look.crosshair;
       });
       fxPage.appendChild(card.card);
-      fxPage.appendChild(card.card);
       // The grid has no width until its card is in the page, so it is painted
       // once the card is, and again on every drag.
       refreshLissajousControls(dev);

@@ -36,6 +36,14 @@ jobs:
         with:
           toolchain: 1.92.0
 
+      # scripts/build-native-app.sh builds the macOS audio host as a universal
+      # binary with the `stable` toolchain, so it needs both targets.
+      - name: Install stable Rust targets for the universal host
+        if: runner.os == 'macOS'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Add the Windows host target
         if: runner.os == 'Linux'
         run: rustup target add x86_64-pc-windows-gnu

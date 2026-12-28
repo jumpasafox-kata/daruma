@@ -6,25 +6,26 @@ mirror must hold files whose SHA-256 matches the 0.3.1 release `SHA256SUMS`.
 Earlier releases are 0.3.0, 0.2.0 and 0.1.0 copies with their own `SHA256SUMS`;
 do not mix them with the 0.3.1 files or call them 0.3.1.
 
-## Live now (2026-12-27)
+## Live now (2026-12-28)
 
 | Host | Contents | Status | Notes |
 | --- | --- | --- | --- |
-| GitHub Releases | 0.3.1: 12 files (10 builds + source + `SHA256SUMS`), published 2026-12-27 on `v0.3.1`. 0.3.0, 0.2.0 and 0.1.0: 12, 12 and 8 files on the earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases | Live, canonical | Public, no login. The v0.3.1 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>; the 0.3.0, 0.2.0 and 0.1.0 releases stay online. All 0.3.1 assets were reachable without login and their GitHub SHA-256 digests match `SHA256SUMS` (checked 2026-12-27); all 0.1.0 assets were checked 2026-12-22. Global CDN. |
+| GitHub Releases | 0.3.1: 13 files (10 builds + source + keyboard map guide PDF + `SHA256SUMS`), published 2026-12-27; guide PDF and updated `SHA256SUMS` added 2026-12-28 on `v0.3.1`. 0.3.0, 0.2.0 and 0.1.0: 12, 12 and 8 files on the earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases | Live, canonical | Public, no login. The v0.3.1 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>; the 0.3.0, 0.2.0 and 0.1.0 releases stay online. All 13 assets were reachable without login and every GitHub API SHA-256 digest matches `SHA256SUMS` (`SHA256SUMS` self digest `d73c4403671ab95281427e8f42ac78c7419d64d18896069a42745747270b6c6f`; checked 2026-12-28); all 0.1.0 assets were checked 2026-12-22. Global CDN. |
 | Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.3.1. |
-| Gumroad | Earlier 0.1.0 builds: macOS DMG and 0.1.0 source archive; checksums on the listing | Live (0.1.0) | Optional listing; macOS-only storefront copy. Still serves 0.1.0; the 0.3.0 DMG and source files, copy and art are ready to upload (`scripts/gumroad-release.ts --replace-files`); not updated to 0.3.1. |
+| Gumroad | 0.3.1: macOS DMG (14,979,233 bytes) and 0.3.1 source archive (55,804,154 bytes); 0.3.1 copy, cover and thumbnail; checksums on the listing | Live (0.3.1) | Optional listing; macOS-only storefront copy. Updated to 0.3.1 on 2026-12-28: files, copy, $0 price, cover and thumbnail. The public page lists `Daruma-0.3.1.dmg` and `daruma-0.3.1-source.tar.gz`; the only cover (`5d9579080f23d9fa9110128f32779ad8`) says "0.3.1 · 14 MB" and the thumbnail says "FREE · 0.3.1" (checked 2026-12-28). |
 | Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.3.1. |
-| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.3.1 and links the 0.3.1 downloads (8 download links checked 2026-12-27); labels the Yandex Disk and Gumroad mirrors as earlier 0.1.0 builds; no Catbox links. |
+| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.3.1 and links the 0.3.1 downloads, including `Daruma-Keyboard-Map-0.3.1.pdf` (9 download links checked 2026-12-28); labels the Gumroad mirror as 0.3.1 and the Yandex Disk mirror as earlier 0.1.0; no Catbox links. |
 | itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.3.1. |
 
 The 0.3.1 native update is published on GitHub Releases (`v0.3.1`, published
-2026-12-27, 12 assets including `daruma-0.3.1-source.tar.gz` and `SHA256SUMS`).
-GitHub Releases is the only host for the 0.3.1 builds and source archive. The
-0.3.0, 0.2.0 and 0.1.0 releases stay online with their own files and
-`SHA256SUMS`. Yandex Disk, Gumroad and Gitee still hold earlier 0.1.0 builds
-with their own checksums, and the planned itch.io page is also for the 0.1.0
-files. They stay labelled as 0.1.0 until new files are uploaded, checked
-against a matching `SHA256SUMS`, and recorded here.
+2026-12-27, 13 assets including `daruma-0.3.1-source.tar.gz`,
+`Daruma-Keyboard-Map-0.3.1.pdf` and `SHA256SUMS`). The optional Gumroad listing
+also carries the 0.3.1 macOS DMG and the 0.3.1 source archive with their own
+checksums on the listing page (checked 2026-12-28). The 0.3.0, 0.2.0 and 0.1.0
+releases stay online with their own files and `SHA256SUMS`. Yandex Disk and
+Gitee still hold earlier 0.1.0 builds with their own checksums, and the planned
+itch.io page is also for the 0.1.0 files. They stay labelled as 0.1.0 until new
+files are uploaded, checked against a matching `SHA256SUMS`, and recorded here.
 
 No live mirror is hosted or operated for Africa. GitHub Releases uses a global
 CDN, but it is not an Africa-local mirror.
@@ -126,4 +127,5 @@ step is a fresh `bunny login`, then create the storage zone and Pull Zone,
 upload the eight staged 0.1.0 files, verify every Pull Zone download against
 `SHA256SUMS`, and record the URL here and in the public copy. Option B
 (Cloudflare R2) stays the fallback. No new mirror is live yet; the 0.3.1 release
-is on GitHub Releases only.
+is on GitHub Releases, and the optional Gumroad listing also carries the 0.3.1
+macOS DMG and 0.3.1 source archive.

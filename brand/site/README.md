@@ -3,13 +3,13 @@
 Static source for the Daruma project page at <https://daruma-releases.vercel.app/>.
 The v0.3.1 release is published on GitHub Releases, and the live page shows the
 0.3.1 downloads. The live page links GitHub Releases for every build, the
-source archive and `SHA256SUMS`. The top Yandex Disk button and the archive
-section label the Yandex Disk mirror as an earlier 0.1.0 copy with its own
-`SHA256SUMS`; the archive section labels the optional Gumroad listing as the
-earlier 0.1.0 macOS DMG and 0.1.0 source archive. It does not link Catbox or
-bundle local release archives. These labels and all six live language catalogs
-were checked on 2026-12-27 after `main` was pushed to commit `f9c4ffe` and
-Vercel deployed the folder.
+keyboard map visual guide `Daruma-Keyboard-Map-0.3.1.pdf`, the source archive
+and `SHA256SUMS`. The top Yandex Disk button and the archive section label the
+Yandex Disk mirror as an earlier 0.1.0 copy with its own `SHA256SUMS`; the
+archive section labels the optional Gumroad listing as the 0.3.1 macOS DMG and
+0.3.1 source archive. It does not link Catbox or bundle local release archives.
+These labels and all six live language catalogs were checked on 2026-12-28
+after `main` was pushed to commit `d27ccf3` and Vercel deployed the folder.
 
 ## Files
 
@@ -95,6 +95,15 @@ links answered anonymous range requests (HTTP 206), and `/README.md`,
 `/.env.local` and the three old local `daruma-0.1.0-*.tar.gz` URLs returned 404
 (checked 2026-12-27).
 
+On 2026-12-28 the guide and Gumroad-label edits were pushed to `main` at
+`d27ccf3` and Vercel deployed this folder automatically. The live page shows
+Daruma 0.3.1 with 9 `v0.3.1` download links (including
+`Daruma-Keyboard-Map-0.3.1.pdf`), the Gumroad listing labelled 0.3.1, and the
+Yandex Disk mirror as earlier 0.1.0. All six live `i18n/*.json` catalogs
+matched the local files byte for byte; the 9 links answered anonymous range
+requests and `/README.md`, `/.env.local` and the three old local
+`daruma-0.1.0-*.tar.gz` URLs returned 404 (checked 2026-12-28).
+
 If the CLI session expires, sign in with the account that owns `strange-loops`,
 then link the existing project and redeploy:
 
@@ -116,13 +125,14 @@ curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.3.1
 curl -sS https://daruma-releases.vercel.app/ | grep -ci catbox
 ```
 
-The first command must print `8` (the seven files and `SHA256SUMS`); the second
-must print `0`. The page in this folder links `v0.3.1` archives; the `v0.3.1`
-GitHub Release is live, and the live page had 8 `v0.3.1` download links, no
-Catbox links, and earlier 0.1.0 labels for the Yandex Disk and Gumroad mirrors
-(including the top Yandex Disk button) on 2026-12-27. All six live
-`i18n/*.json` catalogs matched the local files. The production deployment is
-aligned with `main` (commit `f9c4ffe` for the site files). Also check that
+The first command must print `9` (the seven build and source files, the
+keyboard map guide PDF and `SHA256SUMS`); the second must print `0`. The page in
+this folder links `v0.3.1` archives; the `v0.3.1` GitHub Release is live. On
+2026-12-28 the live page had 9 `v0.3.1` download links, no Catbox links, the
+Gumroad listing labelled 0.3.1 and the Yandex Disk mirror labelled earlier
+0.1.0 (including the top Yandex Disk button). All six live `i18n/*.json`
+catalogs matched the local files. The production deployment is aligned with
+`main` (commit `d27ccf3` for the site files). Also check that
 `/README.md`, `/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` return 404.
 
 The old deployment also served three local archives

@@ -642,7 +642,7 @@ The helper is itself unsigned and quarantined, so the user has to right-click it
 and choose Open once (or use System Settings → Privacy & Security → Open Anyway).
 That approval is unavoidable without a Developer ID. The image is not notarized.
 
-### Free Gumroad listing (0.1.0 live; 0.3.0 ready)
+### Free Gumroad listing (0.3.1 live)
 
 The 0.1.0 release has a free Gumroad listing, product ID
 `DX-SJOoTZgxFqtEwWcPtDQ==`, saved in `brand/dist/gumroad/product.json` (ignored).
@@ -689,23 +689,30 @@ mirror. The copy was re-synced after the Gitee link was removed because the
 Gitee mirror is still private.
 
 The script, `brand/dist/gumroad/description.html`, `summary.txt`, cover and
-thumbnail now target 0.3.0 (2026-12-27): `Daruma-0.3.0.dmg` (14,977,766 bytes,
-SHA-256 `16cf630d2c8c1ab50a18c60258260247f72c818336e42c95a2d2ed9c385e76c2`) and
-`daruma-0.3.0-source.tar.gz` (55,768,631 bytes, SHA-256
-`14eb92ca30c7ba443b58cf1a9beb94b7d3db6bc68ead5e39538acfd913c0fbbe`) are
-downloaded to the ignored paths `brand/dist/Daruma-0.3.0.dmg` and
-`brand/dist/gumroad/daruma-0.3.0-source.tar.gz`, and `product.json` holds the
-saved listing ID. The live listing still serves the 0.1.0 files, and its cover
-and thumbnail still show 0.1.0, until the upload runs. With
-`GUMROAD_ACCESS_TOKEN` in `.env`, run `bun run gumroad:dry` and then
-`bun scripts/gumroad-release.ts --replace-files`. That mode uploads both 0.3.0
-files, sends them as the product's full file list (removing the old files),
-checks that exactly those two files are attached (and restores the old file list
-if the check fails), and syncs the description, summary and $0 price. Upload
-`cover-1280x720.png` and `thumbnail-1024.png` in the Gumroad editor afterwards:
-the script does not upload the cover or thumbnail, and the storefront art now
-says 0.3.0. Then check the public page and both checksums, and record the
-upload here and in `brand/dist/MIRRORS.md`.
+thumbnail now target 0.3.1 (2026-12-28): `Daruma-0.3.1.dmg` (14,979,233 bytes,
+SHA-256 `2f50315822a3529816ea8291818c77e20078713d424f361a1b6a45ecacd4bdd1`) and
+`daruma-0.3.1-source.tar.gz` (55,804,154 bytes, SHA-256
+`9c7556c45679339bb37cde5a4fb90ba679492b403dff53f87a300c7ab35ffce0`) are saved at
+the ignored paths `brand/dist/Daruma-0.3.1.dmg` and
+`brand/dist/gumroad/daruma-0.3.1-source.tar.gz`, and `product.json` holds the
+listing ID. On 2026-12-28 `bun scripts/gumroad-release.ts --replace-files` ran
+against the live product: it replaced the two 0.1.0 files with the 0.3.1 DMG
+and source archive, checked that exactly those two files are attached, and
+synced the 0.3.1 description, summary and $0 price. The public page
+<https://strangeloops.gumroad.com/l/daruma> lists `Daruma-0.3.1.dmg` and
+`daruma-0.3.1-source.tar.gz` and the 0.3.1 copy (checked 2026-12-28).
+
+The live cover and thumbnail were replaced through the API from the raw GitHub
+URLs of the committed art at commit `d27ccf3`: `POST /products/:id/covers`
+added the new cover, then `DELETE /products/:id/covers/:old_id` removed the old
+0.1.0 cover and made the new cover main (`5d9579080f23d9fa9110128f32779ad8`),
+and `POST /products/:id/thumbnail` set the new thumbnail
+(`https://public-files.gumroad.com/1hvb9n0t5g71hwtslgpbpvjod8vp`). The live
+cover now says "0.3.1 · 14 MB" and the thumbnail says "FREE · 0.3.1"
+(downloaded from the public page and viewed on 2026-12-28). The live listing
+was 0.1.0 before this; the 0.3.0 script/copy/art prep from 2026-12-27 was
+skipped in favour of 0.3.1. The script does not upload the cover or thumbnail
+through its own flow.
 
 ### itch.io page (0.1.0)
 
@@ -905,12 +912,13 @@ it reconnects.
 The 0.3.1 native update is published at
 <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1> (tag `v0.3.1`,
 annotated tag object `248c361`, commit `f9c4ffe`, published
-2026-12-27T07:23:13Z, not a draft or prerelease). The GitHub API lists 12
+2026-12-27T07:23:13Z, not a draft or prerelease). The GitHub API lists 13
 assets: the 10 build files in `brand/dist/github/README.md`,
-`daruma-0.3.1-source.tar.gz` and `SHA256SUMS`. The release body is
-`brand/dist/github/RELEASE_NOTES.md` and matches the published body apart from
-the trailing newline GitHub adds. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases
-stay online with their 12, 12 and 8 files.
+`daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
+`SHA256SUMS`. The release body is `brand/dist/github/RELEASE_NOTES.md` and
+matches the published body apart from the trailing newline GitHub adds. The
+`v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their 12, 12 and 8
+files.
 
 Release run `52070923781` succeeded on attempt 2 on commit `f9c4ffe`. Attempt
 1 built the web archive, the native Linux and Windows apps, the Windows
@@ -944,6 +952,18 @@ assets and source archive were downloaded without login and matched
   `LICENSE`, `CREDITS.md`, `native/vendor/mi-plaits-dsp/Cargo.toml`, and
   `package.json` version 0.3.1.
 
+On 2026-12-28 the keyboard map visual guide was added to the release:
+`Daruma-Keyboard-Map-0.3.1.pdf` (3,723,074 bytes, SHA-256
+`ce6a2aad2b92a7a6c6052e1ab707cc763b374a6b13ddc5d1206713198eec7d48`), exported
+from the chat artifact "Daruma Keyboard Map — Visual Guide" with its version
+labels at 0.3.1 (pages 1, 4 and 5 changed from 0.3.0). The PDF was uploaded to
+`v0.3.1`, `SHA256SUMS` was rebuilt to include it (new self digest
+`d73c4403671ab95281427e8f42ac78c7419d64d18896069a42745747270b6c6f`), and the
+release body was updated from `brand/dist/github/RELEASE_NOTES.md`. All 13
+assets' GitHub API digests match `SHA256SUMS`, the PDF and updated `SHA256SUMS`
+answered anonymous range requests (HTTP 206), and the published body matches
+the file (checked 2026-12-28).
+
 Project page: `main` was pushed to `f9c4ffe` on 2026-12-27 and Vercel deployed
 `brand/site` automatically. The live page <https://daruma-releases.vercel.app/>
 shows Daruma 0.3.1 with 8 `v0.3.1` download links (all answered HTTP 206
@@ -953,10 +973,26 @@ catalogs matched local files byte for byte; `/README.md`, `/.env.local` and the
 old local `daruma-0.1.0-*.tar.gz` URLs returned 404 (checked 2026-12-27). The
 post-release docs commit comes after `f9c4ffe` on `main`.
 
-Mac install of 0.3.1: not done. The 0.3.1 DMG and native archive were
-downloaded and checked in `/tmp` only; `/Applications/Daruma.app` and
-`/Applications/Daruma Native.app` are still the 0.2.0 copies. Install
-`Daruma-0.3.1.dmg` or `daruma-native-0.3.1-macos-arm64.tar.gz` on the Mac.
+On 2026-12-28 `main` was pushed to `d27ccf3`; Vercel deployed `brand/site`
+automatically. The live page shows Daruma 0.3.1 with 9 `v0.3.1` download links
+(including `Daruma-Keyboard-Map-0.3.1.pdf`), the optional Gumroad listing
+labelled 0.3.1, and the Yandex Disk mirror labelled earlier 0.1.0; no Catbox
+links. All six live `i18n/*.json` catalogs match the local files byte for byte;
+the 9 download links answer anonymous range requests and `/README.md`,
+`/.env.local` and the old local `daruma-0.1.0-*.tar.gz` URLs return 404
+(checked 2026-12-28).
+
+Mac install of 0.3.1 (2026-12-28): the verified `Daruma-0.3.1.dmg` and
+`daruma-native-0.3.1-macos-arm64.tar.gz` were downloaded from the release and
+matched `SHA256SUMS`. `/Applications/Daruma.app` is 0.3.1 (universal; `daruma`
+and `edo-host` are x86_64 + arm64). `/Applications/Daruma Native.app` is
+0.3.1, built as a bundle from the release archive's `daruma-native` and
+`edo-host` with `scripts/daruma-native-launcher.m`, the bundle icons and an
+ad-hoc signature. Both apps were launched and quit cleanly: Daruma started its
+host on 127.0.0.1:8767 and Daruma Native started `edo-host --serve` on
+127.0.0.1:8766 and `daruma-native`; no processes were left running. Not
+checked: interactive use of the Guide keyboard map and block transforms in the
+GUI, audio output, and loading or saving projects.
 
 ### Gitee account
 

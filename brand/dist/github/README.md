@@ -25,10 +25,12 @@ Release assets for 0.3.1:
 - `daruma-native-0.3.1-macos-arm64.tar.gz`, `daruma-native-0.3.1-linux-x86_64.tar.gz`, `daruma-native-0.3.1-windows-x86_64.zip`
 - `daruma-web-0.3.1.tar.gz`
 - `daruma-0.3.1-source.tar.gz`
+- `Daruma-Keyboard-Map-0.3.1.pdf` (keyboard map visual guide, added by hand)
 - `SHA256SUMS`
 
-The v0.3.1 release is published on GitHub Releases with these 12 files: the 10
-build files, `daruma-0.3.1-source.tar.gz` and `SHA256SUMS`. The `v0.3.0`,
+The v0.3.1 release is published on GitHub Releases with these 13 files: the 10
+build files, `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` (added
+by hand on 2026-12-28) and `SHA256SUMS`. The `v0.3.0`,
 `v0.2.0` and `v0.1.0` releases stay online with their own files and
 `SHA256SUMS`. The release body is `brand/dist/github/RELEASE_NOTES.md`, the
 0.3.1 text. The workflow publishes with `GITHUB_TOKEN` (`contents: write` on
@@ -77,29 +79,32 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 under a different owner, update those links before launch.
 
 Release status: the 0.3.1 GitHub Release (`v0.3.1`) is live, published
-2026-12-27, with the 12 files listed above, including
-`daruma-0.3.1-source.tar.gz` and `SHA256SUMS`. The `v0.3.0`, `v0.2.0` and
-`v0.1.0` GitHub Releases stay online with their own files and `SHA256SUMS`; all
-0.1.0 assets were checked without login on 2026-12-22. The Gumroad listing is
-published and carries earlier 0.1.0 files. The Yandex Disk mirror and the
-private Gitee mirror also carry earlier 0.1.0 files. `package.json`,
+2026-12-27, with the 13 files listed above, including
+`daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
+`SHA256SUMS`. The `v0.3.0`, `v0.2.0` and `v0.1.0` GitHub Releases stay online
+with their own files and `SHA256SUMS`; all 0.1.0 assets were checked without
+login on 2026-12-22. The Gumroad listing is published and carries the 0.3.1
+macOS DMG and the 0.3.1 source archive, with the 0.3.1 copy, cover and
+thumbnail (checked 2026-12-28). The Yandex Disk mirror and the private Gitee
+mirror carry earlier 0.1.0 files. `package.json`,
 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`,
 `native-app/Cargo.toml` and `native-app/Cargo.lock` are at 0.3.1, and
 `brand/dist/github/RELEASE_NOTES.md` holds the release body. The Gitee mirror
 stays private until the Gitee account binds a phone number; do not link it
 until the repository is public and the files download without login. The
 project page at <https://daruma-releases.vercel.app/> is live, shows Daruma
-0.3.1 and links the v0.3.1 downloads from GitHub Releases for all builds and
-source, plus the earlier 0.1.0 Yandex Disk mirror and optional Gumroad listing.
-The live page labels both mirrors as earlier 0.1.0 builds and has no old Catbox
-links (checked 2026-12-27; all six live i18n catalogs matched local and the old
+0.3.1 and links the v0.3.1 downloads from GitHub Releases for all builds, the
+keyboard map guide and source (9 links), plus the earlier 0.1.0 Yandex Disk
+mirror and the optional Gumroad listing. The live page labels the Yandex Disk
+mirror as earlier 0.1.0 and the Gumroad listing as 0.3.1, and has no old Catbox
+links (checked 2026-12-28; all six live i18n catalogs matched local and the old
 local archive URLs returned 404). The mirror inventory and the Africa-friendly
 mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 `brand/dist/MIRRORS.md`.
 
 ## 0.3.1 release record (published 2026-12-27)
 
-Status: `v0.3.1` is published on GitHub Releases with the 12 files listed above.
+Status: `v0.3.1` is published on GitHub Releases with the 13 files listed above.
 The earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own
 files and `SHA256SUMS`.
 
@@ -134,9 +139,26 @@ live `i18n/*.json` catalogs matched local files, the 8 links answered
 anonymously, and `/README.md`, `/.env.local` and the old local
 `daruma-0.1.0-*.tar.gz` URLs returned 404 (checked 2026-12-27).
 
+On 2026-12-28 the keyboard map visual guide `Daruma-Keyboard-Map-0.3.1.pdf`
+(3,723,074 bytes, SHA-256
+`ce6a2aad2b92a7a6c6052e1ab707cc763b374a6b13ddc5d1206713198eec7d48`; exported
+from the chat artifact "Daruma Keyboard Map — Visual Guide" with its version
+labels at 0.3.1) was added to the release and `SHA256SUMS` was rebuilt to
+include it (self digest
+`d73c4403671ab95281427e8f42ac78c7419d64d18896069a42745747270b6c6f`); the
+release body was edited to the updated `RELEASE_NOTES.md`. All 13 assets'
+GitHub API digests match `SHA256SUMS`, the PDF and updated `SHA256SUMS`
+answered anonymous range requests (HTTP 206), the published body matches the
+file apart from the trailing newline, and the project page (main at `d27ccf3`)
+shows 9 `v0.3.1` download links with the Gumroad listing labelled 0.3.1
+(checked 2026-12-28). On 2026-12-28 both 0.3.1 apps were also installed in
+`/Applications` on the Mac from the verified release files and each started and
+quit cleanly (see `HANDOFF.md`).
+
 ## 0.3.0 release record (published 2026-12-26)
 
-Status: `v0.3.0` is published on GitHub Releases with the 12 files listed above.
+Status: `v0.3.0` is published on GitHub Releases with its 12 files (the 10 build
+files, `daruma-0.3.0-source.tar.gz` and `SHA256SUMS`).
 The earlier `v0.2.0` and `v0.1.0` releases stay online with their own files.
 
 Tag `v0.3.0` points to commit `0e3c6c9` (tag object `af2de81`). Release run
@@ -158,8 +180,9 @@ archive holds `LICENSE`, `CREDITS.md` and
 
 ## 0.2.0 release record (published 2026-12-24)
 
-Status: `v0.2.0` is published on GitHub Releases with the 12 files listed above.
-The earlier `v0.1.0` release stays online with its 8 files. The steps below are
+Status: `v0.2.0` is published on GitHub Releases with its 12 files (the 10 build
+files, `daruma-0.2.0-source.tar.gz` and `SHA256SUMS`). The earlier `v0.1.0`
+release stays online with its 8 files. The steps below are
 the record for this release and the checklist for the next version.
 
 Run these steps from the repo root, in order. The 0.2.0 tag must point to a

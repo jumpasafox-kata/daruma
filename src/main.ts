@@ -2194,7 +2194,7 @@ function seedGenerativeControls(): void {
       evolution: 0.65,
     },
   );
-  $input('gen-seed').value = String(options.seed);
+  setSeedValue(options.seed);
   $input('gen-bars').value = String(options.bars);
   $input('gen-density').value = String(Math.round(options.density * 100));
   $input('gen-evolution').value = String(Math.round(options.evolution * 100));
@@ -2206,9 +2206,18 @@ function openGenerative(): void {
   openRhythm('gen');
 }
 
+/** Keep the exact seed field and the seed scrollbar on the same value. */
+function setSeedValue(seed: number): void {
+  const text = String(seed);
+  $input('gen-seed').value = text;
+  $input('gen-seed-scroll').value = text;
+}
+
 /** Regenerate the preview from the controls; no song data is touched here. */
 function refreshGenerative(): void {
   const options = generativeOptions();
+  // A typed seed is clamped here, so the scrollbar follows the same value.
+  $input('gen-seed-scroll').value = String(options.seed);
   generativeResult = generatePattern(options);
   $('gen-density-out').textContent = `${Math.round(options.density * 100)}%`;
   $('gen-evolution-out').textContent = `${Math.round(options.evolution * 100)}%`;
@@ -12748,9 +12757,13 @@ function init(): void {
   $('btn-gen-cancel').onclick = () => closeRhythm();
   $('btn-gen-write').onclick = () => writeGenerative();
   $('btn-gen-dice').onclick = () => {
-    $input('gen-seed').value = String(Math.floor(Math.random() * 2147483645) + 1);
+    setSeedValue(Math.floor(Math.random() * 2147483645) + 1);
     refreshGenerative();
   };
+  $input('gen-seed-scroll').addEventListener('input', () => {
+    $input('gen-seed').value = $input('gen-seed-scroll').value;
+    refreshGenerative();
+  });
   for (const id of ['gen-seed', 'gen-bars', 'gen-density', 'gen-evolution']) {
     $(id).addEventListener('input', refreshGenerative);
   }

@@ -4918,7 +4918,7 @@ code {
   display: grid;
   grid-template-columns: 1.2fr 0.55fr 1fr 1fr;
   gap: 10px 14px;
-  align-items: end;
+  align-items: start;
   margin: 14px 0 10px;
 }
 
@@ -4961,6 +4961,7 @@ code {
 
 .gen-field input[type='range'] {
   width: 100%;
+  margin-top: 10px;
   accent-color: var(--accent);
 }
 
@@ -4977,6 +4978,47 @@ code {
 .gen-seed-row button {
   flex: 0 0 auto;
   padding: 1px 8px;
+}
+
+/* The seed scrollbar spans the whole 1–2147483646 range. Its hit area is taller
+   than the visible track so clicking anywhere on the bar is easy. */
+input.gen-seed-scroll[type='range'] {
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+input.gen-seed-scroll[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--slider-track);
+}
+
+input.gen-seed-scroll[type='range']::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+input.gen-seed-scroll[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 3px;
+  background: var(--slider-track);
+}
+
+input.gen-seed-scroll[type='range']::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--slider-knob);
+  border: 1px solid var(--slider-knob-line);
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+input.gen-seed-scroll[type='range']:hover::-moz-range-thumb {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .gen-check {

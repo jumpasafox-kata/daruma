@@ -188,8 +188,8 @@ Escape closes it. `--open FILE` skips the start screen.
   Escape, Cancel, X or a click outside the window closes it.
 - **PolyMetatron**: `Cmd+G`, Pattern → PolyMetatron… or its hexagon-and-pulse
   icon button in the Pattern toolbar opens the seeded six-voice generative
-  minimal-techno tab. Seed (1–2147483646, with a dice
-  button), bars 1–16, density 20–78%, evolution 0–100%, Generative intro,
+  minimal-techno tab. Seed (1–2147483646, typed or set with its scrollbar or
+  dice button), bars 1–16, density 20–78%, evolution 0–100%, Generative intro,
   Breakbeats and Add to order drive a live preview of each voice's rhythm
   bars, pulses/length, clock division and the section summary (intro lead and
   kick entry, break bars, evolutions and mutations). **Write pattern** adds a

@@ -532,22 +532,31 @@ impl NativeApp {
                         .spacing(Vec2::new(12.0, 5.0))
                         .show(ui, |ui| {
                             ui.label(RichText::new("Seed").size(10.5).color(c.dim));
-                            ui.horizontal(|ui| {
-                                ui.add_sized(
-                                    [140.0, 22.0],
-                                    egui::DragValue::new(&mut options.seed)
-                                        .speed(1.0)
-                                        .range(1..=2_147_483_646),
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized(
+                                        [140.0, 22.0],
+                                        egui::DragValue::new(&mut options.seed)
+                                            .speed(1.0)
+                                            .range(1..=2_147_483_646),
+                                    )
+                                    .on_hover_text(
+                                        "Seed (1\u{2013}2147483646): the same seed always writes the same section",
+                                    );
+                                    if btn(ui, "\u{27f3}", false)
+                                        .on_hover_text("Pick a new seed")
+                                        .clicked()
+                                    {
+                                        options.seed = fresh_seed();
+                                    }
+                                });
+                                ui.spacing_mut().slider_width = 360.0;
+                                ui.add(
+                                    egui::Slider::new(&mut options.seed, 1..=2_147_483_646)
+                                        .show_value(false)
+                                        .step_by(1.0),
                                 )
-                                .on_hover_text(
-                                    "Seed (1\u{2013}2147483646): the same seed always writes the same section",
-                                );
-                                if btn(ui, "\u{27f3}", false)
-                                    .on_hover_text("Pick a new seed")
-                                    .clicked()
-                                {
-                                    options.seed = fresh_seed();
-                                }
+                                .on_hover_text("Click or drag to change the seed");
                             });
                             ui.end_row();
 

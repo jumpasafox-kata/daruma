@@ -254,6 +254,7 @@
  "Cleared {0} of {1} — ⌘Z to undo",
  "Cleared {0} solo{1}",
  "Click or drag across the sixteen steps: lit is open, dark is closed. The playhead follows the gate while the song runs.",
+ "Click or drag to change the seed",
  "Clip crossfade",
  "Clip fade in",
  "Clip fade out",

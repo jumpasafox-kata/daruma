@@ -775,6 +775,8 @@ checksums with no old values (checked 2026-12-28). The cover
 ("FREE · 0.3.1") did not change; the new DMG is 14.31 MiB, so "14 MB" stays
 correct. The script does not upload the cover or thumbnail through its own flow.
 
+After the PolyMetatron seed-scrollbar rebuild on 2026-12-28, `bun scripts/gumroad-release.ts --replace-files` replaced the listing files again with the new `Daruma-0.3.1.dmg` (15,010,206 bytes, SHA-256 `2aa5f050f1bfd69ecc95b9c8fd753aa35d90b6a0cf7a8b0b67b183342af29ffb`) and `daruma-0.3.1-source.tar.gz` (64,523,597 bytes, SHA-256 `f13ee8136bbe5150b0c65defe0de52905bc2f9175979a30e716b4413cc739f8f`), and synced the updated copy with the "PolyMetatron seed scrollbar" bullet. Both live Gumroad downloads matched the new SHA-256 values, the API description has the new sizes and checksums with no old ones, and the public page <https://strangeloops.gumroad.com/l/daruma> shows only the new sizes and checksums (checked 2026-12-28). The cover (`5d9579080f23d9fa9110128f32779ad8`, "0.3.1 · 14 MB") and thumbnail ("FREE · 0.3.1") did not change; the new DMG is 14.31 MiB, so "14 MB" stays correct. The script does not upload the cover or thumbnail through its own flow.
+
 ### itch.io page (0.1.0)
 
 The itch.io page is not created yet. The page copy, upload checksums and upload
@@ -972,7 +974,7 @@ it reconnects.
 
 The 0.3.1 native update is published at
 <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1> (tag `v0.3.1`,
-now annotated tag object `e1b7591` on commit `911007e`, republished in place
+now annotated tag object `b5c22cf` on commit `8d0c8bd`, republished in place
 on 2026-12-28 (published timestamp 2026-12-28T08:30:56Z, not a draft or
 prerelease; it was first published 2026-12-27T07:23:13Z from tag object
 `248c361` on commit `f9c4ffe`). The
@@ -1045,17 +1047,19 @@ the 9 download links answer anonymous range requests and `/README.md`,
 `/.env.local` and the old local `daruma-0.1.0-*.tar.gz` URLs return 404
 (checked 2026-12-28).
 
-Mac install of 0.3.1 (2026-12-28): the verified `Daruma-0.3.1.dmg` and
+Mac install of 0.3.1 (2026-12-28, refreshed after the seed-scrollbar rebuild):
+the verified seed-scrollbar `Daruma-0.3.1.dmg` and
 `daruma-native-0.3.1-macos-arm64.tar.gz` were downloaded from the release and
 matched `SHA256SUMS`. `/Applications/Daruma.app` is 0.3.1 (universal; `daruma`
-and `edo-host` are x86_64 + arm64). `/Applications/Daruma Native.app` is
-0.3.1, built as a bundle from the release archive's `daruma-native` and
-`edo-host` with `scripts/daruma-native-launcher.m`, the bundle icons and an
-ad-hoc signature. Both apps were launched and quit cleanly: Daruma started its
-host on 127.0.0.1:8767 and Daruma Native started `edo-host --serve` on
-127.0.0.1:8766 and `daruma-native`; no processes were left running. Not
-checked: interactive use of the Guide keyboard map and block transforms in the
-GUI, audio output, and loading or saving projects.
+and `edo-host` are x86_64 + arm64), replaced from the new DMG with its
+`index-D82WAMFR.js` and `index-CKULKtXi.css` assets embedded.
+`/Applications/Daruma Native.app` is 0.3.1, rebundled from the new release
+archive's `daruma-native` and `edo-host` with
+`scripts/daruma-native-launcher.m`, the bundle icons and an ad-hoc signature.
+Both apps launched from the new builds and quit cleanly through the app menu;
+both showed the redesigned UI, and both opened the PolyMetatron generator with
+the seed scrollbar. No app processes were left running. Not checked: dragging
+the seed scrollbar, audio output, and loading or saving projects.
 
 Earlier rebuild with the order-step fix (2026-12-28, superseded by the native-style UI redesign rebuild below): the web app
 keydown handler in `src/main.ts` now steps order slots on plain Alt+PageUp /
@@ -1110,7 +1114,7 @@ SHA-256 `d22715e25e81180b8e5bdd2dc25e413f7422ca50d22fd5360eaac3fb6cc2c384`,
 the same as the local fixed build in `dist/assets/`. The runbook record is in
 `brand/dist/github/README.md`.
 
-Rebuild with the native-style UI redesign (2026-12-28, later the same day):
+Earlier rebuild with the native-style UI redesign (2026-12-28, superseded by the seed-scrollbar rebuild below):
 commit `911007e` adds the native-style UI redesign to Daruma and Daruma Native
 while keeping the order-step fixes. It also points the Linux plugin-editor
 smoke at the right-hand Instrument inspector's Sound tab using the live window
@@ -1125,7 +1129,7 @@ plugin editor open and close), `Native app (macos-arm64)` built, the universal
 DMG passed its checks, and the publish step passed. Earlier runs during this
 rebuild were cancelled or failed while the smoke click point and the CI target
 were fixed; the `macos-arm64` job was also cancelled after 15 minutes in the
-queue and restarted with `gh run rerun --failed`. The current assets are:
+queue and restarted with `gh run rerun --failed`. The assets from that rebuild were:
 
 - `Daruma-0.3.1.dmg` (15,009,716 bytes, SHA-256
   `bc0e0813370c7d99d7b78c34d15efa8161ba1f5f6d4e63e1a04d33f31944a00f`): mounts
@@ -1152,21 +1156,67 @@ queue and restarted with `gh run rerun --failed`. The current assets are:
   embeds the same asset names (`index-DuB6rqm7.js` and `index-BGOCrT2B.css`,
   seen with `strings`).
 
-All 13 assets' GitHub API digests match `SHA256SUMS` (12 files; `SHA256SUMS`
-self digest
+At that rebuild, all 13 assets' GitHub API digests matched `SHA256SUMS` (12
+files; `SHA256SUMS` self digest
 `3fe76922a3d72aa9ee92844ec600f9a7f1968ba4aea4560376c690efe58d0d4e`), all 13
-assets answer anonymous range requests (HTTP 206), and the published body
-matches `brand/dist/github/RELEASE_NOTES.md` exactly. The optional Gumroad
-listing was re-uploaded with the same new DMG and source archive, and its
-public page shows the new sizes and checksums with no old values (checked
-2026-12-28; see `brand/dist/MIRRORS.md`). The source archive is the snapshot of
-tag `v0.3.1` at `911007e`; it does not contain the later doc/checksum commits on
-`main`, so use the release page and the Gumroad listing for the current
-checksums. On the Mac used for this rebuild, the running
-`/Applications/Daruma.app` was 0.2.0, so it was left untouched (not quit or
-replaced); `/Applications/Daruma Native.app` was 0.3.1. To match the new
-downloads, replace `/Applications/Daruma.app` from `Daruma-0.3.1.dmg` when the
-app is closed.
+assets answered anonymous range requests (HTTP 206), and the published body
+matched `brand/dist/github/RELEASE_NOTES.md` exactly. The optional Gumroad
+listing was re-uploaded with the same DMG and source archive, and its public
+page showed the sizes and checksums of that rebuild with no older values
+(checked 2026-12-28; see `brand/dist/MIRRORS.md`). The source archive was the
+snapshot of tag `v0.3.1` at `911007e`. That rebuild left
+`/Applications/Daruma.app` at 0.2.0 and `/Applications/Daruma Native.app` at
+the older 0.3.1 seed build; both were superseded by the seed-scrollbar rebuild
+below.
+
+Rebuild with the PolyMetatron seed scrollbar (2026-12-28, latest): commit
+`ca85cbc` adds the seed scrollbar (`gen-seed-scroll`) to PolyMetatron in both
+Daruma and Daruma Native; commit `8d0c8bd` adds the seed scrollbar to the 0.3.1
+release notes and Gumroad copy. Tag `v0.3.1` moved to `8d0c8bd` (new tag object
+`b5c22cf`, force-pushed) and Release run `52390423856` succeeded on attempt 1:
+both Linux packages passed the `.deb` and Flatpak smoke tests, `Native app
+(macos-arm64)` built, the universal DMG passed its checks, and the publish step
+passed. The current assets are:
+
+- `Daruma-0.3.1.dmg` (15,010,206 bytes, SHA-256
+  `2aa5f050f1bfd69ecc95b9c8fd753aa35d90b6a0cf7a8b0b67b183342af29ffb`): mounts
+  universal `Daruma.app` 0.3.1 (`daruma` and `edo-host` are x86_64 + arm64)
+  with `Remove Quarantine.app` and `Read Me (Unsigned).txt`; it passes
+  `codesign --verify --deep --strict` (ad-hoc signature). Its embedded web
+  assets are `assets/index-D82WAMFR.js` and `assets/index-CKULKtXi.css`.
+- `daruma-native-0.3.1-macos-arm64.tar.gz` (7,350,646 bytes, SHA-256
+  `9f9623105f122397988aaea68c49e410d3e90f771c0dfc0765298d19460a3f9f`): holds
+  arm64 `daruma-native` and a universal (x86_64 + arm64) `edo-host`; the
+  binary carries the generator seed hint (`Click or drag to change the seed`)
+  and `daruma-native --help` runs.
+- `daruma-0.3.1-source.tar.gz` (64,523,597 bytes, SHA-256
+  `f13ee8136bbe5150b0c65defe0de52905bc2f9175979a30e716b4413cc739f8f`): the tag
+  `v0.3.1` snapshot at `8d0c8bd`, with `package.json` 0.3.1, the seed scrollbar
+  in the web and native apps, the release notes, `LICENSE`, `CREDITS.md` and
+  `RELEASE_NOTES.md`.
+- `daruma-web-0.3.1.tar.gz` (954,425 bytes, SHA-256
+  `ce93a6f7f0fbc01c921cb04fb7ed97e62f8a23d0f0e3c8ba9103568d5f286f55`): holds
+  `assets/index-D82WAMFR.js` (SHA-256
+  `1a5158f6bd22e73df12e140127033965eedde5a2acc93699524ca3a84f32e49`) and
+  `assets/index-CKULKtXi.css` (SHA-256
+  `e3767fe72db8ea84708674b966d2f2717ed2e8e9eb5cec7f170efb2d638c0d92`), the
+  same as the local build. The DMG's `Daruma.app` embeds the same asset names.
+
+All 13 assets were downloaded without login; `shasum -a 256 -c SHA256SUMS`
+passed, every GitHub API digest matches, and all 13 answered anonymous range
+requests (HTTP 206). `SHA256SUMS` is 1,138 bytes with self digest
+`b27ab9cd0fa111e860e58d0a573519f56fda5778bd2320f7f645236097e5557f`.
+`Daruma-Keyboard-Map-0.3.1.pdf` did not change. The optional Gumroad listing was
+re-uploaded with the same new DMG and source archive; both live downloads
+matched the new SHA-256 values, and its public page shows the new sizes and
+checksums with no old values (checked 2026-12-28; see
+`brand/dist/MIRRORS.md`). Both installed Mac apps were refreshed from this
+release (`/Applications/Daruma.app` from the DMG and
+`/Applications/Daruma Native.app` from the native archive); both opened their
+redesigned windows, showed the PolyMetatron seed scrollbar, and quit cleanly.
+Not checked: dragging the seed scrollbar, audio output, and opening or saving
+projects. The source archive is the snapshot of tag `v0.3.1` at `8d0c8bd`; it
+does not contain this docs/checksum commit on `main`.
 
 ### Gitee account
 

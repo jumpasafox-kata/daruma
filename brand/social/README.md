@@ -1,15 +1,15 @@
 # Daruma social launch kit
 
-Plan for launching an international set of social accounts for Daruma. The current
-campaign is the 0.2.0 language update; its copy is in
-[language-update.md](language-update.md). Ready-to-post launch copy and the
+Plan for launching an international set of social accounts for Daruma. The latest
+release is 0.3.1 (Daruma Native keyboard map and block transforms). The 0.2.0
+language-update copy is in [language-update.md](language-update.md). Ready-to-post launch copy and the
 four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
 
 ## The short version
 
 - **One handle everywhere:** `@darumasequencer`.
 - **One display name:** `Daruma — Microtonal Tracker`.
-- **One link in bio:** <https://daruma-releases.vercel.app/>. The project page links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier 0.1.0 Yandex Disk mirror, and the earlier 0.1.0 Gumroad listing. Posts that show a download link use GitHub Releases directly.
+- **One link in bio:** <https://daruma-releases.vercel.app/>. The project page links GitHub Releases for all builds, the keyboard map guide, source and `SHA256SUMS`, the earlier 0.1.0 Yandex Disk mirror, and the 0.3.1 Gumroad listing. Posts that show a download link use GitHub Releases directly.
 - **All builds:** GitHub Releases at <https://github.com/jumpasafox-kata/daruma/releases> carries the macOS, Windows and Linux builds, source, and checksums.
 - **Launch with 7 places:** YouTube, X, Instagram, TikTok, Bluesky, Mastodon, and a Discord server.
 - **Whole array after launch:** Wave 2 adds Threads, a Facebook page, a WhatsApp Channel, Telegram, SoundCloud, Bandcamp, a founder Reddit account, LinkedIn, and GitHub. Wave 3 adds regional and audio platforms for China, CIS, Japan, Korea, India, and Africa. See [Account array](#account-array).
@@ -21,17 +21,17 @@ four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
 ## Product facts to use in posts
 
 - Daruma is a **free, open-source microtonal tracker sequencer** with **any-EDO tuning**.
-- Version: **0.2.0** (language update). License: **GPL-3.0-or-later**.
+- Version: **0.3.1** (Daruma Native keyboard map and block transforms). License: **GPL-3.0-or-later**.
 - Interface languages: **English, Russian, Simplified Chinese, Spanish, French and Arabic** (right to left). Preferences → Language picks one; the Help sheet, Guide tutorial steps and desktop menu follow it. Translations are a draft and need native review. The 0.2.0 promotion kit is in [language-update.md](language-update.md).
-- Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, and `SHA256SUMS`. Gumroad carries the earlier 0.1.0 macOS DMG and 0.1.0 source archive. The Gitee mirror is an optional China copy of the 0.1.0 files with no Windows file; it is not public yet because the Gitee account needs a bound phone number. Mirror status and Africa options: [../dist/MIRRORS.md](../dist/MIRRORS.md).
+- Downloads: **all builds are on GitHub Releases** at <https://github.com/jumpasafox-kata/daruma/releases> — unsigned **macOS 12+** (Apple silicon and Intel) DMG, unsigned **Windows x86_64** installer, **Linux** `.deb` packages and Flatpak bundles for x86_64 and arm64, the source archive, the keyboard map visual guide `Daruma-Keyboard-Map-0.3.1.pdf`, and `SHA256SUMS`. Gumroad carries the 0.3.1 macOS DMG and 0.3.1 source archive. The Gitee mirror is an optional China copy of the 0.1.0 files with no Windows file; it is not public yet because the Gitee account needs a bound phone number. Mirror status and Africa options: [../dist/MIRRORS.md](../dist/MIRRORS.md).
 - **Verify the release before you post.** Open the GitHub Release in a private window, confirm every asset downloads without login, and check `SHA256SUMS`. Do not promise a one-click Linux installer or list on Flathub.
 - Features: any-EDO tuning, maqam, Scala `.scl` files, keyboard maps, pattern tracker, Piano Scroll, Chordomat, spiral keyboard, built-in synth/samples/FX, CLAP plugin hosting (Audio Unit and VST3 on macOS), `.drmi` projects, Standard MIDI, WAV bounce, and stems.
 - Learning content: four tutorials, including **Techno 01**, and a **31-EDO demo song**.
 - The macOS build is **unsigned and not notarized**, and the Windows installer is **unsigned**. Users must follow the install notes. Never hide this or call either build signed.
 - Official pages:
-  - GitHub Releases (all builds, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. The 0.1.0 and 0.2.0 releases are live; the 0.1.0 assets were checked on 2026-12-22.
-  - Project release page: <https://daruma-releases.vercel.app/>. It links GitHub Releases for all builds, source and `SHA256SUMS`, the earlier 0.1.0 Yandex Disk mirror (different builds with its own `SHA256SUMS`), and the earlier 0.1.0 Gumroad listing.
-  - Gumroad (earlier 0.1.0 macOS DMG, install notes, and 0.1.0 source archive): <https://strangeloops.gumroad.com/l/daruma>
+  - GitHub Releases (all builds, guide, source and checksums): <https://github.com/jumpasafox-kata/daruma/releases>. The 0.1.0, 0.2.0, 0.3.0 and 0.3.1 releases are live; the 0.3.1 assets were checked on 2026-12-28.
+  - Project release page: <https://daruma-releases.vercel.app/>. It links GitHub Releases for all builds, the keyboard map guide, source and `SHA256SUMS`, the earlier 0.1.0 Yandex Disk mirror (different builds with its own `SHA256SUMS`), and the 0.3.1 Gumroad listing.
+  - Gumroad (0.3.1 macOS DMG, install notes, and 0.3.1 source archive): <https://strangeloops.gumroad.com/l/daruma>
   - Gitee mirror (optional China copy, no Windows file): **not public yet** because the Gitee account needs a bound phone number. Do not link it in posts until the repository is public and the files are checked without login.
 - Credits: Rose directs the project; Buffy (an AI coding agent) wrote most of the implementation. The release page says this openly. Keep that honesty in posts.
 
@@ -46,7 +46,7 @@ four-week calendar are in [calendar-and-posts.md](calendar-and-posts.md).
 | Voice | Plain, curious, musician-to-musician. Show the sound. | Hype words, fake scarcity, "revolutionary", "game-changing" |
 | Claims | "Free and open source", "GPL-3.0-or-later", "macOS 12+, Windows x86_64 and Linux builds on GitHub Releases" | "Signed", "notarized", "one-click Linux installer", "on Flathub", "on the Mac App Store", or "available now" when it is not true |
 
-The 0.1.0 and 0.2.0 GitHub Releases are live. The 0.2.0 language-update kit in [language-update.md](language-update.md) is ready, with short posts, Discord, Telegram and RedNote copy. Rose asked to hold the rollout until the `v0.2.0` release existed; the release now exists, but no accounts have been created and no posts have been sent. 0.2.0 also keeps the macOS and Windows unsigned-build warning.
+The 0.1.0, 0.2.0, 0.3.0 and 0.3.1 GitHub Releases are live. The 0.2.0 language-update kit in [language-update.md](language-update.md) is ready, with short posts, Discord, Telegram and RedNote copy. Rose asked to hold the rollout until the `v0.2.0` release existed; the release now exists, but no accounts have been created and no posts have been sent. 0.2.0 also keeps the macOS and Windows unsigned-build warning.
 
 `daruma.audio` is the website of an audio design studio, and `@darumaaudio` is that studio's handle on several platforms. `Daruma` is also used by bands and games. Always pair the name with the tracker tagline so people can tell which Daruma this is.
 
@@ -183,7 +183,7 @@ The interface comes in six languages: English, Russian, Simplified Chinese, Span
 
 Built-in drums, bass, plucks, pads, bells, and samples. Host CLAP plugins; Audio Unit and VST3 on macOS. Export .drmi, MIDI, WAV, and stems.
 
-Free 0.2.0 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or arm64. GPL-3.0-or-later. Made by Rose and Buffy (AI).
+Free 0.3.1 for macOS 12+ (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or arm64. GPL-3.0-or-later. Made by Rose and Buffy (AI).
 
 All builds, source and checksums: https://github.com/jumpasafox-kata/daruma/releases
 Project page: https://daruma-releases.vercel.app/
@@ -272,7 +272,7 @@ Set numerical targets after the first week's baseline. Do not judge a platform o
 - Only use Daruma demo songs, tutorials, and original recordings in videos. Do not use commercial music, other people's plugin presets, or the `inspiration/` art.
 - Label AI-generated content if a platform asks. The project already credits Buffy as an AI coding agent; keep that visible on the release page and About sections.
 - Never describe the macOS build as signed or notarized, or the Windows installer as signed. When you share either build, also share the install steps or link the GitHub Release notes.
-- Keep Yandex Disk and Gumroad labeled as earlier 0.1.0 builds with their own checksums. Do not link Gitee until it is public and every file downloads without login. No Africa mirror is live yet; before linking any new mirror, read [../dist/MIRRORS.md](../dist/MIRRORS.md) and verify every file against `SHA256SUMS`.
+- Keep Yandex Disk labeled as earlier 0.1.0 builds with its own checksums, and Gumroad as the 0.3.1 macOS DMG and 0.3.1 source archive with its own checksums on the listing page. Do not link Gitee until it is public and every file downloads without login. No Africa mirror is live yet; before linking any new mirror, read [../dist/MIRRORS.md](../dist/MIRRORS.md) and verify every file against `SHA256SUMS`.
 - Do not use one generic "African French" or "African Portuguese" caption. Use a country locale (`fr-SN`, `fr-CI`, `fr-MA`, `pt-AO`, and so on) and a local reviewer.
 - "Daruma" is a crowded name. Do a trademark search before you sell merchandise or paid products. This is not legal advice.
 

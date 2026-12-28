@@ -644,11 +644,10 @@ That approval is unavoidable without a Developer ID. The image is not notarized.
 
 ### Free Gumroad listing (0.3.1 live)
 
-The 0.1.0 release has a free Gumroad listing, product ID
-`DX-SJOoTZgxFqtEwWcPtDQ==`, saved in `brand/dist/gumroad/product.json` (ignored).
-The build is unsigned (no Developer ID). The 0.1.0 DMG is
-`brand/dist/Daruma-0.1.0.dmg`; the storefront art, copy and downloaded source
-archive live in `brand/dist/gumroad/`:
+The free Gumroad listing, product ID `DX-SJOoTZgxFqtEwWcPtDQ==`, is saved in
+`brand/dist/gumroad/product.json` (ignored). It started with the 0.1.0 release
+on 2026-12-22. The build is unsigned (no Developer ID). The storefront art,
+copy and downloaded source archive live in `brand/dist/gumroad/`:
 
 ```
 python3 brand/tools/gumroad_art.py          # cover 1280x720 + square thumbnail 1024
@@ -665,9 +664,9 @@ bun scripts/gumroad-release.ts              # creates a draft if no saved id
 lives in `.env` (ignored). The listing was found already published on 2026-12-22
 (0 sales) with old copy. It was set to draft, then published again on 2026-12-22
 at the user's request before the GitHub Release went live. The public page is
-<https://strangeloops.gumroad.com/l/daruma>; the API reports `published: true`,
-price 0, one cover, a thumbnail, and two files: the 14,134,826-byte macOS DMG
-`Daruma-0.1.0.dmg` and the 22,395,527-byte source archive
+<https://strangeloops.gumroad.com/l/daruma>. On 2026-12-22 the API reported
+`published: true`, price 0, one cover, a thumbnail, and two 0.1.0 files: the
+14,134,826-byte `Daruma-0.1.0.dmg` and the 22,395,527-byte
 `daruma-0.1.0-source.tar.gz` (the GitHub Release asset, downloaded to
 `brand/dist/gumroad/`, ignored). Gumroad's `files` parameter on
 `PUT /v2/products/:id` is a full replacement: `--attach-source` keeps the DMG
@@ -676,11 +675,12 @@ by sending its existing file ID and adds the uploaded source archive URL.
 `brand/dist/gumroad/` and checks visible text and links, because Gumroad
 reformats some HTML. `--publish` refuses when either file, the cover or the
 thumbnail is missing, syncs the copy, then enables the product. Cover and
-thumbnail are attached in the Gumroad editor (or through the covers/thumbnail
-API with public URLs). The attached cover is pixel-identical to
-`cover-1280x720.png` at 1280x720, the thumbnail is Gumroad's 600x600 version of
-`thumbnail-1024.png`, the attached DMG matches the local SHA-256, and the
-source archive matches the GitHub Release SHA-256. Gumroad turns on
+thumbnail are attached in the Gumroad editor, or through the covers/thumbnail
+API with public URLs (as done on 2026-12-28; see below). For the original
+0.1.0 upload the attached cover was pixel-identical to the 0.1.0
+`cover-1280x720.png` at 1280x720 and the thumbnail was Gumroad's 600x600
+version of `thumbnail-1024.png`; the attached DMG matched the local SHA-256 and
+the source archive matched the GitHub Release SHA-256. Gumroad turns on
 pay-what-you-want with a $0 minimum for a free product with no paid variants;
 buyers can enter $0. The listing repeats the unsigned install steps and both
 SHA-256 values. It points Windows, Linux, and checksums to GitHub Releases at

@@ -448,7 +448,7 @@ async function main(): Promise<void> {
     const synced = await syncListing(targetId, description, summary.trim());
     notePwyw(synced);
     describeProduct(synced);
-    console.log("Upload cover-1280x720.png and thumbnail-1024.png in the Gumroad editor: the script does not upload the cover or thumbnail, and the storefront art now says " + VERSION + ".");
+    console.log("Cover and thumbnail: the local art in brand/dist/gumroad/ says " + VERSION + ". Set them through the Gumroad covers/thumbnail API from public URLs (see HANDOFF.md) or upload cover-1280x720.png and thumbnail-1024.png in the Gumroad editor; this script does not upload them.");
     if (!synced.published) {
       console.log("Publish when the cover and thumbnail are ready:\n  bun scripts/gumroad-release.ts --publish");
     }

@@ -278,8 +278,9 @@ Open the public repository in a private browser window and check:
    `native/vendor/mi-plaits-dsp/Cargo.toml`.
 
 The launch copy names GitHub Releases as the place for all builds, with Gumroad
-as a published listing for the earlier 0.1.0 macOS DMG and 0.1.0 source archive
-and Gitee as a private China mirror of earlier 0.1.0 files without Windows. Do not post or link the launch copy until the workflow succeeds and
+as a published listing for the 0.3.1 macOS DMG and 0.3.1 source archive (the
+optional listing has its own checksums on the listing page) and Gitee as a
+private China mirror of earlier 0.1.0 files without Windows. Do not post or link the launch copy until the workflow succeeds and
 every asset downloads without login. Do not link Gitee until the account binds
 a phone number and the mirror is public. The project page at
 <https://daruma-releases.vercel.app/> is deployed from `brand/site/` through

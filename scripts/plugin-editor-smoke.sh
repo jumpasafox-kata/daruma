@@ -4,15 +4,17 @@
 # Sourced by smoke-linux-app.sh and smoke-flatpak-app.sh once the app is up,
 # the sidecar has connected and the 48 kHz sink check has passed. The flow is
 # the one a user takes: dismiss the welcome sheet, open the plugin browser with
-# Ctrl+P, filter to the fixture, press Enter to load it, click the dock's
-# Plugin window button, and close the editor with its title-bar button.
+# Ctrl+P, filter to the fixture, press Enter to load it, click the right-hand
+# Instrument inspector's Plugin window button on the Sound tab, and close the
+# editor with its title-bar button.
 #
 # The fixture is a 420x280 X11 CLAP built by scripts/clap-fixture.sh onto
-# CLAP_PATH. The dock click position assumes the 1600x1000 Xvfb screen both
-# smokes start; it is the point the x86_64 and arm64 runs measured. The frame
-# is always found through the host log, never by a guessed window id, and its
-# size comes from xwininfo: the host's first report is the settled 760x520
-# frame that the plugin then resizes.
+# CLAP_PATH. The click position is derived from the live Daruma window
+# geometry in editor_dock_x/editor_dock_y below, so it follows openbox's
+# placement instead of assuming a fixed screen point. The frame is always
+# found through the host log, never by a guessed window id, and its size comes
+# from xwininfo: the host's first report is the settled 760x520 frame that the
+# plugin then resizes.
 
 # The largest visible window named Daruma: the Tauri webview. xdotool's search
 # also matches the 10x10 group leader and short-lived helpers, so a name match
@@ -30,13 +32,15 @@ plugin_editor_window() {
   return 0
 }
 
-# Screen point, measured on the 1600x1000 Xvfb screen both smokes start with
-# openbox: the window is maximized, so the client area is 1600 wide with its
-# top edge under the 22 px openbox title bar. The right-hand Instrument
-# inspector's Sound tab shows the loaded plugin's Plugin window button at
-# (1347, 541).
+# Screen point of the Plugin window button, filled in from the live window
+# geometry by plugin_editor_open. The right-hand Instrument inspector is
+# anchored to the right edge (332 px rail, 24 px padding), and the button is
+# 110 px wide, so its centre is 253 px from the client's right edge. On a
+# fresh project there is no guided-sequence bar, and the Sound tab puts the
+# button centre 409 px below the client's top edge (measured at 1600x978 in
+# the web app with a live host). The defaults are the maximized 1600 px case.
 editor_dock_x=1347
-editor_dock_y=541
+editor_dock_y=431
 
 # Wait for one exact host-log line. Seconds are whole steps, so the caller can
 # tell a slow load from a wrong click.
@@ -103,6 +107,18 @@ plugin_editor_open() {
   # The inspector redraws the loaded plugin's Sound card; the row under the
   # plugin note gains the Plugin window button.
   sleep 2
+  win=$(plugin_editor_window)
+  editor_geometry=
+  if [ -n "$win" ]; then
+    editor_geometry=$(xdotool getwindowgeometry --shell "$win" 2>/dev/null || true)
+    if [ -n "$editor_geometry" ]; then
+      eval "$editor_geometry"
+      if [ "${WIDTH:-0}" -ge 400 ] && [ "${HEIGHT:-0}" -ge 400 ]; then
+        editor_dock_x=$((WIDTH - 253))
+        editor_dock_y=$((Y + 409))
+      fi
+    fi
+  fi
   opened=0
   # Font metric differences can wrap the plugin note one line more or less,
   # which moves the button by one 22.5 px line. Try the measured point first,
@@ -117,7 +133,7 @@ plugin_editor_open() {
     fi
   done
   if [ "$opened" -ne 1 ]; then
-    echo "plugin-editor: the Plugin window button did not open the editor" >&2
+    echo "plugin-editor: the Plugin window button did not open the editor (clicked ${editor_dock_x},${editor_dock_y}; window geometry: ${editor_geometry:-unknown})" >&2
     return 1
   fi
 

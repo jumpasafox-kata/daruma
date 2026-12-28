@@ -410,11 +410,19 @@ async function main(): Promise<void> {
       const sourceUrl = await uploadFile(SOURCE, source);
       // PUT /products/:id replaces the whole files list. Send the new DMG and
       // source URLs, one object each, and no old file ids, so the old files
-      // are removed from the product.
-      await request(`/products/${encodeURIComponent(targetId)}`, [
-        ["files[][url]", dmgUrl],
-        ["files[][url]", sourceUrl],
-      ], "PUT");
+      // are removed from the product. Gumroad has been seen applying the new
+      // list and still returning a validation error ("Each files entry must
+      // reference an existing file by id ..."); check the product before
+      // treating the replacement as failed.
+      let putError: unknown = null;
+      try {
+        await request(`/products/${encodeURIComponent(targetId)}`, [
+          ["files[][url]", dmgUrl],
+          ["files[][url]", sourceUrl],
+        ], "PUT");
+      } catch (error) {
+        putError = error;
+      }
       const verified = await waitForFiles(targetId, (next) => hasExactReleaseFiles(next.files));
       if (!verified) {
         // A PUT that replaced the list with the wrong set would leave the live
@@ -438,9 +446,13 @@ async function main(): Promise<void> {
         }
         fail(
           `Product ${targetId} does not list exactly ${path.basename(DMG)} (${DMG_SIZE} bytes) and ` +
-            `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) after the upload. ` +
+            `${path.basename(SOURCE)} (${SOURCE_SIZE} bytes) after the upload` +
+            `${putError instanceof Error ? ` (PUT error: ${putError.message})` : ""}. ` +
             "Check the files in the Gumroad editor before you publish.",
         );
+      }
+      if (putError) {
+        console.log("Gumroad returned an error after applying the new files; the replacement succeeded.");
       }
       console.log(`${path.basename(DMG)} and ${path.basename(SOURCE)} attached. The old files were replaced.`);
       describeFiles(verified.files);

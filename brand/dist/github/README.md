@@ -14,7 +14,7 @@ the assets without signing in. The canonical URL, used in the launch copy, is
 | `windows` | calls `windows.yml` (`windows-latest`) | NSIS installer, after the sidecar and shell tests. |
 | `native` | calls `native-app.yml` (`macos-15`, `ubuntu-24.04`, `windows-latest`) | `daruma-native` archives for macOS arm64, Linux x86_64 and Windows x86_64, plus the `daruma-web` static-site archive. |
 | `macos` | `macos-15-intel` | Universal DMG for Apple silicon and Intel, built with `LAYOUT=0 bun run app:dmg:unsigned:universal`. Checks `lipo -archs` on `daruma` and `edo-host`. |
-| `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py` (which also copies the tracked `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` when present), builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. |
+| `release` | `ubuntu-24.04` | Downloads all artifacts, runs `scripts/assemble-github-release.py` (which also copies the tracked `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` when present), builds `daruma-<version>-source.tar.gz`, writes `SHA256SUMS`, and publishes the release with `gh`. An existing release is updated with `--clobber`; a draft is published with `--draft=false --latest`. |
 
 Release assets for 0.3.1:
 
@@ -29,8 +29,9 @@ Release assets for 0.3.1:
 - `SHA256SUMS`
 
 The v0.3.1 release is published on GitHub Releases with these 13 files: the 10
-build files, `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` (added
-by hand on 2026-12-28) and `SHA256SUMS`. The `v0.3.0`,
+build files, `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf`
+(tracked in `brand/dist/github/` and packed by `scripts/assemble-github-release.py`)
+and `SHA256SUMS`. The `v0.3.0`,
 `v0.2.0` and `v0.1.0` releases stay online with their own files and
 `SHA256SUMS`. The release body is `brand/dist/github/RELEASE_NOTES.md`, the
 0.3.1 text. The workflow publishes with `GITHUB_TOKEN` (`contents: write` on
@@ -79,7 +80,8 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 under a different owner, update those links before launch.
 
 Release status: the 0.3.1 GitHub Release (`v0.3.1`) is live, published
-2026-12-27, with the 13 files listed above, including
+2026-12-27 and rebuilt on 2026-12-28 from commit `28e66c1`, with the 13 files
+listed above, including
 `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
 `SHA256SUMS`. The `v0.3.0`, `v0.2.0` and `v0.1.0` GitHub Releases stay online
 with their own files and `SHA256SUMS`; all 0.1.0 assets were checked without
@@ -102,7 +104,7 @@ local archive URLs returned 404). The mirror inventory and the Africa-friendly
 mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 `brand/dist/MIRRORS.md`.
 
-## 0.3.1 release record (published 2026-12-27)
+## 0.3.1 release record (published 2026-12-27, rebuilt 2026-12-28)
 
 Status: `v0.3.1` is published on GitHub Releases with the 13 files listed above.
 The tag was moved on 2026-12-28 to commit `28e66c1` (tag object `c18bbd3`),
@@ -193,7 +195,10 @@ local fixed build, and the CI tests on the tag passed
 (`alt_page_keys_step_order_slots_like_the_guide_says`). The optional Gumroad
 listing was also re-uploaded with the same new DMG and source archive and
 displays the new sizes and checksums (checked 2026-12-28; see
-`brand/dist/MIRRORS.md`).
+`brand/dist/MIRRORS.md`). The source archive is the snapshot of tag `v0.3.1` at
+commit `28e66c1`; it does not contain the later commits on `main` (the rebuild
+record, the Gumroad checksum/script updates, and the draft-safe workflow fix),
+so use the release page and the Gumroad listing for the current checksums.
 
 ## 0.3.0 release record (published 2026-12-26)
 
@@ -333,12 +338,14 @@ the Vercel project `strange-loops/daruma-releases`, which is Git-connected to
 - To rebuild a released tag, move it locally and delete the remote tag before
   pushing it again; otherwise re-run the failed workflow from the Actions tab
   or with `gh run rerun <run-id>`. Deleting the remote tag makes GitHub turn
-  the existing release into a draft: the publish step still uploads the files
-  with `--clobber`, but `gh release edit ... --latest` fails with HTTP 422
-  ("Latest release cannot be draft or prerelease"). Publish the draft with
-  `gh release edit v<version> --draft=false --latest --title "Daruma <version>"
-  --notes-file brand/dist/github/RELEASE_NOTES.md` (checked 2026-12-28 on
-  `v0.3.1`).
+  the existing release into a draft. The publish step reads `isDraft` and
+  edits a draft with `--draft=false --latest` after uploading with
+  `--clobber`, so the draft is published again. Tag runs from before this
+  workflow fix fail on `gh release edit ... --latest` with HTTP 422 ("Latest
+  release cannot be draft or prerelease") after uploading the files; publish
+  the draft with `gh release edit v<version> --draft=false --latest --title
+  "Daruma <version>" --notes-file brand/dist/github/RELEASE_NOTES.md` (used
+  for `v0.3.1` on 2026-12-28).
 - The publish step is idempotent: if the release already exists, it uploads
   with `--clobber` and edits the title and notes. `assemble-github-release.py`
   adds `brand/dist/github/Daruma-Keyboard-Map-<version>.pdf` to the upload and

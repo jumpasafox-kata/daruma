@@ -712,7 +712,9 @@ After the order-step rebuild on 2026-12-28, `bun scripts/gumroad-release.ts
 synced the updated copy. The first call returned a Gumroad validation error
 ("Each files entry must reference an existing file by id ...") after the new
 files were already attached; the second call saw the two new files and synced
-the description, summary and $0 price. The live product lists exactly those
+the description, summary and $0 price. `scripts/gumroad-release.ts` now checks
+the product after a failed PUT, so a replacement that applied continues to
+the copy sync. The live product lists exactly those
 two new files, direct downloads of both matched the new SHA-256 values, and
 the public page shows the new sizes and checksums with no old ones (checked
 2026-12-28).
@@ -926,9 +928,10 @@ it reconnects.
 
 The 0.3.1 native update is published at
 <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1> (tag `v0.3.1`,
-annotated tag object `248c361`, commit `f9c4ffe`, published
-2026-12-27T07:23:13Z, not a draft or prerelease). The GitHub API lists 13
-assets: the 10 build files in `brand/dist/github/README.md`,
+now annotated tag object `c18bbd3` on commit `28e66c1`, republished
+2026-12-28T08:30:56Z, not a draft or prerelease; it was first published
+2026-12-27T07:23:13Z from tag object `248c361` on commit `f9c4ffe`). The
+GitHub API lists 13 assets: the 10 build files in `brand/dist/github/README.md`,
 `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
 `SHA256SUMS`. The release body is `brand/dist/github/RELEASE_NOTES.md` and
 matches the published body apart from the trailing newline GitHub adds. The

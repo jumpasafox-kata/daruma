@@ -168,8 +168,14 @@ jobs:
           title="Daruma ${version}"
           notes="brand/dist/github/RELEASE_NOTES.md"
           if gh release view "$tag" >/dev/null 2>&1; then
+            draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
             gh release upload "$tag" release-assets/upload/* --clobber
-            gh release edit "$tag" --title "$title" --notes-file "$notes" --latest
+            if [ "$draft" = "true" ]; then
+              # Deleting the remote tag turns the existing release into a draft.
+              gh release edit "$tag" --draft=false --title "$title" --notes-file "$notes" --latest
+            else
+              gh release edit "$tag" --title "$title" --notes-file "$notes" --latest
+            fi
           else
             gh release create "$tag" release-assets/upload/* --title "$title" --notes-file "$notes" --latest
           fi

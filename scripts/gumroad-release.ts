@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Create, sync, and publish the free Daruma 0.3.0 Gumroad listing with the
- * macOS DMG and the 0.3.0 source archive.
+ * Create, sync, and publish the free Daruma 0.3.1 Gumroad listing with the
+ * macOS DMG and the 0.3.1 source archive.
  *
  *   bun scripts/gumroad-release.ts --dry-run
  *   bun scripts/gumroad-release.ts                  # create a draft if no saved id
@@ -16,7 +16,7 @@
  * so a rerun does not make a second product. The cover and thumbnail from
  * brand/dist/gumroad/ are attached in the Gumroad editor (or with the covers and
  * thumbnail API endpoints from public URLs). The source archive is the GitHub
- * Release asset, downloaded to brand/dist/gumroad/daruma-0.3.0-source.tar.gz
+ * Release asset, downloaded to brand/dist/gumroad/daruma-0.3.1-source.tar.gz
  * (ignored). The access token comes from GUMROAD_ACCESS_TOKEN (Bun loads .env).
  * See HANDOFF.md for the release notes.
  */
@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 const DMG = path.join(ROOT, `brand/dist/Daruma-${VERSION}.dmg`);
 const SOURCE = path.join(ROOT, `brand/dist/gumroad/daruma-${VERSION}-source.tar.gz`);
 const DESCRIPTION = path.join(ROOT, "brand/dist/gumroad/description.html");
@@ -36,10 +36,10 @@ const THUMB = path.join(ROOT, "brand/dist/gumroad/thumbnail-1024.png");
 const ART_SCRIPT = path.join(ROOT, "brand/tools/gumroad_art.py");
 const STATE = path.join(ROOT, "brand/dist/gumroad/product.json");
 const API = "https://api.gumroad.com/v2";
-const DMG_SHA = "16cf630d2c8c1ab50a18c60258260247f72c818336e42c95a2d2ed9c385e76c2";
-const DMG_SIZE = 14_977_766;
-const SOURCE_SHA = "14eb92ca30c7ba443b58cf1a9beb94b7d3db6bc68ead5e39538acfd913c0fbbe";
-const SOURCE_SIZE = 55_768_631;
+const DMG_SHA = "2f50315822a3529816ea8291818c77e20078713d424f361a1b6a45ecacd4bdd1";
+const DMG_SIZE = 14_979_233;
+const SOURCE_SHA = "9c7556c45679339bb37cde5a4fb90ba679492b403dff53f87a300c7ab35ffce0";
+const SOURCE_SIZE = 55_804_154;
 const DMG_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/Daruma-${VERSION}.dmg`;
 const SOURCE_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/daruma-${VERSION}-source.tar.gz`;
 const PRODUCT_NAME = "Daruma — Microtonal Tracker";

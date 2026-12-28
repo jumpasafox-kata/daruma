@@ -41,7 +41,7 @@
   "screen2.body": "Одна клавиша на ступень звукоряда; октава свёрнута в один оборот.",
   "archives.eyebrow": "Все сборки и исходный код",
   "archives.title": "Скачать Daruma 0.3.1",
-  "archives.body": "Все сборки, архив исходного кода и контрольные суммы — на <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Зеркало на Яндекс Диске — более ранняя копия файлов версии 0.1.0 для macOS, Linux и исходников без установщика Windows, со своим <code>SHA256SUMS</code>. Необязательная страница на Gumroad содержит более ранний DMG версии 0.1.0 для macOS и архив исходников 0.1.0.",
+  "archives.body": "Все сборки, архив исходного кода, руководство по раскладке клавиатуры и контрольные суммы — на <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Зеркало на Яндекс Диске — более ранняя копия файлов версии 0.1.0 для macOS, Linux и исходников без установщика Windows, со своим <code>SHA256SUMS</code>. Необязательная страница на Gumroad содержит DMG версии 0.3.1 для macOS и архив исходников 0.3.1.",
   "archives.fine1": "Сборка для macOS не подписана. Прочитайте примечания по установке в описании релиза, прежде чем её открыть. Daruma — бесплатное ПО с открытым кодом под лицензией <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. Сверяйте каждую загрузку с GitHub с <code>SHA256SUMS</code> из GitHub Releases. Для файлов с Яндекс Диска используйте <code>SHA256SUMS</code> в той же папке; для файлов с Gumroad — контрольные суммы на странице. Прочитайте <a href=\"/CREDITS.md\">благодарности и уведомления</a> и <a href=\"/LICENSE\">лицензию</a>.",
   "archives.fine2": "Сделано командой человека и машины: Rose руководит проектом, а Buffy, ИИ-агент по программированию, написал большую часть кода.",
   "archives.listLabel": "Загрузки Daruma 0.3.1",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "Пакет Flatpak для Linux, aarch64",
   "archives.source.arch": "Исходники",
   "archives.source.desc": "Исходный код, LICENSE и CREDITS.md",
+  "archives.guide.arch": "Руководство",
+  "archives.guide.desc": "Наглядное руководство по раскладке клавиатуры: раскладки Mac и PC, карта в руководстве и блочные преобразования",
   "archives.sums.desc": "Контрольные суммы для всех файлов релиза",
   "archives.yandex.title": "Зеркало на Яндекс Диске",
   "archives.yandex.desc": "Ранние сборки 0.1.0: macOS, Linux и исходники; без Windows; свой SHA256SUMS",
   "archives.gumroad.title": "Страница на Gumroad",
-  "archives.gumroad.desc": "Необязательно: ранний DMG 0.1.0 для macOS и архив исходников 0.1.0",
+  "archives.gumroad.desc": "Необязательно: DMG 0.3.1 для macOS и архив исходников 0.3.1",
   "footer.legal": "Бесплатное ПО с открытым кодом · © 2026 Rose и участники Daruma · GPL-3.0-or-later"
 }

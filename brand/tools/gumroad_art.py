@@ -16,7 +16,7 @@ from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
                      background, font, spaced)
 
 OUT = ROOT / "brand" / "dist" / "gumroad"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 DMG_LABEL = "14 MB"
 
 

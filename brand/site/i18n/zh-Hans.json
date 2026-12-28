@@ -41,7 +41,7 @@
   "screen2.body": "每个音阶音级对应一个键，一个八度绕成一圈。",
   "archives.eyebrow": "所有版本与源代码",
   "archives.title": "下载 Daruma 0.3.1",
-  "archives.body": "所有版本、源码归档及其校验和都在 <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a> 上。Yandex Disk 镜像是早期 0.1.0 副本，包含 macOS、Linux 和源码文件，不含 Windows 安装程序，并自带 <code>SHA256SUMS</code>。可选的 Gumroad 页面包含早期 0.1.0 macOS DMG 和 0.1.0 源码归档。",
+  "archives.body": "所有版本、源码归档、键盘映射指南及其校验和都在 <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a> 上。Yandex Disk 镜像是早期 0.1.0 副本，包含 macOS、Linux 和源码文件，不含 Windows 安装程序，并自带 <code>SHA256SUMS</code>。可选的 Gumroad 页面包含 0.3.1 macOS DMG 和 0.3.1 源码归档。",
   "archives.fine1": "macOS 版本未签名。打开前请阅读发布说明中的安装提示。Daruma 是免费开源软件，采用 <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a> 许可证。请用 GitHub Releases 中的 <code>SHA256SUMS</code> 核对每个 GitHub 下载。Yandex Disk 文件请使用该文件夹中的 <code>SHA256SUMS</code>；Gumroad 文件请使用页面上的校验和。请阅读<a href=\"/CREDITS.md\">鸣谢与声明</a>和<a href=\"/LICENSE\">许可证</a>。",
   "archives.fine2": "由人与机器组成的团队制作：Rose 负责项目方向，AI 编程代理 Buffy 编写了大部分实现。",
   "archives.listLabel": "Daruma 0.3.1 下载",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "Linux Flatpak 包，aarch64",
   "archives.source.arch": "源代码",
   "archives.source.desc": "源代码、LICENSE 和 CREDITS.md",
+  "archives.guide.arch": "指南",
+  "archives.guide.desc": "键盘映射可视化指南：Mac 和 PC 布局、指南中的键盘映射和块变换",
   "archives.sums.desc": "所有发布文件的校验和",
   "archives.yandex.title": "Yandex Disk 镜像",
   "archives.yandex.desc": "早期 0.1.0 版本：macOS、Linux 和源代码；无 Windows；自带 SHA256SUMS",
   "archives.gumroad.title": "Gumroad 页面",
-  "archives.gumroad.desc": "可选：早期 0.1.0 macOS DMG 和 0.1.0 源码归档",
+  "archives.gumroad.desc": "可选：0.3.1 macOS DMG 和 0.3.1 源码归档",
   "footer.legal": "免费开源软件 · © 2026 Rose 及 Daruma 贡献者 · GPL-3.0-or-later"
 }

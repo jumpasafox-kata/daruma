@@ -1,1 +1,1 @@
-Microtonal tracker sequencer with any-EDO tuning. This listing has the 0.3.0 macOS DMG and 0.3.0 source archive. Latest macOS, Windows and Linux builds: https://github.com/jumpasafox-kata/daruma/releases
+Microtonal tracker sequencer with any-EDO tuning. This listing has the 0.3.1 macOS DMG and 0.3.1 source archive. Latest macOS, Windows and Linux builds: https://github.com/jumpasafox-kata/daruma/releases

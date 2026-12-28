@@ -28,19 +28,20 @@ Daruma 0.3.1 is a **Daruma Native update**. Daruma Native's Guide now has a keyb
 | `daruma-native-0.3.1-windows-x86_64.zip` | Windows x86_64 | Daruma Native and `edo-host.exe`. Unzip, start `edo-host.exe --serve`, then run `daruma-native.exe`. |
 | `daruma-web-0.3.1.tar.gz` | Web app | Static HTML web app. Unpack and serve the folder with any web server. |
 | `daruma-0.3.1-source.tar.gz` | Source | Source code with `LICENSE`, `CREDITS.md`, and the `mi-plaits-dsp` submodule source. |
+| `Daruma-Keyboard-Map-0.3.1.pdf` | Guide (PDF) | Visual guide to the keyboard map: full Mac and PC keyboard maps, plus Daruma Native's Guide keyboard map and block transforms. |
 | `SHA256SUMS` | Checksums | SHA-256 for every file in this release. |
 
-The Linux, macOS, and Windows files are built from tag `v0.3.1` by the release workflow. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
+The Linux, macOS, and Windows files are built from tag `v0.3.1` by the release workflow. The keyboard map visual guide PDF is added to the release by hand. The `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their own files and `SHA256SUMS`.
 
 ## Mirrors
 
-GitHub Releases has the current 0.3.1 builds, the 0.3.1 source archive and the 0.3.1 `SHA256SUMS`. The mirrors still carry earlier 0.1.0 builds with their own checksums. They are not interchangeable with the files in this release:
+GitHub Releases has the current 0.3.1 builds, the keyboard map guide, the 0.3.1 source archive and the 0.3.1 `SHA256SUMS`. The optional Gumroad listing also carries the 0.3.1 macOS DMG and the 0.3.1 source archive, with their own checksums on the listing page. The other mirrors still carry earlier 0.1.0 builds with their own checksums, and they are not interchangeable with the files in this release:
 
+- Gumroad listing (optional; the 0.3.1 macOS DMG and the 0.3.1 source archive; checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Yandex Disk (earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS`): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
-- Gumroad listing (optional; earlier macOS DMG and 0.1.0 source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Gitee (China mirror; no Windows installer): private; do not link it.
 
-The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, source and checksums.
+The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, the keyboard map guide, source and checksums.
 
 ## Install
 
@@ -98,7 +99,7 @@ sha256sum -c SHA256SUMS
 
 Each line must end with `OK`. If a line fails, do not open the file. Download it again.
 
-These checks apply only to the files in this 0.3.1 release. The 0.3.0, 0.2.0 and 0.1.0 releases have their own `SHA256SUMS`. For Yandex Disk files, use the `SHA256SUMS` in that folder. For Gumroad files, use the checksums on the listing page. Do not check 0.1.0 mirror files against the 0.3.1 `SHA256SUMS`.
+These checks apply only to the files in this 0.3.1 release. The 0.3.0, 0.2.0 and 0.1.0 releases have their own `SHA256SUMS`. For Yandex Disk files, use the `SHA256SUMS` in that folder. For Gumroad files, use the checksums on the listing page. Do not check Yandex Disk files against the 0.3.1 `SHA256SUMS`.
 
 ## Highlights
 
@@ -139,7 +140,8 @@ These checks apply only to the files in this 0.3.1 release. The 0.3.0, 0.2.0 and
 ## Source, license, and support
 
 - Official release page: <https://daruma-releases.vercel.app/>
-- Gumroad listing (earlier 0.1.0 macOS DMG and 0.1.0 source archive; own checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
+- Keyboard map guide: `Daruma-Keyboard-Map-0.3.1.pdf` in this release
+- Gumroad listing (optional; the 0.3.1 macOS DMG and the 0.3.1 source archive; checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Source code repository: <https://github.com/jumpasafox-kata/daruma>
 - Source archive: `daruma-0.3.1-source.tar.gz` in this release
 - License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`); see `LICENSE` in the source archive and <https://daruma-releases.vercel.app/LICENSE>

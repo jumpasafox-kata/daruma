@@ -41,7 +41,7 @@
   "screen2.body": "Une touche par degré de la gamme, une octave enroulée en un tour.",
   "archives.eyebrow": "Toutes les versions et le code source",
   "archives.title": "Télécharger Daruma 0.3.1",
-  "archives.body": "Toutes les versions, l’archive du code source et leurs sommes de contrôle sont sur <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Le miroir Yandex Disk est une copie antérieure des fichiers macOS, Linux et du code source de la version 0.1.0, sans l’installateur Windows, avec son propre <code>SHA256SUMS</code>. La page Gumroad facultative contient un DMG macOS antérieur 0.1.0 et l’archive du code source 0.1.0.",
+  "archives.body": "Toutes les versions, l’archive du code source, le guide de la carte du clavier et leurs sommes de contrôle sont sur <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Le miroir Yandex Disk est une copie antérieure des fichiers macOS, Linux et du code source de la version 0.1.0, sans l’installateur Windows, avec son propre <code>SHA256SUMS</code>. La page Gumroad facultative contient le DMG macOS 0.3.1 et l’archive du code source 0.3.1.",
   "archives.fine1": "La version macOS n’est pas signée. Lisez les notes d’installation dans la version avant de l’ouvrir. Daruma est un logiciel gratuit et open source sous licence <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. Vérifiez chaque téléchargement GitHub avec le <code>SHA256SUMS</code> de GitHub Releases. Pour les fichiers Yandex Disk, utilisez le <code>SHA256SUMS</code> de ce dossier ; pour les fichiers Gumroad, utilisez les sommes de contrôle de la page. Lisez les <a href=\"/CREDITS.md\">crédits et mentions</a> et la <a href=\"/LICENSE\">licence</a>.",
   "archives.fine2": "Réalisé par une équipe humain-machine : Rose dirige le projet et Buffy, un agent de codage IA, a écrit l’essentiel de l’implémentation.",
   "archives.listLabel": "Téléchargements de Daruma 0.3.1",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "Paquet Flatpak Linux, aarch64",
   "archives.source.arch": "Source",
   "archives.source.desc": "Code source, LICENSE et CREDITS.md",
+  "archives.guide.arch": "Guide",
+  "archives.guide.desc": "Guide visuel de la carte du clavier : dispositions Mac et PC, carte du Guide et transformations de blocs",
   "archives.sums.desc": "Sommes de contrôle pour chaque fichier de la version",
   "archives.yandex.title": "Miroir Yandex Disk",
   "archives.yandex.desc": "Versions antérieures 0.1.0 : macOS, Linux et source ; pas de Windows ; SHA256SUMS propre",
   "archives.gumroad.title": "Page Gumroad",
-  "archives.gumroad.desc": "Facultatif : DMG macOS antérieur 0.1.0 et archive du code source 0.1.0",
+  "archives.gumroad.desc": "Facultatif : DMG macOS 0.3.1 et archive du code source 0.3.1",
   "footer.legal": "Logiciel gratuit et open source · © 2026 Rose et les contributeurs de Daruma · GPL-3.0-or-later"
 }

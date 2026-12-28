@@ -41,7 +41,7 @@
   "screen2.body": "One key per degree of the scale, wound an octave to a turn.",
   "archives.eyebrow": "All builds and source",
   "archives.title": "Download Daruma 0.3.1",
-  "archives.body": "Every build, the source archive and their checksums are on <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. The Yandex Disk mirror is an earlier 0.1.0 copy of the macOS, Linux and source files without the Windows installer, with its own <code>SHA256SUMS</code>. The optional Gumroad listing carries an earlier 0.1.0 macOS DMG and the 0.1.0 source archive.",
+  "archives.body": "Every build, the source archive, the keyboard map guide and their checksums are on <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. The Yandex Disk mirror is an earlier 0.1.0 copy of the macOS, Linux and source files without the Windows installer, with its own <code>SHA256SUMS</code>. The optional Gumroad listing carries the 0.3.1 macOS DMG and the 0.3.1 source archive.",
   "archives.fine1": "The macOS build is unsigned. Read the install notes in the release before you open it. Daruma is free and open-source software under the <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. Check each GitHub download against <code>SHA256SUMS</code> from GitHub Releases. For Yandex Disk files, use the <code>SHA256SUMS</code> in that folder; for Gumroad files, use the checksums on the listing page. Read the <a href=\"/CREDITS.md\">credits and notices</a> and the <a href=\"/LICENSE\">license</a>.",
   "archives.fine2": "Made by a human-and-machine team: Rose directs the project, and Buffy, an AI coding agent, wrote most of the implementation.",
   "archives.listLabel": "Daruma 0.3.1 downloads",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "Linux Flatpak bundle, aarch64",
   "archives.source.arch": "Source",
   "archives.source.desc": "Source code, LICENSE and CREDITS.md",
+  "archives.guide.arch": "Guide",
+  "archives.guide.desc": "Keyboard map visual guide: Mac and PC layouts, native Guide map and block transforms",
   "archives.sums.desc": "Checksums for every release file",
   "archives.yandex.title": "Yandex Disk mirror",
   "archives.yandex.desc": "Earlier 0.1.0 builds: macOS, Linux and source; no Windows; own SHA256SUMS",
   "archives.gumroad.title": "Gumroad listing",
-  "archives.gumroad.desc": "Optional: earlier 0.1.0 macOS DMG and 0.1.0 source archive",
+  "archives.gumroad.desc": "Optional: 0.3.1 macOS DMG and 0.3.1 source archive",
   "footer.legal": "Free and open-source software · © 2026 Rose and Daruma contributors · GPL-3.0-or-later"
 }

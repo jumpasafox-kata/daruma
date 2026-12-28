@@ -41,7 +41,7 @@
   "screen2.body": "Una tecla por grado de la escala, con una octava enrollada en una vuelta.",
   "archives.eyebrow": "Todas las compilaciones y el código fuente",
   "archives.title": "Descargar Daruma 0.3.1",
-  "archives.body": "Todas las compilaciones, el archivo de código fuente y sus sumas de comprobación están en <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. El espejo de Yandex Disk es una copia anterior de la versión 0.1.0 de los archivos de macOS, Linux y código fuente sin el instalador de Windows, con su propio <code>SHA256SUMS</code>. La página opcional de Gumroad incluye un DMG anterior de macOS de la versión 0.1.0 y el archivo de código fuente 0.1.0.",
+  "archives.body": "Todas las compilaciones, el archivo de código fuente, la guía del mapa de teclado y sus sumas de comprobación están en <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. El espejo de Yandex Disk es una copia anterior de la versión 0.1.0 de los archivos de macOS, Linux y código fuente sin el instalador de Windows, con su propio <code>SHA256SUMS</code>. La página opcional de Gumroad incluye el DMG de macOS 0.3.1 y el archivo de código fuente 0.3.1.",
   "archives.fine1": "La compilación de macOS no está firmada. Lee las notas de instalación de la versión antes de abrirla. Daruma es software gratuito y de código abierto bajo la licencia <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. Comprueba cada descarga de GitHub con <code>SHA256SUMS</code> de GitHub Releases. Para archivos de Yandex Disk, usa el <code>SHA256SUMS</code> de esa carpeta; para archivos de Gumroad, usa las sumas de comprobación de la página. Lee los <a href=\"/CREDITS.md\">créditos y avisos</a> y la <a href=\"/LICENSE\">licencia</a>.",
   "archives.fine2": "Hecho por un equipo de humano y máquina: Rose dirige el proyecto y Buffy, un agente de programación con IA, escribió la mayor parte de la implementación.",
   "archives.listLabel": "Descargas de Daruma 0.3.1",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "Paquete Flatpak para Linux, aarch64",
   "archives.source.arch": "Código fuente",
   "archives.source.desc": "Código fuente, LICENSE y CREDITS.md",
+  "archives.guide.arch": "Guía",
+  "archives.guide.desc": "Guía visual del mapa de teclado: diseños Mac y PC, mapa de la Guía y transformaciones de bloques",
   "archives.sums.desc": "Sumas de comprobación de todos los archivos de la versión",
   "archives.yandex.title": "Espejo en Yandex Disk",
   "archives.yandex.desc": "Compilaciones anteriores 0.1.0: macOS, Linux y código fuente; sin Windows; SHA256SUMS propio",
   "archives.gumroad.title": "Página de Gumroad",
-  "archives.gumroad.desc": "Opcional: DMG anterior de macOS 0.1.0 y archivo de código fuente 0.1.0",
+  "archives.gumroad.desc": "Opcional: DMG de macOS 0.3.1 y archivo de código fuente 0.3.1",
   "footer.legal": "Software gratuito y de código abierto · © 2026 Rose y colaboradores de Daruma · GPL-3.0-or-later"
 }

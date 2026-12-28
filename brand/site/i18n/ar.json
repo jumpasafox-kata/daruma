@@ -41,7 +41,7 @@
   "screen2.body": "مفتاح لكل درجة في السلّم، مع لف الأوكتاف في دورة واحدة.",
   "archives.eyebrow": "كل الإصدارات والشيفرة المصدرية",
   "archives.title": "تنزيل Daruma 0.3.1",
-  "archives.body": "كل الإصدارات وأرشيف الشيفرة المصدرية ومجاميع التحقق الخاصة بها على <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. مرآة Yandex Disk نسخة أقدم من ملفات macOS وLinux والشيفرة المصدرية للإصدار 0.1.0، بدون مثبّت Windows، مع ملف <code>SHA256SUMS</code> خاص بها. صفحة Gumroad الاختيارية تحتوي على DMG أقدم لنظام macOS للإصدار 0.1.0 وأرشيف الشيفرة المصدرية للإصدار 0.1.0.",
+  "archives.body": "كل الإصدارات وأرشيف الشيفرة المصدرية ودليل خريطة لوحة المفاتيح ومجاميع التحقق الخاصة بها على <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. مرآة Yandex Disk نسخة أقدم من ملفات macOS وLinux والشيفرة المصدرية للإصدار 0.1.0، بدون مثبّت Windows، مع ملف <code>SHA256SUMS</code> خاص بها. صفحة Gumroad الاختيارية تحتوي على DMG لنظام macOS للإصدار 0.3.1 وأرشيف الشيفرة المصدرية للإصدار 0.3.1.",
   "archives.fine1": "إصدار macOS غير موقّع. اقرأ ملاحظات التثبيت في صفحة الإصدار قبل فتحه. داروما برنامج مجاني ومفتوح المصدر تحت رخصة <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. تحقق من كل تنزيل من GitHub مقابل <code>SHA256SUMS</code> من GitHub Releases. لملفات Yandex Disk استخدم <code>SHA256SUMS</code> في ذلك المجلد؛ ولملفات Gumroad استخدم مجاميع التحقق في صفحة العرض. اقرأ <a href=\"/CREDITS.md\">الاعتمادات والإشعارات</a> و<a href=\"/LICENSE\">الرخصة</a>.",
   "archives.fine2": "صنعه فريق من إنسان وآلة: Rose يدير المشروع، وBuffy، وكيل برمجة بالذكاء الاصطناعي، كتب معظم التنفيذ.",
   "archives.listLabel": "تنزيلات Daruma 0.3.1",
@@ -53,10 +53,12 @@
   "archives.flatpakArm64.desc": "حزمة Flatpak لنظام Linux، aarch64",
   "archives.source.arch": "المصدر",
   "archives.source.desc": "الشيفرة المصدرية وLICENSE وCREDITS.md",
+  "archives.guide.arch": "الدليل",
+  "archives.guide.desc": "دليل مرئي لخريطة لوحة المفاتيح: تخطيطا Mac وPC وخريطة الدليل وتحويلات الكتل",
   "archives.sums.desc": "مجاميع تحقق لكل ملف في الإصدار",
   "archives.yandex.title": "مرآة Yandex Disk",
   "archives.yandex.desc": "إصدارات أقدم 0.1.0: macOS وLinux والمصدر؛ بدون Windows؛ SHA256SUMS خاص",
   "archives.gumroad.title": "صفحة Gumroad",
-  "archives.gumroad.desc": "اختياري: DMG أقدم لنظام macOS 0.1.0 وأرشيف الشيفرة المصدرية 0.1.0",
+  "archives.gumroad.desc": "اختياري: DMG لنظام macOS 0.3.1 وأرشيف الشيفرة المصدرية 0.3.1",
   "footer.legal": "برنامج مجاني ومفتوح المصدر · © 2026 Rose ومساهمو داروما · GPL-3.0-or-later"
 }

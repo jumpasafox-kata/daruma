@@ -80,14 +80,15 @@ lives in `README.md`, `brand/social/`, `brand/dist/gumroad/`, and the local
 under a different owner, update those links before launch.
 
 Release status: the 0.3.1 GitHub Release (`v0.3.1`) is live, published
-2026-12-27 and rebuilt on 2026-12-28 from commit `28e66c1`, with the 13 files
-listed above, including
+2026-12-27 and rebuilt on 2026-12-28 from commit `911007e` (the native-style UI
+redesign build; tag object `e1b7591`), with the 13 files listed above,
+including
 `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
 `SHA256SUMS`. The `v0.3.0`, `v0.2.0` and `v0.1.0` GitHub Releases stay online
 with their own files and `SHA256SUMS`; all 0.1.0 assets were checked without
 login on 2026-12-22. The Gumroad listing is published and carries the 0.3.1
-macOS DMG and the 0.3.1 source archive, with the 0.3.1 copy, cover and
-thumbnail (checked 2026-12-28). The Yandex Disk mirror and the private Gitee
+macOS DMG (15,009,716 bytes) and the 0.3.1 source archive (64,521,395 bytes),
+with the 0.3.1 copy, cover and thumbnail (checked 2026-12-28). The Yandex Disk mirror and the private Gitee
 mirror carry earlier 0.1.0 files. `package.json`,
 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`,
 `native-app/Cargo.toml` and `native-app/Cargo.lock` are at 0.3.1, and
@@ -107,9 +108,9 @@ mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 ## 0.3.1 release record (published 2026-12-27, rebuilt 2026-12-28)
 
 Status: `v0.3.1` is published on GitHub Releases with the 13 files listed above.
-The tag was moved on 2026-12-28 to commit `28e66c1` (tag object `c18bbd3`),
-which carries the order-step fixes, so the current 0.3.1 assets are the
-rebuilt ones described at the end of this section. The earlier `v0.3.0`,
+The tag was last moved on 2026-12-28 to commit `911007e` (tag object
+`e1b7591`), which carries the native-style UI redesign build, so the current
+0.3.1 assets are the rebuilt ones described at the end of this section. The earlier `v0.3.0`,
 `v0.2.0` and `v0.1.0` releases stay online with their own files and
 `SHA256SUMS`.
 
@@ -199,6 +200,56 @@ displays the new sizes and checksums (checked 2026-12-28; see
 commit `28e66c1`; it does not contain the later commits on `main` (the rebuild
 record, the Gumroad checksum/script updates, and the draft-safe workflow fix),
 so use the release page and the Gumroad listing for the current checksums.
+
+On 2026-12-28 the 0.3.1 release was rebuilt again from commit `911007e`, which
+adds the native-style UI redesign to Daruma and Daruma Native and keeps the
+order-step fixes. It also points `scripts/plugin-editor-smoke.sh` at the
+right-hand Instrument inspector's Sound tab using the live window geometry,
+drops a duplicated Lissajous card append in `src/main.ts`, adds the redesign
+to the release notes and Gumroad copy, and installs the `stable` Rust macOS
+targets in `.github/workflows/native-app.yml` so the universal macOS
+`edo-host` builds on the `macos-arm64` job. Tag `v0.3.1` moved to `911007e`
+(new tag object `e1b7591`, force-pushed) and Release run `52293912306`
+succeeded on attempt 1: both Linux packages passed the `.deb` and Flatpak
+smoke tests (plugin editor open and close), `Native app (macos-arm64)` built,
+the universal DMG passed its checks, and the publish step passed. Earlier runs
+during the rebuild were cancelled or failed while the smoke click point and
+CI target were fixed; the `macos-arm64` job was also cancelled after 15
+minutes in the queue and restarted with `gh run rerun --failed`. The current
+assets are:
+
+- `Daruma-0.3.1.dmg` (15,009,716 bytes, SHA-256
+  `bc0e0813370c7d99d7b78c34d15efa8161ba1f5f6d4e63e1a04d33f31944a00f`): universal
+  `Daruma.app` 0.3.1 (`daruma` and `edo-host` are x86_64 + arm64) with
+  `Remove Quarantine.app` and `Read Me (Unsigned).txt`; it passes
+  `codesign --verify --deep --strict` (ad-hoc signature).
+- `daruma-native-0.3.1-macos-arm64.tar.gz` (7,350,877 bytes, SHA-256
+  `001c521540f49f1f8e643d88d873e556d6adabace18094fe92e32678459233b4`): arm64
+  `daruma-native` and a universal (x86_64 + arm64) `edo-host`;
+  `daruma-native --help` runs.
+- `daruma-0.3.1-source.tar.gz` (64,521,395 bytes, SHA-256
+  `0ed2247655f191ed6c81324a7823c3c5ae9998362889b16c0e9fa14d878b02cd`): the tag
+  `v0.3.1` snapshot at `911007e`, with `package.json` 0.3.1, the redesign in
+  `src/main.ts`, the geometry-based smoke click, the `native-app.yml`
+  stable-target step, `LICENSE`, `CREDITS.md` and `RELEASE_NOTES.md`.
+- `daruma-web-0.3.1.tar.gz` (955,440 bytes, SHA-256
+  `3062039dea77c1a946135e2dfce2f78736a3dd7974b788dc26643e3c75a4b705`):
+  `assets/index-DuB6rqm7.js` (SHA-256
+  `7dbb76910cfc861eb6e9d6269ff5c805fce334441ef938a0fb76fdf7799610ff`) and
+  `assets/index-BGOCrT2B.css` (SHA-256
+  `5dda8b43ebfe9ef4403017a7e77737c6b3b80453136916f27f7d44546b6e25f4`), the
+  same as the local build of `911007e`.
+
+All 13 assets' GitHub API digests match `SHA256SUMS` (12 files; `SHA256SUMS`
+self digest
+`3fe76922a3d72aa9ee92844ec600f9a7f1968ba4aea4560376c690efe58d0d4e`), all 13
+assets answer anonymous range requests (HTTP 206), and the published body
+matches `brand/dist/github/RELEASE_NOTES.md` exactly. The optional Gumroad
+listing was re-uploaded with the same new DMG and source archive and its
+public page shows the new sizes and checksums with no old values (checked
+2026-12-28; see `brand/dist/MIRRORS.md`). The source archive is the snapshot of
+tag `v0.3.1` at `911007e`; it does not contain the later doc/checksum commits
+on `main`.
 
 ## 0.3.0 release record (published 2026-12-26)
 

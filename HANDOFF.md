@@ -758,6 +758,23 @@ was 0.1.0 before this; the 0.3.0 script/copy/art prep from 2026-12-27 was
 skipped in favour of 0.3.1. The script does not upload the cover or thumbnail
 through its own flow.
 
+
+After the native-style UI redesign rebuild on 2026-12-28,
+`bun scripts/gumroad-release.ts --replace-files` replaced the listing files
+with the new `Daruma-0.3.1.dmg` (15,009,716 bytes, SHA-256
+`bc0e0813370c7d99d7b78c34d15efa8161ba1f5f6d4e63e1a04d33f31944a00f`) and
+`daruma-0.3.1-source.tar.gz` (64,521,395 bytes, SHA-256
+`0ed2247655f191ed6c81324a7823c3c5ae9998362889b16c0e9fa14d878b02cd`), and
+synced the updated copy (with the "Native-style UI redesign" bullet). Both
+live Gumroad file downloads matched the new SHA-256 values, the API
+description has the new sizes and checksums with no old ones, and the public
+page <https://strangeloops.gumroad.com/l/daruma> shows `Daruma-0.3.1.dmg`
+(15,009,716 bytes), `daruma-0.3.1-source.tar.gz` (64,521,395 bytes) and the new
+checksums with no old values (checked 2026-12-28). The cover
+(`5d9579080f23d9fa9110128f32779ad8`, "0.3.1 · 14 MB") and thumbnail
+("FREE · 0.3.1") did not change; the new DMG is 14.31 MiB, so "14 MB" stays
+correct. The script does not upload the cover or thumbnail through its own flow.
+
 ### itch.io page (0.1.0)
 
 The itch.io page is not created yet. The page copy, upload checksums and upload
@@ -955,13 +972,14 @@ it reconnects.
 
 The 0.3.1 native update is published at
 <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1> (tag `v0.3.1`,
-now annotated tag object `c18bbd3` on commit `28e66c1`, republished
-2026-12-28T08:30:56Z, not a draft or prerelease; it was first published
-2026-12-27T07:23:13Z from tag object `248c361` on commit `f9c4ffe`). The
+now annotated tag object `e1b7591` on commit `911007e`, republished in place
+on 2026-12-28 (published timestamp 2026-12-28T08:30:56Z, not a draft or
+prerelease; it was first published 2026-12-27T07:23:13Z from tag object
+`248c361` on commit `f9c4ffe`). The
 GitHub API lists 13 assets: the 10 build files in `brand/dist/github/README.md`,
 `daruma-0.3.1-source.tar.gz`, `Daruma-Keyboard-Map-0.3.1.pdf` and
 `SHA256SUMS`. The release body is `brand/dist/github/RELEASE_NOTES.md` and
-matches the published body apart from the trailing newline GitHub adds. The
+matches the published body exactly. The
 `v0.3.0`, `v0.2.0` and `v0.1.0` releases stay online with their 12, 12 and 8
 files.
 
@@ -1091,6 +1109,58 @@ PDF. The rebuilt `daruma-web-0.3.1.tar.gz` has `assets/index-DXlakFfn.js` with
 SHA-256 `d22715e25e81180b8e5bdd2dc25e413f7422ca50d22fd5360eaac3fb6cc2c384`,
 the same as the local fixed build in `dist/assets/`. The runbook record is in
 `brand/dist/github/README.md`.
+
+Rebuild with the native-style UI redesign (2026-12-28, later the same day):
+commit `911007e` adds the native-style UI redesign to Daruma and Daruma Native
+while keeping the order-step fixes. It also points the Linux plugin-editor
+smoke at the right-hand Instrument inspector's Sound tab using the live window
+geometry (`scripts/plugin-editor-smoke.sh`), drops a duplicated Lissajous card
+append in `src/main.ts`, mentions the redesign in the release notes and
+Gumroad copy, and installs the `stable` Rust macOS targets in
+`.github/workflows/native-app.yml` so the universal macOS `edo-host` builds on
+the `macos-arm64` job. Tag `v0.3.1` was moved to `911007e` (new tag object
+`e1b7591`, force-pushed) and Release run `52293912306` succeeded on attempt 1:
+both Linux packages passed the `.deb` and Flatpak smoke tests (including the
+plugin editor open and close), `Native app (macos-arm64)` built, the universal
+DMG passed its checks, and the publish step passed. Earlier runs during this
+rebuild were cancelled or failed while the smoke click point and the CI target
+were fixed; the `macos-arm64` job was also cancelled after 15 minutes in the
+queue and restarted with `gh run rerun --failed`. The current assets are:
+
+- `Daruma-0.3.1.dmg` (15,009,716 bytes, SHA-256
+  `bc0e0813370c7d99d7b78c34d15efa8161ba1f5f6d4e63e1a04d33f31944a00f`): mounts
+  universal `Daruma.app` 0.3.1 (`daruma` and `edo-host` are x86_64 + arm64)
+  with `Remove Quarantine.app` and `Read Me (Unsigned).txt`; it passes
+  `codesign --verify --deep --strict` (ad-hoc signature).
+- `daruma-native-0.3.1-macos-arm64.tar.gz` (7,350,877 bytes, SHA-256
+  `001c521540f49f1f8e643d88d873e556d6adabace18094fe92e32678459233b4`): holds
+  arm64 `daruma-native` and a universal (x86_64 + arm64) `edo-host`, and
+  `daruma-native --help` runs.
+- `daruma-0.3.1-source.tar.gz` (64,521,395 bytes, SHA-256
+  `0ed2247655f191ed6c81324a7823c3c5ae9998362889b16c0e9fa14d878b02cd`): the tag
+  `v0.3.1` snapshot at `911007e`, with `package.json` 0.3.1, the redesign in
+  `src/main.ts`, the geometry-based smoke click in
+  `scripts/plugin-editor-smoke.sh`, the `native-app.yml` stable-target step,
+  `LICENSE`, `CREDITS.md` and `RELEASE_NOTES.md`.
+- `daruma-web-0.3.1.tar.gz` (955,440 bytes, SHA-256
+  `3062039dea77c1a946135e2dfce2f78736a3dd7974b788dc26643e3c75a4b705`): holds
+  `assets/index-DuB6rqm7.js` (SHA-256
+  `7dbb76910cfc861eb6e9d6269ff5c805fce334441ef938a0fb76fdf7799610ff`) and
+  `assets/index-BGOCrT2B.css` (SHA-256
+  `5dda8b43ebfe9ef4403017a7e77737c6b3b80453136916f27f7d44546b6e25f4`), the
+  same as the local build of `911007e`.
+
+All 13 assets' GitHub API digests match `SHA256SUMS` (12 files; `SHA256SUMS`
+self digest
+`3fe76922a3d72aa9ee92844ec600f9a7f1968ba4aea4560376c690efe58d0d4e`), all 13
+assets answer anonymous range requests (HTTP 206), and the published body
+matches `brand/dist/github/RELEASE_NOTES.md` exactly. The optional Gumroad
+listing was re-uploaded with the same new DMG and source archive, and its
+public page shows the new sizes and checksums with no old values (checked
+2026-12-28; see `brand/dist/MIRRORS.md`). The source archive is the snapshot of
+tag `v0.3.1` at `911007e`; it does not contain the later doc/checksum commits on
+`main`, so use the release page and the Gumroad listing for the current
+checksums.
 
 ### Gitee account
 

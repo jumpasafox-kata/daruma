@@ -2,7 +2,7 @@
 //! on an Archimedean spiral with an octave to a turn. Ported from `src/spiral.ts`.
 
 use super::*;
-use super::chordwheel::{held_chord_info, paint_figure, NoteLength};
+use super::chordwheel::{centered_window_pos, held_chord_info, paint_figure, NoteLength};
 use crate::notation::{note_label, note_name};
 use crate::tuning::{cents_of, Tuning};
 use egui::{Align2, CornerRadius, Frame, Margin, Pos2, Sense, Stroke, Vec2};
@@ -724,12 +724,14 @@ impl NativeApp {
             self.spiral.shown_here = here;
         }
         let mut open = true;
+        let default_pos = centered_window_pos(ctx.screen_rect(), Vec2::new(772.0, 560.0));
         egui::Window::new("Snail Keys")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .movable(true)
             .default_width(772.0)
-            .anchor(Align2::CENTER_CENTER, [0.0, 6.0])
+            .default_pos(default_pos)
             .show(ctx, |ui| {
                 ui.set_width(756.0);
                 let sequencing: HashSet<i64> = notes

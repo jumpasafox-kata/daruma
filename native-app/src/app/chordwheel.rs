@@ -24,6 +24,20 @@ pub(crate) const SCALE_ID: &str = crate::chordlibrary::SCALE_CHORD_ID;
 const AUDITION_DWELL: Duration = Duration::from_millis(220);
 const AUDITION_VELOCITY: f64 = 0.85;
 
+/// Initial top-left position of a movable picker window, centred on `screen`
+/// with a small safety margin and room for its titlebar.
+pub(crate) fn centered_window_pos(screen: egui::Rect, size: Vec2) -> egui::Pos2 {
+    const MARGIN: f32 = 12.0;
+    let min_x = screen.left() + MARGIN;
+    let min_y = screen.top() + MARGIN;
+    let max_x = (screen.right() - size.x - MARGIN).max(min_x);
+    let max_y = (screen.bottom() - size.y - MARGIN).max(min_y);
+    egui::pos2(
+        (screen.center().x - size.x / 2.0).clamp(min_x, max_x),
+        (screen.center().y - size.y / 2.0 + 6.0).clamp(min_y, max_y),
+    )
+}
+
 #[derive(Clone)]
 pub(crate) struct ChordShape {
     pub id: String,
@@ -1037,12 +1051,14 @@ impl NativeApp {
         let mut pick: Option<Option<&'static str>> = None;
         let mut live_active = false;
         let now = Instant::now();
+        let default_pos = centered_window_pos(ctx.screen_rect(), Vec2::new(772.0, 560.0));
         egui::Window::new("Chordomat")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .movable(true)
             .default_width(772.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 6.0])
+            .default_pos(default_pos)
             .show(ctx, |ui| {
                 ui.set_width(756.0);
                 let list = slots();

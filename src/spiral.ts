@@ -15,6 +15,7 @@
 
 import { heldChordReadout, type ChordLength } from './chords';
 import { CHORD_LENGTH_OPTIONS, chordLengthLabel } from './chordwheel';
+import { addFloatingTitlebar, type FloatingPanelFrame } from './floatingwindow';
 import { centsOf, noteName, type Tuning } from './tuning';
 
 const SIZE = 480;
@@ -92,6 +93,7 @@ export class SpiralKeyboard {
   private auditionTimer = 0;
   private auditioned = -1;
   private open = false;
+  private frame!: FloatingPanelFrame;
   private anchor: HTMLElement | null = null;
   /** The tuning the keys were laid out for, so a scale change re-lays them. */
   private laidFor: Tuning | null = null;
@@ -335,6 +337,12 @@ export class SpiralKeyboard {
     foot.className = 'cw-foot';
     this.foot = foot;
     this.el.append(body, foot);
+    this.frame = addFloatingTitlebar(
+      this.el,
+      'Snail Keys',
+      () => this.close(),
+      'edo.spiral.position',
+    );
 
     const hoverAt = (e: PointerEvent | MouseEvent): void => {
       const next = this.keyAt(e);
@@ -524,16 +532,10 @@ export class SpiralKeyboard {
       return;
     }
     this.anchor = anchor;
-    const r = anchor.getBoundingClientRect();
     this.el.classList.remove('hidden');
     this.open = true;
     this.opts.onOpen?.(true);
-    const w = this.el.offsetWidth || SIZE + 8;
-    const h = this.el.offsetHeight || SIZE + 40;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    const top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8));
-    this.el.style.left = `${left}px`;
-    this.el.style.top = `${top}px`;
+    this.frame.place(anchor);
     this.hover = -1;
     this.holdHoldoff = -1;
     // Start where the cursor is, so walking the spiral starts from the note the
@@ -603,6 +605,7 @@ export class SpiralKeyboard {
   }
 
   close(): void {
+    this.frame?.cancelDrag();
     window.clearTimeout(this.auditionTimer);
     // Hold is a latch: closing the panel leaves its keys sounding so they can
     // carry on while the spiral is out of the way. Without Hold, closing

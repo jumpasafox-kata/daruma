@@ -2589,6 +2589,73 @@ body.mixer-view #pattern-wrap {
   display: none;
 }
 
+/* Each picker is its own window: the titlebar is the drag handle, with the
+   close button at the far end. */
+.chord-wheel .cw-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: -8px -8px 8px;
+  padding-block: 0;
+  padding-inline: 10px 4px;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 8px 8px 0 0;
+  background: var(--panel);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.chord-wheel .cw-titlebar.dragging {
+  cursor: grabbing;
+}
+
+.chord-wheel .cw-titlebar::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.chord-wheel .cw-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.chord-wheel .cw-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chord-wheel .cw-close:hover {
+  background: var(--btn-bg-hover);
+  color: var(--bright);
+}
+
 .chord-wheel .cw-body {
   display: flex;
   gap: 10px;

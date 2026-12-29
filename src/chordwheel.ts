@@ -22,6 +22,7 @@ import {
   type ChordShape,
   type ChordWrite,
 } from './chords';
+import { addFloatingTitlebar, type FloatingPanelFrame } from './floatingwindow';
 import { noteName, type Tuning } from './tuning';
 
 const SIZE = 480;
@@ -100,6 +101,7 @@ export class ChordWheel {
   /** The slot a pointer went down on, until it either clicks or drags. */
   private press: { slot: number; pointer: number; x: number; y: number } | null = null;
   private open = false;
+  private frame!: FloatingPanelFrame;
   private onOutside = (e: MouseEvent) => {
     if (!this.open) return;
     const t = e.target as Node | null;
@@ -288,6 +290,12 @@ export class ChordWheel {
     foot.className = 'cw-foot';
     this.foot = foot;
     this.el.append(body, foot);
+    this.frame = addFloatingTitlebar(
+      this.el,
+      'Chordomat',
+      () => this.close(),
+      'edo.chordwheel.position',
+    );
 
     const ids: Array<string | null> = [null, ...CHORDS.map((c) => c.id), SCALE_CHORD_ID];
     this.slots = ids.map((id, i) => {
@@ -570,15 +578,9 @@ export class ChordWheel {
       return;
     }
     this.anchor = anchor;
-    const r = anchor.getBoundingClientRect();
     this.el.classList.remove('hidden');
     this.open = true;
-    const w = this.el.offsetWidth || SIZE + 8;
-    const h = this.el.offsetHeight || SIZE + 40;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    const top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8));
-    this.el.style.left = `${left}px`;
-    this.el.style.top = `${top}px`;
+    this.frame.place(anchor);
     this.hover = -1;
     this.syncWrite();
     this.syncRecord();
@@ -597,6 +599,7 @@ export class ChordWheel {
   }
 
   close(): void {
+    this.frame?.cancelDrag();
     this.endDrag();
     this.press = null;
     window.clearTimeout(this.auditionTimer);

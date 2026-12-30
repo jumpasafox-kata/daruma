@@ -2,4 +2,10 @@ Package {
     name: "daruma"
     version: "0.4.0"
     entry: "daruma.main"
+    windows: Windows {
+        icon: "daruma-blood.ico"
+        product: "Daruma in Blood"
+        description: "Daruma microtonal tracker core and renderer"
+        copyright: "GPL-3.0-or-later, Rose and Daruma contributors"
+    }
 }

@@ -11,6 +11,8 @@ Writes, relative to brand/:
   Daruma.icns
   Daruma.ico
   daruma-preview.html   (self-contained: images inlined as base64)
+  daruma-blood-icon.svg, png/daruma-blood-icon-*.png, DarumaBlood.icns,
+  DarumaBlood.ico, daruma-blood-preview.html   (the red Blood app icon)
 
 Daruma tradition: the doll is bought with two blank eyes, one is painted when the goal
 is set, the second when it is reached. So both sockets are always drawn and the states
@@ -34,7 +36,36 @@ EGG = ("M512 156 C 704 156 804 336 804 528 C 804 752 676 888 512 888 "
        "C 348 888 220 752 220 528 C 220 336 320 156 512 156 Z")
 
 # ---------------------------------------------------------------- paint system
-DEFS = f"""<defs>
+#
+# The Daruma theme is the measured warm-neutral shell (see HANDOFF.md). The
+# Blood theme is the same doll in red lacquer: the app icon of the Daruma-in-
+# Blood build, recolored so it reads apart from Daruma in the Dock. Geometry,
+# the mascot rule and the icon grid are shared; only the shell and the empty
+# socket's enamel change, and the red eye and tick stay the state colour.
+DARUMA = {
+    "shell": ("#fefefd", "#fdfcfa", "#f6f5f1", "#e8e6e2", "#d5d3cf", "#bab8b4"),
+    "edge": "#9a9489",
+    "inner_shadow": "#6b665c",
+    "socket_floor": "#f7f4ed",
+    "socket_rim": "#6f6a60",
+    "socket_shade": "#c8c2b5",
+    "socket_glint": "#fffdf7",
+}
+
+BLOOD = {
+    "shell": ("#ef5148", "#e03b35", "#c92925", "#a41b1b", "#7e1114", "#540a0d"),
+    "edge": "#5c1012",
+    "inner_shadow": "#3a3634",
+    "socket_floor": "#e85e55",
+    "socket_rim": "#4a0d0d",
+    "socket_shade": "#8f1d1b",
+    "socket_glint": "#ffd6ce",
+}
+
+
+def defs(theme=DARUMA):
+    sh = theme["shell"]
+    return f"""<defs>
 <clipPath id="eggClip"><path d="{EGG}"/></clipPath>
 
 <linearGradient id="tile" x1="0" y1="0" x2="0.3" y2="1">
@@ -47,12 +78,12 @@ DEFS = f"""<defs>
 </radialGradient>
 
 <linearGradient id="shell" x1="0.12" y1="0" x2="0.62" y2="1">
-  <stop offset="0" stop-color="#fefefd"/>
-  <stop offset=".3" stop-color="#fdfcfa"/>
-  <stop offset=".58" stop-color="#f6f5f1"/>
-  <stop offset=".82" stop-color="#e8e6e2"/>
-  <stop offset="0.94" stop-color="#d5d3cf"/>
-  <stop offset="1" stop-color="#bab8b4"/>
+  <stop offset="0" stop-color="{sh[0]}"/>
+  <stop offset=".3" stop-color="{sh[1]}"/>
+  <stop offset=".58" stop-color="{sh[2]}"/>
+  <stop offset=".82" stop-color="{sh[3]}"/>
+  <stop offset="0.94" stop-color="{sh[4]}"/>
+  <stop offset="1" stop-color="{sh[5]}"/>
 </linearGradient>
 <radialGradient id="formLight" cx=".3" cy=".2" r=".62">
   <stop offset="0" stop-color="#ffffff" stop-opacity=".50"/>
@@ -120,7 +151,8 @@ DEFS = f"""<defs>
 </defs>"""
 
 
-def eye(cx: float, cy: float, r: float, state: str, painted: bool = True) -> str:
+def eye(cx: float, cy: float, r: float, state: str, painted: bool = True,
+        theme=DARUMA) -> str:
     """One eye as the doll comes: machined bezel and glass lens, and then either
     the enamelled dome painted in, or — an unpainted eye — the blank socket the
     brush has not reached yet."""
@@ -146,13 +178,13 @@ def eye(cx: float, cy: float, r: float, state: str, painted: bool = True) -> str
         # shell's own enamel. A daruma is bought with two blank eyes, so this is
         # a state the doll can be in, not a missing eye.
         dome = f"""
-  <circle cx="{cx}" cy="{cy}" r="{socket_r:.0f}" fill="#f7f4ed"/>
+  <circle cx="{cx}" cy="{cy}" r="{socket_r:.0f}" fill="{theme['socket_floor']}"/>
   <circle cx="{cx}" cy="{cy}" r="{socket_r:.0f}" fill="url(#lensEdge)" opacity=".7"/>
-  <circle cx="{cx}" cy="{cy}" r="{socket_r * 0.92:.0f}" fill="none" stroke="#6f6a60" stroke-width="6" opacity=".22" filter="url(#blur3)"/>
+  <circle cx="{cx}" cy="{cy}" r="{socket_r * 0.92:.0f}" fill="none" stroke="{theme['socket_rim']}" stroke-width="6" opacity=".22" filter="url(#blur3)"/>
   <ellipse cx="{cx}" cy="{cy + socket_r * 0.26:.0f}" rx="{socket_r * 0.62:.0f}" ry="{socket_r * 0.3:.0f}"
-        fill="#c8c2b5" opacity=".45" filter="url(#blur6)"/>
+        fill="{theme['socket_shade']}" opacity=".45" filter="url(#blur6)"/>
   <ellipse cx="{cx - socket_r * 0.2:.0f}" cy="{cy - socket_r * 0.3:.0f}" rx="{socket_r * 0.34:.0f}" ry="{socket_r * 0.26:.0f}"
-        fill="#fffdf7" opacity=".5" filter="url(#blur3)"/>"""
+        fill="{theme['socket_glint']}" opacity=".5" filter="url(#blur3)"/>"""
     return f"""<g>
   <circle cx="{cx}" cy="{cy + 6}" r="{r + 10}" fill="#3a352d" opacity=".18" filter="url(#blur6)"/>
   <circle cx="{cx}" cy="{cy}" r="{r + 8}" fill="#151515"/>
@@ -171,7 +203,7 @@ def eye(cx: float, cy: float, r: float, state: str, painted: bool = True) -> str
 </g>"""
 
 
-def bot(state="idle"):
+def bot(state="idle", theme=DARUMA):
     closed = state == "closed"
     playing = state == "playing"
     achieved = state == "achieved"
@@ -183,11 +215,11 @@ def bot(state="idle"):
     # one painted first. The other socket stays visible and empty: the recess is
     # part of the face in every state, and only the paint changes.
     if achieved:
-        eyes = eye(400, 448, 112, state, True) + eye(624, 448, 112, state, True)
+        eyes = eye(400, 448, 112, state, True, theme) + eye(624, 448, 112, state, True, theme)
     elif closed:
-        eyes = eye(400, 448, 112, state, False) + eye(624, 448, 112, state, False)
+        eyes = eye(400, 448, 112, state, False, theme) + eye(624, 448, 112, state, False, theme)
     else:
-        eyes = eye(400, 448, 112, state, False) + eye(624, 448, 112, state, True)
+        eyes = eye(400, 448, 112, state, False, theme) + eye(624, 448, 112, state, True, theme)
 
     slats = ""
     for y in (624, 660, 696, 732):
@@ -201,12 +233,12 @@ def bot(state="idle"):
   <ellipse cx="512" cy="899" rx="214" ry="17" fill="#46443e" opacity=".24" filter="url(#blur12)"/>
   <ellipse cx="512" cy="893" rx="152" ry="9" fill="#171614" opacity=".32" filter="url(#blur6)"/>
 
-  <path d="{EGG}" fill="url(#shell)" stroke="#9a9489" stroke-width="3"/>
+  <path d="{EGG}" fill="url(#shell)" stroke="{theme['edge']}" stroke-width="3"/>
   <g clip-path="url(#eggClip)">
     <rect x="180" y="120" width="700" height="820" fill="url(#formLight)"/>
     <ellipse cx="772" cy="520" rx="120" ry="310" fill="url(#rightBounce)"/>
     <rect x="180" y="560" width="700" height="380" fill="url(#bottomShade)"/>
-    <path d="{EGG}" fill="none" stroke="#6b665c" stroke-width="34" opacity=".32" filter="url(#blur12)"/>
+    <path d="{EGG}" fill="none" stroke="{theme['inner_shadow']}" stroke-width="34" opacity=".32" filter="url(#blur12)"/>
     <path d="{EGG}" fill="none" stroke="#fffdf6" stroke-width="9" opacity=".34" filter="url(#blur6)"/>
     <ellipse cx="332" cy="340" rx="66" ry="104" fill="#fffdf4" opacity=".34" filter="url(#blur12)" transform="rotate(-9 332 340)"/>
     <ellipse cx="356" cy="300" rx="20" ry="42" fill="#ffffff" opacity=".62" filter="url(#blur3)" transform="rotate(-9 356 300)"/>
@@ -277,7 +309,7 @@ ICON_BOX = (100.0, 100.0, 924.0, 924.0)
 ICON_RAISE = 14.0
 
 
-def icon_art(state):
+def icon_art(state, theme=DARUMA):
     """The doll laid out on the grid: silhouette in the shape box, centred."""
     ax0, ay0, ax1, ay1 = ART_BOX
     gx0, gy0, gx1, gy1 = ICON_BOX
@@ -285,24 +317,24 @@ def icon_art(state):
     tx = (gx0 + gx1) / 2 - scale * (ax0 + ax1) / 2
     ty = (gy0 + gy1) / 2 - scale * (ay0 + ay1) / 2 - ICON_RAISE
     return (f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale:.4f})">'
-            f'{bot(state)}</g>')
+            f'{bot(state, theme)}</g>')
 
 
-def icon_svg(state):
+def icon_svg(state, theme=DARUMA, label="Daruma app icon"):
     """The bundle icon: the doll alone on transparency, on the macOS grid. There
     is no plate behind him - the icon used to sit on a white rounded tile, which
     looked like a white square wherever the system put it - so he has to fill the
     grid's shape box himself to read at his neighbours' size."""
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Daruma app icon">
-{DEFS}
-{icon_art(state)}
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="{label}">
+{defs(theme)}
+{icon_art(state, theme)}
 </svg>"""
 
 
-def mark_svg(state):
+def mark_svg(state, theme=DARUMA):
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-{DEFS}
-{bot(state)}
+{defs(theme)}
+{bot(state, theme)}
 </svg>"""
 
 
@@ -399,6 +431,28 @@ STATES = ("closed", "idle", "playing", "achieved")
 # The bundle icon is the one-eyed mascot: first eye painted, empty socket opposite.
 APP_ICON_STATE = "idle"
 
+ICON_SIZES = (16, 32, 64, 128, 256, 512, 1024)
+
+# The Blood app icon is its own master and PNG ladder; the idle state is the app icon.
+BLOOD_ICON_SVG = "daruma-blood-icon.svg"
+
+ICONSET = {
+    "icon_16x16.png": 16, "icon_16x16@2x.png": 32, "icon_32x32.png": 32,
+    "icon_32x32@2x.png": 64, "icon_128x128.png": 128, "icon_128x128@2x.png": 256,
+    "icon_256x256.png": 256, "icon_256x256@2x.png": 512, "icon_512x512.png": 512,
+    "icon_512x512@2x.png": 1024,
+}
+
+
+def build_icns(png, prefix, iconset_name, icns_name):
+    """Pack one icon ladder into brand/<iconset_name> and brand/<icns_name>."""
+    iconset = os.path.join(BRAND, iconset_name)
+    shutil.rmtree(iconset, ignore_errors=True)
+    os.makedirs(iconset)
+    for name, size in ICONSET.items():
+        shutil.copy(os.path.join(png, f"{prefix}-{size}.png"), os.path.join(iconset, name))
+    run(["iconutil", "-c", "icns", iconset, "-o", os.path.join(BRAND, icns_name)])
+
 
 def main():
     png = os.path.join(BRAND, "png")
@@ -414,11 +468,16 @@ def main():
     for state in STATES:
         files[f"daruma-{state}.svg"] = mark_svg(state)
         files[f"daruma-icon-{state}.svg"] = icon_svg(state)
+    # The Blood app icon: the same one-eyed doll in red lacquer, so the
+    # Daruma-in-Blood build reads apart from Daruma in the Dock. An app icon
+    # is the idle state; the SVG is its master, the PNG ladder carries 16-1024.
+    files[BLOOD_ICON_SVG] = icon_svg(APP_ICON_STATE, BLOOD, "Daruma in Blood app icon")
 
     # The one-eyed states keep the empty socket; only the paint changes.
     for name in ("daruma-idle.svg", "daruma-playing.svg"):
         assert files[name].count('fill="#f7f4ed"') == 1, f"{name} lost its empty socket"
     assert files["daruma-achieved.svg"].count('fill="#f7f4ed"') == 0
+    assert files[BLOOD_ICON_SVG].count('fill="#e85e55"') == 1, "daruma-blood-icon lost its empty socket"
 
     for name, svg in files.items():
         with open(os.path.join(BRAND, name), "w", encoding="utf-8") as f:
@@ -427,7 +486,7 @@ def main():
     rendered = {name: render(name, tmp) for name in files}
 
     for state in STATES:
-        for size in (16, 32, 64, 128, 256, 512, 1024):
+        for size in ICON_SIZES:
             resize(rendered[f"daruma-icon-{state}.svg"], size,
                    os.path.join(png, f"daruma-icon-{state}-{size}.png"))
         resize(rendered[f"daruma-{state}.svg"], 512, os.path.join(png, f"daruma-{state}-512.png"))
@@ -436,26 +495,101 @@ def main():
         resize(rendered[f"daruma-{state}.svg"], 128, os.path.join(png, f"daruma-{state}-128.png"))
     for size in (18, 36, 64, 128):
         resize(rendered["daruma-menu-mono.svg"], size, os.path.join(png, f"daruma-menu-mono-{size}.png"))
+    for size in ICON_SIZES:
+        resize(rendered[BLOOD_ICON_SVG], size, os.path.join(png, f"daruma-blood-icon-{size}.png"))
 
-    iconset = os.path.join(BRAND, "Daruma.iconset")
-    shutil.rmtree(iconset, ignore_errors=True)
-    os.makedirs(iconset)
-    mapping = {
-        "icon_16x16.png": 16, "icon_16x16@2x.png": 32, "icon_32x32.png": 32,
-        "icon_32x32@2x.png": 64, "icon_128x128.png": 128, "icon_128x128@2x.png": 256,
-        "icon_256x256.png": 256, "icon_256x256@2x.png": 512, "icon_512x512.png": 512,
-        "icon_512x512@2x.png": 1024,
-    }
-    for name, size in mapping.items():
-        shutil.copy(os.path.join(png, f"daruma-icon-{APP_ICON_STATE}-{size}.png"),
-                    os.path.join(iconset, name))
-    run(["iconutil", "-c", "icns", iconset, "-o", os.path.join(BRAND, "Daruma.icns")])
+    build_icns(png, f"daruma-icon-{APP_ICON_STATE}", "Daruma.iconset", "Daruma.icns")
     write_ico(os.path.join(png, f"daruma-icon-{APP_ICON_STATE}-1024.png"),
               os.path.join(BRAND, "Daruma.ico"))
+    build_icns(png, "daruma-blood-icon", "DarumaBlood.iconset", "DarumaBlood.icns")
+    write_ico(os.path.join(png, "daruma-blood-icon-1024.png"),
+              os.path.join(BRAND, "DarumaBlood.ico"))
     shutil.rmtree(tmp, ignore_errors=True)
 
     write_preview(png)
-    print("built:", len(os.listdir(png)), "png files, Daruma.icns, Daruma.ico, daruma-preview.html")
+    write_blood_preview(png)
+    print("built:", len(os.listdir(png)), "png files, Daruma.icns, Daruma.ico, DarumaBlood.icns,"
+          "DarumaBlood.ico, daruma-preview.html, daruma-blood-preview.html")
+
+
+def write_blood_preview(png):
+    """brand/daruma-blood-preview.html: the Daruma and Blood app icons side by side."""
+    def p(name):
+        with open(os.path.join(png, name), "rb") as f:
+            return "data:image/png;base64," + base64.b64encode(f.read()).decode()
+
+    ladder = "".join(
+        f'<figure><img src="{p(f"daruma-blood-icon-{n}.png")}" width="{n}" height="{n}" alt="">'
+        f'<figcaption>{n}</figcaption></figure>' for n in (128, 64, 32, 16))
+    html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daruma in Blood — app icon</title>
+<style>
+ :root {{ --paper:#f0ede6; --card:#fff; --ink:#141312; --muted:#6f6a62; --line:#dcd7cd; --red:#d0342c; }}
+ * {{ box-sizing:border-box; }}
+ body {{ margin:0; padding:40px 24px 64px; background:var(--paper); color:var(--ink);
+        font:15px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }}
+ .wrap {{ max-width:980px; margin:0 auto; }}
+ .kicker {{ font-family:ui-monospace, Menlo, monospace; font-size:11px; letter-spacing:.16em;
+            text-transform:uppercase; color:var(--red); }}
+ h1 {{ font-family:ui-serif, Georgia, serif; font-size:clamp(32px,4.4vw,48px); font-weight:600;
+       letter-spacing:-0.02em; margin:8px 0 10px; }}
+ .lede {{ color:var(--muted); max-width:72ch; margin:0 0 24px; }}
+ .lede b {{ color:var(--ink); }}
+ .pair {{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }}
+ .pair figure {{ margin:0; background:var(--card); border:1px solid var(--line); border-radius:20px;
+                 padding:22px; text-align:center; }}
+ .pair img {{ width:220px; height:220px; }}
+ .pair figcaption {{ font-size:13px; color:var(--muted); margin-top:6px; }}
+ .pair b {{ display:block; font-family:ui-serif, Georgia, serif; font-size:19px; color:var(--ink); margin-bottom:2px; }}
+ h2.sec {{ font-family:ui-serif, Georgia, serif; font-size:20px; font-weight:600; margin:34px 0 6px; }}
+ h2.sec + p {{ color:var(--muted); font-size:13.5px; margin:0 0 14px; max-width:74ch; }}
+ .ladder {{ display:flex; align-items:flex-end; gap:26px; background:var(--card); border:1px solid var(--line);
+            border-radius:18px; padding:24px; flex-wrap:wrap; }}
+ .ladder figure {{ margin:0; text-align:center; }}
+ .ladder figcaption {{ font-family:ui-monospace, Menlo, monospace; font-size:10px; color:var(--muted); margin-top:8px; }}
+ .dock {{ display:flex; gap:18px; align-items:center; justify-content:center; border-radius:18px; padding:18px 22px; flex-wrap:wrap; }}
+ .dock.dark {{ background:#2b2a28; border:1px solid #1c1b19; }}
+ .dock.light {{ background:#fff; border:1px solid var(--line); margin-top:12px; }}
+ .dock img {{ width:64px; height:64px; }}
+ .dock span {{ font-family:ui-monospace, Menlo, monospace; font-size:10px; letter-spacing:.06em;
+               text-transform:uppercase; color:#b9b2a6; margin-left:8px; }}
+ .dock.light span {{ color:#8b857a; }}
+ footer {{ margin-top:28px; color:var(--muted); font-size:11.5px; }}
+ code {{ font-family:ui-monospace, Menlo, monospace; font-size:11.5px; background:#e5e0d4;
+         padding:1px 5px; border-radius:4px; }}
+ @media (max-width:700px) {{ .pair {{ grid-template-columns:1fr; }} }}
+</style></head><body><div class="wrap">
+
+<div class="kicker">Daruma in Blood · app icon</div>
+<h1>One doll, two lacquers</h1>
+<p class="lede">The Blood build keeps the same daruma and the same rule — <b>one eye painted, the empty socket
+   opposite</b> — but wears a red lacquer shell so it reads apart from Daruma in the Dock. No plate, the same
+   macOS grid, the same geometry. The empty socket is a recess in the red enamel, not a second pale eye;
+   the red eye and tick still carry the state.</p>
+
+<div class="pair">
+  <figure><img src="{p('daruma-icon-idle-512.png')}" alt="Daruma app icon"><figcaption><b>Daruma</b>warm-neutral shell, one painted eye</figcaption></figure>
+  <figure><img src="{p('daruma-blood-icon-512.png')}" alt="Daruma in Blood app icon"><figcaption><b>Daruma in Blood</b>red lacquer shell, one painted eye</figcaption></figure>
+</div>
+
+<h2 class="sec">The Blood size ladder</h2>
+<p>Real raster exports from <code>daruma-blood-icon.svg</code>. The 16 px is the honest test.</p>
+<div class="ladder">{ladder}</div>
+
+<h2 class="sec">In the Dock</h2>
+<p>Both icons at 64 px, on a dark and a light Dock strip.</p>
+<div class="dock dark"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('daruma-blood-icon-64.png')}" alt="Daruma in Blood"><span>Daruma · Blood</span></div>
+<div class="dock light"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('daruma-blood-icon-64.png')}" alt="Daruma in Blood"><span>Daruma · Blood</span></div>
+
+<footer>Built by <code>brand/tools/build.py</code>: <code>brand/daruma-blood-icon.svg</code>,
+   <code>brand/png/daruma-blood-icon-*</code> (16–1024), <code>brand/DarumaBlood.icns</code>,
+   <code>brand/DarumaBlood.ico</code>. The standard Daruma icon is unchanged.</footer>
+</div></body></html>"""
+    out = os.path.join(BRAND, "daruma-blood-preview.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    print("wrote", out)
 
 
 def write_preview(png):

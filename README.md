@@ -117,4 +117,10 @@ blood build daruma.main -o ../daruma-blood
 From the repository root, `bun run blood:test`, `bun run blood:check`,
 `bun run blood:run -- version` and `bun run blood:build` call the same tool.
 
+The Blood build has its own app icon: the same one-eyed daruma in a red lacquer
+shell, so it reads apart from the standard Daruma icon. `brand/tools/build.py`
+writes `brand/DarumaBlood.icns`, `brand/DarumaBlood.ico` and
+`brand/png/daruma-blood-icon-*.png`; `bun run app:icons` copies the `.ico` into
+`blood/`, where `blood/package.blood` embeds it in the Windows executable.
+
 More detail is in `HANDOFF.md` and `docs/`.

@@ -68,19 +68,40 @@ doll was 744 px — 73% — which is why he read small in the Dock.
 The marks are deliberately **not** on the grid: the window's mascot and the export
 sheets draw the doll at his own size.
 
+### The Blood app icon
+
+The Daruma-in-Blood build has its own app icon so it reads apart from Daruma: the
+same doll, the same one-eyed mascot rule, the same icon grid and no plate, but in a
+red lacquer shell (the `BLOOD` theme in `build.py`). Only the shell palette and the
+empty socket's enamel change; the red eye and tick stay the state colour, and the
+empty socket is a recess in the red enamel, not a second pale eye. The standard
+Daruma icon and its measured colours are unchanged.
+
+`build.py` writes `brand/daruma-blood-icon.svg`, the 16–1024 PNG ladder
+`brand/png/daruma-blood-icon-*.png`, `brand/DarumaBlood.icns`,
+`brand/DarumaBlood.ico` and `brand/daruma-blood-preview.html` (both icons side by
+side). `sync-icons.sh` copies `DarumaBlood.ico` to `blood/daruma-blood.ico`, which
+`blood/package.blood` names in its `windows` block for a Windows build to embed in
+the executable. There is no macOS Blood bundle yet; `DarumaBlood.icns` is ready for
+one. The Windows executable has not been built here, so the embedded icon is
+checked on the first Windows build.
+
 ## Source of truth
 
 `brand/tools/build.py` is the single generator. The SVGs and PNGs are output — edit
 the Python, not the SVG.
 
-- `EGG`, `DEFS` — shell, gradients, filters (form light, inner occlusion, brushed
-  bezel, lens caustics, contact shadow)
-- `eye(cx, cy, r, state, painted=True)` — bezel and glass, then the enamel dome or the
-  empty socket
-- `bot(state)` — body. States: `closed`, `idle`, `playing`, `achieved`
+- `EGG`, `defs(theme)` — shell, gradients, filters (form light, inner occlusion,
+  brushed bezel, lens caustics, contact shadow); `DARUMA` is the warm-neutral
+  palette, `BLOOD` the red lacquer one
+- `eye(cx, cy, r, state, painted=True, theme=DARUMA)` — bezel and glass, then the
+  enamel dome or the empty socket
+- `bot(state, theme=DARUMA)` — body. States: `closed`, `idle`, `playing`, `achieved`
 - `icon_svg`, `mark_svg`, `MONO` — app icon (the mark, sized for a bundle), mark, menu bar
-- 40 PNGs at 16–1024 (marks at 512 and 128, the 128 being the one the app
-  copies into `public/`), `Daruma.icns`, `brand/daruma-preview.html`
+- 47 PNGs at 16–1024: 40 Daruma (marks at 512 and 128, the 128 being the one the
+  app copies into `public/`) and 7 `daruma-blood-icon-*` for the Blood app icon;
+  `Daruma.icns`, `Daruma.ico`, `DarumaBlood.icns`, `DarumaBlood.ico`,
+  `brand/daruma-preview.html`, `brand/daruma-blood-preview.html`
 
 Geometry invariants, verified by measuring red lens centres in the exported PNGs
 (idle `311`, achieved `199 + 311` at 512 px):
@@ -120,7 +141,7 @@ measured swatches.
 ## Rebuild order
 
 ```
-python3 brand/tools/build.py          # ~20 s: 36 PNGs, icns, preview page
+python3 brand/tools/build.py          # ~20 s: 47 PNGs, Daruma and Blood icns/ico, preview pages
 python3 brand/tools/distribution.py   # doc icons, DMG backdrop, volume icns, Info.plist
 python3 brand/tools/second_eye.py     # rule page
 python3 brand/tools/compare.py        # Amora comparison
@@ -1445,7 +1466,7 @@ that exists was built from a placeholder app, so notarizing it would notarize a 
 - `qlmanage` honours SVG filters but flattens alpha; `sips` keeps alpha but drops
   filters. `render()` in `build.py` renders twice (white and black) and solves alpha
   from the two. Every export had fully opaque corners until this was fixed — check
-  corner alpha if you touch rendering (all 36 PNGs currently measure 0 at the corners).
+  corner alpha if you touch rendering (all 47 PNGs currently measure 0 at the corners).
 - `register_preview` serves one file, so the HTML sheets inline their images as base64.
   They are 170–700 KB as a result.
 - `preview_screenshot` refuses to overwrite an existing PNG — delete first.

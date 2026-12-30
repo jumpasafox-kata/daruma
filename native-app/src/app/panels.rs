@@ -1802,7 +1802,7 @@ impl NativeApp {
                                 ("Scroll chord cell", "Root note plus chord voices share one start and one gate; each voice draws as a stacked bar that can be selected, dragged, erased or transposed alone"),
                                 ("Scroll gutter", "Names the chord each row spells across all tracks; ≈ marks a near match in this tuning"),
                                 ("Voice limit", "Adding chord voices raises the track voice count; a mono instrument stores the chord but plays one note until Mono is off"),
-                                ("Chordomat (Cmd+K)", "17 shapes plus in-scale and off; hover reads intervals and mood, rest 220 ms to audition, HOLD keeps the chosen or hovered shape sounding"),
+                                ("Chordomat (Cmd+K)", "17 shapes plus in-scale and off; hover reads intervals and mood, rest 220 ms to audition, HOLD keeps the chosen or hovered shape sounding, the shared REC switch writes the rested-on shape at the playhead"),
                                 ("Write with Chordomat", "Click a shape or press Enter to write the whole chord into one cell on the selected track, with its voices stacked in that track's pitch columns; Voice and Voicing set inversion and spread, and the track voice count rises to fit"),
                                 ("Chord library", "Save voicings (shape or custom cents), root motions and progressions; Use loads a voicing, Add to order copies the pattern per step with its chord on the selected track at row 0"),
                                 ("Progressions", "Build a draft with suggestions and root motions; Save progression stores it as a chip beside Order; Cmd+K switches library to wheel, Esc closes"),

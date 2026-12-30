@@ -752,6 +752,11 @@ pub(crate) struct ChordWheel {
     pub held: Option<i32>,
     /// A hovered slot waiting out its dwell before it replaces the audition.
     pub(crate) pending: Option<(i32, Instant)>,
+    /// The slot the dwell last ran for; `-2` forces a fresh dwell.
+    dwell_hover: i32,
+    /// The dwell for `dwell_hover` has settled: it sounded (or had nothing
+    /// to sound), so a still pointer must not arm it again.
+    dwell_settled: bool,
     /// Live centre figure for the hovered or selected chord.
     pub live: LiveChordFigure,
     /// Screen rectangle of the open window.
@@ -780,6 +785,8 @@ impl Default for ChordWheel {
             hold: false,
             held: None,
             pending: None,
+            dwell_hover: -2,
+            dwell_settled: false,
             live: LiveChordFigure::default(),
             window_rect: None,
             tile_pos: None,
@@ -878,6 +885,8 @@ impl NativeApp {
             }
         }
         self.chord_wheel.hover = -1;
+        self.chord_wheel.dwell_hover = -2;
+        self.chord_wheel.dwell_settled = false;
     }
 
     /// Show a shape in Chordomat without writing it: select it and open the
@@ -889,6 +898,8 @@ impl NativeApp {
         };
         self.chord_wheel.selected = Some(shape.id.clone());
         self.chord_wheel.hover = -1;
+        self.chord_wheel.dwell_hover = -2;
+        self.chord_wheel.dwell_settled = false;
         if !self.chord_wheel.open {
             self.chord_wheel.open = true;
             self.close_rhythm();
@@ -930,8 +941,21 @@ impl NativeApp {
         }
     }
 
+    /// Set the shared record switch (the REC pill in Chordomat, Snail Keys
+    /// and Piano Keys all read and toggle this one flag) and say so in the
+    /// status line.
+    pub(crate) fn set_picker_rec(&mut self, on: bool) {
+        self.picker_rec = on;
+        self.status = if on {
+            "Record armed \u{2014} what the pickers rest on is written at the playhead while the transport runs".into()
+        } else {
+            "Record off \u{2014} the pickers audition only again".into()
+        };
+    }
+
     /// Sound one slot now, replacing whatever was sounding. With Hold on the
-    /// slot becomes the latched shape.
+    /// slot becomes the latched shape. This never writes: only the hover dwell
+    /// records, through `record_chord_hover`.
     pub(crate) fn send_chord_audition(&mut self, slot: i32, since: Instant, root: f64) -> bool {
         let list = slots();
         let Some(id) = list.get(slot.max(0) as usize).and_then(|s| s.id) else {
@@ -982,6 +1006,62 @@ impl NativeApp {
             self.chord_wheel.held = Some(slot);
         }
         true
+    }
+
+    /// With REC armed and the transport running, write a rested-on shape as one
+    /// chord cell on the selected track at the playhead, voiced like a click
+    /// (inversion, spread and the shared Length). A set instrument stays; an
+    /// empty cell takes the writer. One undo step; the cursor stays where it is.
+    fn record_chord_hover(&mut self, id: &str, root: f64) {
+        if !self.picker_rec || !self.playing {
+            return;
+        }
+        let Some(row) = self.pattern_playhead() else {
+            return;
+        };
+        let shape = if id == SCALE_ID {
+            scale_chord(&self.project, root)
+        } else {
+            chord_by_id(id)
+        };
+        let Some(shape) = shape else {
+            return;
+        };
+        let degrees = voiced_degrees(&self.project, root, &shape, &self.chord_wheel.write);
+        let tracks = self.project.track_count(self.pattern);
+        if degrees.is_empty() || tracks == 0 || self.cursor_track >= tracks {
+            return;
+        }
+        let (p, tr) = (self.pattern, self.cursor_track);
+        let rows = self.project.pattern_rows(p);
+        let len = self
+            .chord_wheel
+            .write
+            .length
+            .ticks(self.project.speed(), rows.saturating_sub(row));
+        self.push_undo();
+        let written = self.project.set_chord_cell(
+            p,
+            row,
+            tr,
+            &degrees,
+            self.instrument as u64,
+            len,
+        );
+        if written == 0 {
+            self.undo.pop();
+            return;
+        }
+        self.dirty = true;
+        let exact = chord_spelling(&self.project, root, &shape)
+            .iter()
+            .all(|v| v.exact);
+        self.status = format!(
+            "Recorded {}{} \u{b7} row {row:02X} \u{b7} {written} voice{} \u{b7} Cmd+Z to undo",
+            if exact { "" } else { "\u{2248}" },
+            shape.name,
+            if written == 1 { "" } else { "s" }
+        );
     }
 
     /// Turn Hold on and latch the hovered shape, else the selected shape, else
@@ -1069,6 +1149,13 @@ impl NativeApp {
     /// are scheduled for the dwell so the note starts even when the pointer
     /// then rests still.
     fn update_chord_audition(&mut self, ctx: &egui::Context, hover: i32, root: f64) {
+        // A new slot gets one fresh dwell. The same still-resting slot that
+        // already settled does not arm again (so a yield or Hold off does not
+        // re-sound and re-record it); moving to another slot does.
+        if hover != self.chord_wheel.dwell_hover {
+            self.chord_wheel.dwell_hover = hover;
+            self.chord_wheel.dwell_settled = false;
+        }
         let list = slots();
         let id = if hover >= 0 {
             list.get(hover as usize).and_then(|s| s.id)
@@ -1077,11 +1164,16 @@ impl NativeApp {
         };
         let Some(id) = id else {
             self.chord_wheel.pending = None;
+            self.chord_wheel.dwell_settled = false;
             if !self.chord_wheel.hold {
                 self.stop_chord_audition();
             }
             return;
         };
+        if self.chord_wheel.dwell_settled {
+            self.chord_wheel.pending = None;
+            return;
+        }
         let sounding = self
             .chord_wheel
             .audition
@@ -1089,12 +1181,14 @@ impl NativeApp {
             .is_some_and(|a| a.started && a.slot == hover);
         if sounding {
             self.chord_wheel.pending = None;
+            self.chord_wheel.dwell_settled = true;
             return;
         }
         // Do not start a dwell on a slot that has no chord to sound. With Hold
         // on, the shape already held keeps sounding; without it, release it.
         if self.chord_audition_degrees(id, root).is_none() {
             self.chord_wheel.pending = None;
+            self.chord_wheel.dwell_settled = true;
             if !self.chord_wheel.hold {
                 self.stop_chord_audition();
             }
@@ -1117,7 +1211,11 @@ impl NativeApp {
             return;
         }
         // The dwell is over: replace whatever was sounding with this shape.
-        if !self.send_chord_audition(hover, since, root) {
+        // Resting on a shape is the one gesture that REC writes.
+        if self.send_chord_audition(hover, since, root) {
+            self.chord_wheel.dwell_settled = true;
+            self.record_chord_hover(id, root);
+        } else {
             self.chord_wheel.pending = None;
         }
     }
@@ -1132,6 +1230,7 @@ impl NativeApp {
                 a.since = Instant::now();
             }
         }
+        self.chord_wheel.dwell_settled = false;
         if self.chord_wheel.open
             && self
                 .chord_wheel
@@ -1229,6 +1328,8 @@ impl NativeApp {
         }
         if !self.chord_wheel.open {
             self.chord_wheel.pending = None;
+            self.chord_wheel.dwell_hover = -2;
+            self.chord_wheel.dwell_settled = false;
             // Hold is a latch: a closed wheel keeps its chord sounding until
             // Hold is turned off or the transport stops.
             if !self.chord_wheel.hold {
@@ -1241,6 +1342,7 @@ impl NativeApp {
         let root = self.chord_root();
         let mut open = true;
         let mut open_library = false;
+        let mut rec_toggled = false;
         let mut hold_toggled = false;
         let mut pick: Option<Option<&'static str>> = None;
         let mut live_active = false;
@@ -1515,13 +1617,13 @@ impl NativeApp {
                                 && !(hover >= 0 && list[hover as usize].id == focus_id);
                             let caption = match focus_id {
                                 Some(_) => format!(
-                                    "{} · root {}",
+                                    "{} · {}",
                                     if chosen {
-                                        "chosen shape"
+                                        "chosen"
                                     } else if held_focus {
-                                        "held shape"
+                                        "held"
                                     } else {
-                                        "under the pointer"
+                                        "pointer"
                                     },
                                     degree_name(&self.project, root.round() as i64)
                                 ),
@@ -1530,6 +1632,16 @@ impl NativeApp {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(caption.to_uppercase()).size(9.5).color(pal().dim_2).extra_letter_spacing(1.0));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if pill_button(ui, "REC", self.picker_rec, pal().accent)
+                                        .on_hover_text(if self.picker_rec {
+                                            "Recording the hovered shape at the playhead \u{2014} click to stop"
+                                        } else {
+                                            "Record the hovered shape at the playhead while the transport runs"
+                                        })
+                                        .clicked()
+                                    {
+                                        rec_toggled = true;
+                                    }
                                     if pill_button(ui, "HOLD", self.chord_wheel.hold, pal().accent)
                                         .on_hover_text(if self.chord_wheel.hold {
                                             "Holding the chosen shape — click to release"
@@ -1712,6 +1824,11 @@ impl NativeApp {
         if let Some(done) = win {
             self.chord_wheel.window_rect = Some(done.response.rect);
         }
+        if rec_toggled {
+            // The record switch is shared with Snail Keys and Piano Keys: each
+            // window's pill reads this one flag.
+            self.set_picker_rec(!self.picker_rec);
+        }
         if hold_toggled {
             if self.chord_wheel.hold {
                 self.drop_chord_hold();
@@ -1725,6 +1842,8 @@ impl NativeApp {
             self.close_spiral();
             self.chord_wheel.open = false;
             self.chord_wheel.pending = None;
+            self.chord_wheel.dwell_hover = -2;
+            self.chord_wheel.dwell_settled = false;
             if !self.chord_wheel.hold {
                 self.stop_chord_audition();
             }
@@ -1809,6 +1928,191 @@ mod tests {
         assert!(spiral.y > chord.y, "the second titlebar sits below the first");
         assert!(chord.y + 560.0 <= small.bottom() - 12.0 + 0.5);
         assert!(spiral.y + 560.0 <= small.bottom() - 12.0 + 0.5);
+    }
+
+    #[test]
+    fn recorded_hover_writes_the_voiced_chord_at_the_playhead() {
+        use crate::model::RowMark;
+        let ctx = egui::Context::default();
+        let mut app = NativeApp::new(
+            &ctx,
+            empty_project(),
+            None,
+            None,
+            crate::instance::OpenInbox::default(),
+        );
+        app.show_welcome = false;
+        app.tab = Tab::Pattern;
+        app.pattern = 0;
+        app.cursor_row = 0;
+        app.cursor_track = 0;
+        app.octave = 4;
+        let list = slots();
+        let maj = list.iter().position(|s| s.id == Some("maj")).expect("maj slot") as i32;
+        let min = list.iter().position(|s| s.id == Some("min")).expect("min slot") as i32;
+        let rows = app.project.pattern_rows(0);
+        app.project.set_cell_inst(0, 5, 0, Some(7));
+        app.chord_wheel.write.length = NoteLength::Two;
+        let expected_len = NoteLength::Two
+            .ticks(app.project.speed(), rows.saturating_sub(5))
+            .unwrap();
+        // Rest on a slot until its dwell runs out, then run one more frame.
+        let rest_on = |app: &mut NativeApp, slot: i32| {
+            app.update_chord_audition(&ctx, slot, 48.0);
+            app.chord_wheel.pending = Some((slot, Instant::now() - AUDITION_DWELL));
+            app.update_chord_audition(&ctx, slot, 48.0);
+        };
+        // Stopped: the hover sounds, but there is no playhead to write on.
+        rest_on(&mut app, maj);
+        assert!(app.chord_wheel.audition.as_ref().is_some_and(|a| a.slot == maj));
+        assert!(app.project.cell_notes(0, 5, 0).is_empty());
+        app.playing = true;
+        app.play_started = Some(Instant::now());
+        app.marks = vec![RowMark {
+            frame: 0,
+            order: 0,
+            row: 5,
+        }];
+        // REC off: a new hover sounds, still nothing written.
+        rest_on(&mut app, min);
+        assert!(app.chord_wheel.audition.as_ref().is_some_and(|a| a.slot == min));
+        assert!(app.project.cell_notes(0, 5, 0).is_empty());
+        // REC armed through the shared switch: resting on a shape writes it at
+        // the playhead, voiced like a click, with the shared Length, keeping
+        // the cell's instrument.
+        app.set_picker_rec(true);
+        assert!(app.picker_rec);
+        assert!(app.status.contains("Record armed"));
+        let undo = app.undo.len();
+        rest_on(&mut app, maj);
+        assert_eq!(app.project.cell_notes(0, 5, 0), vec![48.0, 52.0, 55.0]);
+        assert_eq!(
+            app.project.cell_value(0, 5, 0).unwrap()["len"],
+            json!(expected_len)
+        );
+        assert_eq!(app.project.cell_inst(0, 5, 0), Some(7));
+        assert_eq!(app.undo.len(), undo + 1, "one undo step");
+        assert_eq!(app.cursor_row, 0, "the cursor stays put");
+        assert!(
+            app.status.contains("Recorded maj"),
+            "status was {}",
+            app.status
+        );
+        // A still pointer on the same slot that already settled does not arm
+        // again after another picker takes the voices.
+        app.yield_chord_audition("Snail Keys");
+        app.update_chord_audition(&ctx, maj, 48.0);
+        assert!(app.chord_wheel.audition.is_none());
+        assert!(app.chord_wheel.pending.is_none());
+        assert_eq!(app.undo.len(), undo + 1, "nothing re-recorded");
+        // Moving to another slot arms one new dwell and records that shape.
+        rest_on(&mut app, min);
+        assert_eq!(app.project.cell_notes(0, 5, 0), vec![48.0, 51.0, 55.0]);
+        assert_eq!(app.undo.len(), undo + 2, "each rest is one undo step");
+        // Hold and picks latch and sound without writing.
+        app.chord_wheel.hold = true;
+        let held_cell = app.project.cell_notes(0, 5, 0);
+        assert!(app.send_chord_audition(maj, Instant::now(), 48.0));
+        assert_eq!(app.project.cell_notes(0, 5, 0), held_cell);
+        // A stopped transport turns recording off again.
+        app.playing = false;
+        app.chord_wheel.hold = false;
+        rest_on(&mut app, maj);
+        assert_eq!(app.project.cell_notes(0, 5, 0), held_cell);
+        assert!(app.chord_wheel.audition.as_ref().is_some_and(|a| a.slot == maj));
+        app.set_picker_rec(false);
+        assert!(!app.picker_rec);
+        assert!(app.status.contains("Record off"));
+    }
+
+    fn chord_header_texts(app: &mut NativeApp, ctx: &egui::Context) -> Vec<(String, egui::Rect)> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(1440.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| app.chord_wheel_window(ctx));
+        fn walk(shape: &egui::Shape, acc: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(t) => acc.push((
+                    t.galley.text().to_string(),
+                    egui::Rect::from_min_size(t.pos, t.galley.size()),
+                )),
+                egui::Shape::Vec(v) => {
+                    for s in v {
+                        walk(s, acc);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for cs in &out.shapes {
+            walk(&cs.shape, &mut texts);
+        }
+        texts
+    }
+
+    #[test]
+    fn chordomat_header_caption_never_runs_into_the_pills() {
+        let ctx = egui::Context::default();
+        let mut app = NativeApp::new(
+            &ctx,
+            empty_project(),
+            None,
+            None,
+            crate::instance::OpenInbox::default(),
+        );
+        app.show_welcome = false;
+        app.octave = 4;
+        app.spiral.open = true;
+        app.chord_wheel.open = true;
+        let list = slots();
+        let maj = list.iter().position(|s| s.id == Some("maj")).expect("maj slot") as i32;
+        // Caption, hover, selected, hold, held slot. The widest case has all
+        // three pills (FIT comes with Snail Keys) and the longest caption.
+        let cases: [(&str, i32, Option<&str>, bool, i32); 3] = [
+            ("POINTER", maj, None, false, -1),
+            ("CHOSEN", -1, Some("maj"), false, -1),
+            ("HELD", -1, None, true, maj),
+        ];
+        for (label, hover, selected, hold, held) in cases {
+            app.chord_wheel.hover = hover;
+            app.chord_wheel.selected = selected.map(str::to_string);
+            app.chord_wheel.hold = hold;
+            app.chord_wheel.held = (held >= 0).then_some(held);
+            app.chord_wheel.dwell_hover = -2;
+            let _ = chord_header_texts(&mut app, &ctx);
+            let texts = chord_header_texts(&mut app, &ctx);
+            let find = |name: &str| {
+                texts
+                    .iter()
+                    .find(|(t, _)| t == name || t.starts_with(&format!("{name} \u{b7}")))
+                    .unwrap_or_else(|| {
+                        panic!("{label}: {name} not drawn in {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>())
+                    })
+                    .1
+            };
+            let caption = find(label);
+            let pills = [find("REC"), find("HOLD"), find("FIT")];
+            let left_pill = pills.iter().map(|r| r.left()).fold(f32::INFINITY, f32::min);
+            assert!(
+                caption.right() <= left_pill - 2.0,
+                "{label} caption {:?} runs into the pills at {left_pill}",
+                caption
+            );
+            let win = app.chord_wheel.window_rect.expect("window rect");
+            let right_pill = pills.iter().map(|r| r.right()).fold(f32::NEG_INFINITY, f32::max);
+            assert!(
+                right_pill <= win.right(),
+                "{label} pills end at {right_pill}, outside the window at {}",
+                win.right()
+            );
+            // The pills sit on one row with even spacing.
+            assert!((pills[0].center().y - pills[1].center().y).abs() < 0.5);
+        }
     }
 
     fn project_12() -> Project {

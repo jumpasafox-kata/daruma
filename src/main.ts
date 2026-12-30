@@ -12449,7 +12449,13 @@ function init(): void {
     piano.close();
   };
   refreshPianoKeys = () => piano.refresh();
-  syncRecordButtons = () => piano.syncRecord();
+  // One record switch for all three pickers: toggling it in any window lights
+  // the REC pill in the others at once.
+  syncRecordButtons = () => {
+    chordWheel.syncRecord();
+    spiralRef?.syncRecord();
+    piano.syncRecord();
+  };
   refreshInScaleChord = () => {
     if (state.chord?.id !== SCALE_CHORD_ID) return;
     // Gone when the scale no longer stacks into a chord, rather than a label

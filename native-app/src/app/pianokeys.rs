@@ -1098,12 +1098,7 @@ impl NativeApp {
                             })
                             .clicked()
                         {
-                            self.picker_rec = !self.picker_rec;
-                            self.status = if self.picker_rec {
-                                "Record armed - picker keys and held piano notes are written at the playhead while the transport runs".into()
-                            } else {
-                                "Record off - the pickers audition only again".into()
-                            };
+                            self.set_picker_rec(!self.picker_rec);
                         }
                     });
                 });

@@ -1384,12 +1384,7 @@ impl NativeApp {
                         },
                     );
                     if rec_toggled {
-                        self.picker_rec = !self.picker_rec;
-                        self.status = if self.picker_rec {
-                            "Record armed \u{2014} what the pickers rest on is written at the playhead while the transport runs".into()
-                        } else {
-                            "Record off \u{2014} the pickers audition only again".into()
-                        };
+                        self.set_picker_rec(!self.picker_rec);
                     }
                     if hold_toggled {
                         self.set_spiral_hold(!self.spiral.hold);

@@ -658,8 +658,8 @@ export class ChordWheel {
     this.draw();
   }
 
-  /** Point the record button at the shared switch; the spiral shares it. */
-  private syncRecord(): void {
+  /** Point the record button at the shared switch; Snail Keys and Piano Keys share it. */
+  syncRecord(): void {
     const on = this.opts.record();
     this.rec.classList.toggle('on', on);
     this.rec.setAttribute('aria-pressed', on ? 'true' : 'false');

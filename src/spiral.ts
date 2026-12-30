@@ -672,8 +672,8 @@ export class SpiralKeyboard {
     }
   }
 
-  /** Point the record button at the shared switch; the wheel shares it. */
-  private syncRecord(): void {
+  /** Point the record button at the shared switch; Chordomat and Piano Keys share it. */
+  syncRecord(): void {
     const on = this.opts.record();
     this.rec.classList.toggle('on', on);
     this.rec.setAttribute('aria-pressed', on ? 'true' : 'false');

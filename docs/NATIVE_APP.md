@@ -160,7 +160,9 @@ Escape closes it. `--open FILE` skips the start screen.
   readout fits them again. All three share the four audition voices, so
   auditioning or holding a sound in one turns the others' HOLD off so their
   switches match what sounds, and the window that lost HOLD shows a short note
-  naming the picker that took the sound. With both pickers open, `[` / `]`
+  naming the picker that took the sound. They also share one REC switch: each
+  picker's REC pill shows the same state, and toggling it in any window arms
+  recording for all of them. With both pickers open, `[` / `]`
   and `{` / `}` walk Snail Keys, arrows walk Chordomat, and Return commits
   Snail Keys' held chord while its HOLD is on and picks the wheel's shape
   otherwise. Escape closes all open pickers.
@@ -187,7 +189,7 @@ Escape closes it. `--open FILE` skips the start screen.
   rule, and the row choices write explicit ticks at the current speed, clamped
   at the pattern end. Every note and every chord voice stays on the selected
   track. Arrow keys and tracker typing still edit the pattern behind the
-  window; REC writes whatever the hover rests on at the playhead while the
+  window. REC writes whatever the hover rests on at the playhead while the
   transport runs, and with HOLD on it writes the whole held chord at the
   playhead each time the held set changes. `Cmd+J` or Escape closes it;
   closing with HOLD on leaves its keys sounding, and HOLD off or Stop releases
@@ -607,6 +609,7 @@ the in-window toolbar and shortcuts remain.
 | `Shift+Enter` | Snail Keys open: write the hovered key at the cursor; with HOLD on, toggle it in the held chord |
 | `Return` | Snail Keys open with HOLD on: commit the held keys as one chord cell and advance the row (the hovered key when none are held) |
 | `HOLD` switch | Chordomat or Snail Keys open: hold the chosen chord or rested-on/clicked key(s) until toggled off or Stop; in Snail Keys, clicks toggle held keys and Return commits the held chord |
+| `REC` switch | Chordomat, Snail Keys or Piano Keys open: one shared record switch; while the transport runs, write what the picker rests on or holds at the playhead |
 | `Cmd+N` | New project (asks before discarding unsaved edits) |
 | `Cmd+,` | Open Settings (Preferences) |
 | `Cmd+Backspace` | Clear the current track lane (note, instrument, volume and FX) |
@@ -746,7 +749,14 @@ tracks 16–19 so it does not disturb song tracks or mute/solo state; moving to
 another shape, the empty slot or off the ring releases the notes unless HOLD
 is on. HOLD latches the hovered shape, else the selected shape, and keeps it
 sounding after the pointer leaves, after a pick, or after the window closes;
-turning HOLD off or pressing Stop releases it. Sample instruments send the
+turning HOLD off or pressing Stop releases it. REC is the shared record switch
+(its pill sits beside HOLD and matches the REC pills in Snail Keys and Piano
+Keys): while the transport runs, each shape the pointer or arrow keys rest on
+long enough to sound is also written at the playhead on the selected track with
+the current writer voicing and Length, keeping the cell's instrument, in one
+undo step, without moving the cursor. Arming HOLD or picking a shape does not
+record; only resting on a shape does, and nothing is written while the
+transport is stopped. Sample instruments send the
 same zone and PaulStretch payload as a written note. Arrow keys walk the ring
 and audition the same way; `Enter` writes the focused shape; `Esc` closes the
 wheel without releasing a held chord.

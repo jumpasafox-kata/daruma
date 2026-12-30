@@ -325,14 +325,40 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fa
         if s.tracks[i].inst is .Some(x) {
             out.push("  inst $x")
         }
+        let has_send = false
+        let si: u64 = 0
+        while si < s.tracks[i].sends.len() {
+            if (s.tracks[i].sends.get_cloned(si) ?? 0.0) > 0.0 {
+                has_send = true
+            }
+            si += 1
+        }
+        if has_send {
+            out.push("  sends")
+            let si2: u64 = 0
+            while si2 < 4 {
+                out.push(" ${daruma.tuning.fixed(s.tracks[i].sends.get_cloned(si2) ?? 0.0, 2)}")
+                si2 += 1
+            }
+        }
         out.push("\n")
         i += 1
     }
     out.push("instruments (${s.instruments.len()}):\n")
     let j: u64 = 0
     while j < s.instruments.len() {
-        out.push("  $j ${s.instruments[j].name}  wave ${s.instruments[j].wave}  A ${daruma.tuning.fixed(s.instruments[j].attack, 3)} D ${daruma.tuning.fixed(s.instruments[j].decay, 3)} S ${daruma.tuning.fixed(s.instruments[j].sustain, 2)} R ${daruma.tuning.fixed(s.instruments[j].release, 3)}  gain ${daruma.tuning.fixed(s.instruments[j].gain, 2)}  pan ${daruma.tuning.fixed(s.instruments[j].pan, 2)}\n")
+        out.push("  $j ${s.instruments[j].name}  wave ${s.instruments[j].wave}  A ${daruma.tuning.fixed(s.instruments[j].attack, 3)} D ${daruma.tuning.fixed(s.instruments[j].decay, 3)} S ${daruma.tuning.fixed(s.instruments[j].sustain, 2)} R ${daruma.tuning.fixed(s.instruments[j].release, 3)}  gain ${daruma.tuning.fixed(s.instruments[j].gain, 2)}  pan ${daruma.tuning.fixed(s.instruments[j].pan, 2)}  cutoff ${daruma.tuning.fixed(s.instruments[j].cutoff, 0)} Hz  res ${daruma.tuning.fixed(s.instruments[j].res, 2)}")
+        if s.instruments[j].fx.len() > 0 {
+            out.push("  fx ${s.instruments[j].fx.len()}")
+        }
+        out.push("\n")
         j += 1
+    }
+    out.push("returns (${s.returns.len()}):\n")
+    let ri: u64 = 0
+    while ri < s.returns.len() {
+        out.push("  $ri ${s.returns[ri].name}  ${daruma.song.filter_kind_name(s.returns[ri].kind)}  cutoff ${daruma.tuning.fixed(s.returns[ri].cutoff, 0)} Hz  res ${daruma.tuning.fixed(s.returns[ri].res, 2)}  gain ${daruma.tuning.fixed(s.returns[ri].gain, 2)}  pan ${daruma.tuning.fixed(s.returns[ri].pan, 2)}\n")
+        ri += 1
     }
     out.push("patterns (${s.patterns.len()}):\n")
     let k: u64 = 0
@@ -554,7 +580,7 @@ test "chord writes a voiced shape into a project" {
 
 test "inspect shows swing and tempo lane points" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs } {
-        let json = "{\"title\":\"Lane\",\"bpm\":120,\"speed\":6,\"swing\":0.25,\"tempoLane\":[{\"row\":0,\"bpm\":120},{\"row\":8.5,\"bpm\":90}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[],\"patterns\":[{\"name\":\"P\",\"lines\":16,\"rows\":[[],[],[],[],[],[],[],[],[]]}],\"order\":[0]}"
+        let json = "{\"title\":\"Lane\",\"bpm\":120,\"speed\":6,\"swing\":0.25,\"tempoLane\":[{\"row\":0,\"bpm\":120},{\"row\":8.5,\"bpm\":90}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0.5,0,0,0]}],\"instruments\":[{\"name\":\"Lead\",\"wave\":\"saw\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.6,\"release\":0.1,\"gain\":0.5,\"pan\":0.5,\"cutoff\":900,\"res\":0.3,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"lowpass\",\"cutoff\":1200,\"res\":0.2}]}],\"returns\":[{\"name\":\"Room\",\"gain\":0.5,\"pan\":0.4,\"type\":\"highpass\",\"cutoff\":1800,\"res\":0.2}],\"patterns\":[{\"name\":\"P\",\"lines\":16,\"rows\":[[],[],[],[],[],[],[],[],[]]}],\"order\":[0]}"
         std.sys.write_text("lane.drmi", json)?
         let code = run(v(["inspect", "lane.drmi"]))?
         assert code == 0
@@ -562,6 +588,12 @@ test "inspect shows swing and tempo lane points" {
         assert info.contains("swing 0.25  tempo lane 2 points")
         assert info.contains("  tempo row 8.50 -> 90.00 bpm")
         assert info.contains(" 0 P  9 rows x 0 tracks  0 note events")
+        assert info.contains(" 0 A  gain 0.90  pan 0.50  voices 4  sends 0.50 0.00 0.00 0.00")
+        assert info.contains("wave saw  ")
+        assert info.contains("cutoff 900 Hz  res 0.30  fx 1")
+        assert info.contains("returns (4):")
+        assert info.contains(" 0 Room  highpass  cutoff 1800 Hz  res 0.20  gain 0.50  pan 0.40")
+        assert info.contains(" 1 B  lowpass  cutoff 20000 Hz  res 0.10  gain 0.85  pan 0.50")
     }
 }
 

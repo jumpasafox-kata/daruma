@@ -1,6 +1,5 @@
 /// The Blood renderer for Daruma songs: turns the order into note events and
-/// mixes them through a small built-in synth (ADSR envelope, saw / square /
-/// pulse / triangle / sine waves, stereo pan) into a 16-bit stereo PCM WAV.
+/// mixes them into a 16-bit stereo PCM WAV.
 ///
 /// Timing follows `src/timing.ts`: a row lasts `(2.5 / bpm) * speed` seconds
 /// through the song's tempo lane, a cell's `at` micro offset and the song or
@@ -9,9 +8,30 @@
 /// on its track across the order. Channel instrument and volume state persists
 /// across the order and starts at instrument 0 and volume 0.8.
 ///
-/// This is a simplified mixer, not the full app engine: filters, effects,
-/// sends and VCA routing are not applied, and waves other than saw, square,
-/// pulse, triangle and sine fall back to sine.
+/// The voice path follows the app's host synth in a reduced form:
+/// oscillator -> per-voice lowpass filter (instrument `cutoff`/`res`) -> 10 Hz
+/// DC blocker -> enabled filtermangler insert stages -> ADSR envelope -> track
+/// gain and pan, with mono sends tapped after the track gain but before the
+/// instrument gain, pan and master gain, feeding four return buses. Return
+/// buses pass their summed sends through one state-variable stage, then bus
+/// gain, pan and the master gain; the master gain thus applies once on the dry
+/// mix and once on each return.
+///
+/// Every oscillator is a simplified stand-in for the app's Plaits voices and
+/// is not sample-exact: saw, square, pulse, triangle and sine are classic
+/// oscillators, noise is deterministic white noise, fm is a two-operator sine
+/// pair driven by `fmRatio` and `fmIndex`, and super is four detuned saws. A
+/// filtermangler stage runs its state-variable response (lowpass, bandpass,
+/// highpass, notch, peak), keytrack, sweep LFO, filter envelope, drive and mix;
+/// comb and ladder kinds fall back to lowpass.
+///
+/// What it cannot do: the app's other insert effects (kijambiya filter banks
+/// and gates, sidechain ducking, hosted plugins), Plaits voice models, vector
+/// shapes, sample zones, the modulation matrix, VCA groups, audio tracks and
+/// video, and the app's output trim and limiter. Kijambiya, sidechain, scopes,
+/// lissajous, plugin and switched-off filtermangler devices in a project are
+/// ignored; a `to_drmi` round trip drops them and writes synced filter sweeps
+/// as fixed Hz values.
 namespace daruma.render
 
 pub const SAMPLE_RATE: u64 = 44100
@@ -22,13 +42,22 @@ pub struct Event {
     pub start: f64
     pub gate: f64
     pub degree: f64
+    pub track: u64
     pub wave: str
     pub attack: f64
     pub decay: f64
     pub sustain: f64
     pub release: f64
+    pub cutoff: f64
+    pub res: f64
+    pub fm_ratio: f64
+    pub fm_index: f64
+    pub stages: Vec<daruma.song.FilterSpec>
     /// Velocity x track gain x instrument gain x master gain.
     pub amp: f64
+    /// Velocity x track gain, before instrument gain, pan and master: the
+    /// mono voice level the sends tap.
+    pub send_amp: f64
     pub pan: f64
 }
 
@@ -55,6 +84,11 @@ priv fn default_instrument() -> daruma.song.Instrument {
         release: 0.1,
         gain: 0.6,
         pan: 0.5,
+        cutoff: 16000.0,
+        res: 0.0,
+        fm_ratio: 2.0,
+        fm_index: 0.5,
+        fx: Vec.new<daruma.song.FilterSpec>(),
     }
 }
 
@@ -172,7 +206,8 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                                     if end_t > start { end_t - start } else { 0.0 }
                                 }
                                 let vel = vol_run.get_cloned(tr) ?? 0.8
-                                let amp = vel * s.tracks[tr].gain * ins.gain * s.master
+                                let send_amp = vel * s.tracks[tr].gain
+                                let amp = send_amp * ins.gain * s.master
                                 let notes = daruma.song.cell_notes(cell)
                                 let vi: u64 = 0
                                 while vi < notes.len() {
@@ -181,12 +216,19 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                                         start,
                                         gate,
                                         degree,
+                                        track: tr,
                                         wave: ins.wave.clone(),
                                         attack: ins.attack,
                                         decay: ins.decay,
                                         sustain: ins.sustain,
                                         release: ins.release,
+                                        cutoff: ins.cutoff,
+                                        res: ins.res,
+                                        fm_ratio: ins.fm_ratio,
+                                        fm_index: ins.fm_index,
+                                        stages: ins.fx.clone(),
                                         amp,
+                                        send_amp,
                                         pan: if cell.inst is .Some(_) { ins.pan } else { track_pan(s.tracks[tr], ins.pan) },
                                     })
                                     vi += 1
@@ -286,6 +328,254 @@ pub fn wave_sample(wave: str, phase: f64) -> f64 {
     }
 }
 
+/// One sample of a two-operator FM voice at `phase` cycles: a sine carrier
+/// phase-modulated by a sine at `ratio` times the pitch and `index` depth.
+pub fn fm_sample(phase: f64, ratio: f64, index: f64) -> f64 {
+    let tau = 2.0 * std.f64.PI
+    std.f64.sin(tau * phase + index * std.f64.sin(tau * phase * ratio))
+}
+
+/// One sample of four detuned saws summed to one voice, the stand-in for the
+/// app's `super` string ensemble.
+pub fn super_sample(phase: f64) -> f64 {
+    let a = wave_sample("saw", phase * 1.015)
+    let b = wave_sample("saw", phase * 1.006)
+    let c = wave_sample("saw", phase * 0.995)
+    let d = wave_sample("saw", phase * 0.983)
+    (a + b + c + d) * 0.25
+}
+
+/// Filter sweep shapes, in the `src/fx.ts` LFO_WAVES order: sine, triangle,
+/// saw up, saw down, square, random, random steps, stairs, pulse train.
+priv fn lfo_shape(wave: u64, p: f64) -> f64 {
+    let frac = p - std.f64.floor(p)
+    if wave == 1 {
+        1.0 - 4.0 * std.f64.abs(frac - 0.5)
+    } else if wave == 2 {
+        2.0 * frac - 1.0
+    } else if wave == 3 {
+        1.0 - 2.0 * frac
+    } else if wave == 4 {
+        if frac < 0.5 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else if wave == 5 {
+        let i = std.f64.floor(frac * 8.0)
+        let h = std.f64.sin((i + 1.0) * 12.9898) * 43758.5453
+        (h - std.f64.floor(h)) * 2.0 - 1.0
+    } else if wave == 6 {
+        let i = std.f64.floor(frac * 16.0)
+        let h = std.f64.sin((i + 1.0) * 37.719) * 17351.31
+        (h - std.f64.floor(h)) * 2.0 - 1.0
+    } else if wave == 7 {
+        let i = std.f64.floor(frac * 8.0)
+        (i / 7.0) * 2.0 - 1.0
+    } else if wave == 8 {
+        if frac < 0.12 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else {
+        std.f64.sin(2.0 * std.f64.PI * frac)
+    }
+}
+
+/// State of one state-variable filter stage while it renders a note.
+priv struct StageState {
+    kind: u64
+    base: f64
+    res: f64
+    drive: f64
+    mix: f64
+    key: f64
+    lfo: f64
+    rate: f64
+    phase: f64
+    wave: u64
+    env_amt: f64
+    env_s: f64
+    env_att: f64
+    env_dec: f64
+    env_val: f64
+    env_state: u64
+    counter: u64
+    sr: f64
+    f1: f64
+    f2: f64
+    b1: f64
+    b2: f64
+    b3: f64
+    k: f64
+}
+
+/// The state-variable filter coefficients for a corner: `tan` prewarp at the
+/// sample rate, and the app's damping `k = 2 - 1.94 * res`.
+priv fn svf_coeffs(fc: f64, res: f64, sr: f64) -> (f64, f64, f64, f64) {
+    let top = sr * 0.45
+    let f = if fc < 20.0 {
+        20.0
+    } else if fc > top {
+        top
+    } else {
+        fc
+    }
+    let r = if res < 0.0 {
+        0.0
+    } else if res > 0.97 {
+        0.97
+    } else {
+        res
+    }
+    let g = std.f64.tan(std.f64.PI * f / sr)
+    let k = 2.0 - 1.94 * r
+    let b1 = 1.0 / (1.0 + g * (g + k))
+    let b2 = g * b1
+    let b3 = g * b2
+    (b1, b2, b3, k)
+}
+
+priv fn fclamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}
+
+/// Build the filter state for one note from an insert or return stage. The
+/// keytrack follows the note, 440 Hz being 1:1, like the app's stage.
+priv fn stage_new(spec: daruma.song.FilterSpec, sr: f64, hz: f64) -> StageState {
+    let track = fclamp(spec.track, 0.0, 2.0)
+    let key = if track != 0.0 {
+        std.f64.pow(std.f64.max(hz, 20.0) / 440.0, track)
+    } else {
+        1.0
+    }
+    let env_a = fclamp(spec.env_a, 0.0, 2.0)
+    let env_d = fclamp(spec.env_d, 0.0, 4.0)
+    let env_s = fclamp(spec.env_s, 0.0, 1.0)
+    let env_amt = fclamp(spec.env_amt, -1.0, 1.0)
+    let env_att = if env_a > 0.001 {
+        1.0 / (env_a * sr)
+    } else {
+        1.0
+    }
+    let env_dec = if env_d > 0.001 {
+        (1.0 - env_s) / (env_d * sr)
+    } else {
+        1.0
+    }
+    let base = fclamp(spec.cutoff, 20.0, 20000.0)
+    let res = fclamp(spec.res, 0.0, 0.97)
+    let fit = svf_coeffs(base * key, res, sr)
+    let lfo = fclamp(spec.mod_oct, -1.0, 1.0)
+    let rate = if spec.rate < 0.0 {
+        0.0
+    } else {
+        spec.rate
+    }
+    let wave = if spec.lfo_wave > 8 {
+        8
+    } else {
+        spec.lfo_wave
+    }
+    StageState {
+        kind: if spec.kind > 8 {
+            8
+        } else {
+            spec.kind
+        },
+        base,
+        res,
+        drive: fclamp(spec.drive, 0.0, 1.0),
+        mix: fclamp(spec.mix, 0.0, 1.0),
+        key,
+        lfo,
+        rate,
+        phase: 0.0,
+        wave,
+        env_amt,
+        env_s,
+        env_att,
+        env_dec,
+        env_val: 0.0,
+        env_state: 0,
+        counter: 0,
+        sr,
+        f1: 0.0,
+        f2: 0.0,
+        b1: fit.0,
+        b2: fit.1,
+        b3: fit.2,
+        k: fit.3,
+    }
+}
+
+/// Run one sample through a filter stage: its envelope and sweep move the
+/// corner at a 16-sample control rate, then the state-variable filter, drive
+/// soft clip and wet/dry mix follow the app's Stage::process. Comb and ladder
+/// kinds (5..=8) fall back to the lowpass output.
+priv fn stage_process(mut st: StageState, x: f64) -> f64 {
+    if st.env_amt != 0.0 {
+        if st.env_state == 0 {
+            st.env_val = std.f64.min(1.0, st.env_val + st.env_att)
+            if st.env_val >= 1.0 {
+                st.env_state = 1
+            }
+        } else {
+            st.env_val = std.f64.max(st.env_s, st.env_val - st.env_dec)
+        }
+    }
+    st.counter += 1
+    if st.counter % 16 == 0 {
+        let dt = 16.0 / st.sr
+        st.phase = st.phase + st.rate * dt
+        st.phase = st.phase - std.f64.floor(st.phase)
+        let sweep = if st.lfo != 0.0 {
+            std.f64.exp2(st.lfo * lfo_shape(st.wave, st.phase))
+        } else {
+            1.0
+        }
+        let env_mul = if st.env_amt != 0.0 {
+            std.f64.exp2(st.env_amt * 2.0 * st.env_val)
+        } else {
+            1.0
+        }
+        let fit = svf_coeffs(st.base * st.key * sweep * env_mul, st.res, st.sr)
+        st.b1 = fit.0
+        st.b2 = fit.1
+        st.b3 = fit.2
+        st.k = fit.3
+    }
+    let w = x - st.f2
+    let y1 = st.b1 * st.f1 + st.b2 * w
+    let y2 = st.f2 + st.b2 * st.f1 + st.b3 * w
+    st.f1 = 2.0 * y1 - st.f1
+    st.f2 = 2.0 * y2 - st.f2
+    let out = if st.kind == 1 {
+        y1
+    } else if st.kind == 2 {
+        x - st.k * y1 - y2
+    } else if st.kind == 3 {
+        x - st.k * y1
+    } else if st.kind == 4 {
+        x + st.k * y1
+    } else {
+        y2
+    }
+    let y = x * (1.0 - st.mix) + out * st.mix
+    if st.drive > 0.0 {
+        std.f64.tanh(y * (1.0 + st.drive * 11.0)) / (1.0 + st.drive * 1.4)
+    } else {
+        y
+    }
+}
+
 priv fn max_release(s: daruma.song.Song) -> f64 {
     let out: f64 = 0.0
     let i: u64 = 0
@@ -319,20 +609,45 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
     if frames == 0 {
         return (left, right)
     }
-    let list = events(s)
     let sr = SAMPLE_RATE.to_f64()
+    let nr = if s.returns.len() < 4 { s.returns.len() } else { 4 }
+    // Allocate a send buffer only for a return that some track sends to.
+    let wanted = Vec.filled(nr, false)
+    let wt: u64 = 0
+    while wt < s.tracks.len() {
+        let wr: u64 = 0
+        while wr < nr {
+            if (s.tracks[wt].sends.get_cloned(wr) ?? 0.0) > 0.0 {
+                wanted[wr] = true
+            }
+            wr += 1
+        }
+        wt += 1
+    }
+    let send_bufs = Vec.new<Vec<f64>>()
+    let send_used = Vec.new<bool>()
+    let rb: u64 = 0
+    while rb < nr {
+        if wanted.get_cloned(rb) ?? false {
+            send_bufs.push(Vec.filled(frames, 0.0))
+        } else {
+            send_bufs.push(Vec.new<f64>())
+        }
+        send_used.push(false)
+        rb += 1
+    }
+    // One-pole 10 Hz DC blocker after the voice filter, as the host runs it.
+    let dc_r = 1.0 - 2.0 * std.f64.PI * 10.0 / sr
+    let list = events(s)
+    // Reused across notes so the filter-state list does not allocate per note.
+    let st_list = Vec.new<StageState>()
     let ei: u64 = 0
     while ei < list.len() {
+        st_list.clear()
         let start_f = std.f64.round(list[ei].start * sr).to_u64()
         if start_f < frames {
             let hz = daruma.tuning.hz_of(s.tuning, list[ei].degree)
-            let pan = if list[ei].pan < 0.0 {
-                0.0
-            } else if list[ei].pan > 1.0 {
-                1.0
-            } else {
-                list[ei].pan
-            }
+            let pan = fclamp(list[ei].pan, 0.0, 1.0)
             let angle = pan * 0.5 * std.f64.PI
             let lg = list[ei].amp * std.f64.cos(angle)
             let rg = list[ei].amp * std.f64.sin(angle)
@@ -342,6 +657,41 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
                 0.0001
             }
             let end_t = list[ei].gate + rel
+            let wave = list[ei].wave.clone()
+            let fm_ratio = list[ei].fm_ratio
+            let fm_index = list[ei].fm_index
+            let send_amp = list[ei].send_amp
+            let track_sends = if list[ei].track < s.tracks.len() {
+                s.tracks[list[ei].track].sends.clone()
+            } else {
+                Vec.new<f64>()
+            }
+            let any_send = false
+            let rs0: u64 = 0
+            while rs0 < nr {
+                if (track_sends.get_cloned(rs0) ?? 0.0) > 0.0 {
+                    send_used[rs0] = true
+                    any_send = true
+                }
+                rs0 += 1
+            }
+            // The per-voice lowpass: the app's state-variable filter voicing.
+            let vfc = fclamp(list[ei].cutoff, 20.0, sr * 0.45)
+            let vg = std.f64.tan(std.f64.PI * vfc / sr)
+            let vk = 2.0 - 1.94 * fclamp(list[ei].res, 0.0, 0.95)
+            let vden = 1.0 + vg * (vg + vk)
+            let ic1: f64 = 0.0
+            let ic2: f64 = 0.0
+            let dc_x: f64 = 0.0
+            let dc_y: f64 = 0.0
+            // Deterministic white-noise state for the "noise" wave.
+            let nstate: u64 = ((ei % 1000003) * 2654435761 + 12345) % 4294967296
+            let si0: u64 = 0
+            while si0 < list[ei].stages.len() {
+                let spec = list[ei].stages.get_cloned(si0) ?? daruma.song.default_filter()
+                st_list.push(stage_new(spec, sr, hz))
+                si0 += 1
+            }
             let f = start_f
             while f < frames {
                 let t = (f - start_f).to_f64() / sr
@@ -350,16 +700,113 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
                 }
                 let env = envelope(t, list[ei].gate, list[ei].attack, list[ei].decay, list[ei].sustain, list[ei].release)
                 if env > 0.0 {
-                    let sample = wave_sample(list[ei].wave, hz * t) * env
-                    left[f] = (left.get_cloned(f) ?? 0.0) + sample * lg
-                    right[f] = (right.get_cloned(f) ?? 0.0) + sample * rg
+                    let phase = hz * t
+                    let raw = if wave == "noise" {
+                        nstate = (nstate * 1664525 + 1013904223) % 4294967296
+                        nstate.to_f64() / 2147483648.0 - 1.0
+                    } else if wave == "fm" {
+                        fm_sample(phase, fm_ratio, fm_index)
+                    } else if wave == "super" {
+                        super_sample(phase)
+                    } else {
+                        wave_sample(wave, phase)
+                    }
+                    // Voice lowpass.
+                    let v1 = (ic1 + vg * (raw - ic2)) / vden
+                    let v2 = ic2 + vg * v1
+                    ic1 = 2.0 * v1 - ic1
+                    ic2 = 2.0 * v2 - ic2
+                    // DC blocker.
+                    let dc = v2 - dc_x + dc_r * dc_y
+                    dc_x = v2
+                    dc_y = dc
+                    // Insert stages, in chain order.
+                    let sig: f64 = dc
+                    let si2: u64 = 0
+                    while si2 < st_list.len() {
+                        let st0 = st_list.get_cloned(si2) ?? stage_new(daruma.song.default_filter(), sr, hz)
+                        let y0 = stage_process(mut st0, sig)
+                        st_list[si2] = st0
+                        sig = y0
+                        si2 += 1
+                    }
+                    let val = sig * env
+                    let xl = val * lg
+                    let xr = val * rg
+                    left[f] = (left.get_cloned(f) ?? 0.0) + xl
+                    right[f] = (right.get_cloned(f) ?? 0.0) + xr
+                    if any_send {
+                        // Sends tap the mono voice after the track fader, before
+                        // instrument gain, pan and master gain, as the host does.
+                        let mono = val * send_amp
+                        let r3: u64 = 0
+                        while r3 < nr {
+                            let level = fclamp(track_sends.get_cloned(r3) ?? 0.0, 0.0, 1.0)
+                            if level > 0.0 {
+                                send_bufs[r3][f] = (send_bufs[r3].get_cloned(f) ?? 0.0) + mono * level
+                            }
+                            r3 += 1
+                        }
+                    }
                 }
                 f += 1
             }
         }
         ei += 1
     }
+    // Return buses: summed sends, one filter stage, then gain, pan and master.
+    let rr: u64 = 0
+    while rr < nr {
+        let bus = s.returns.get_cloned(rr) ?? daruma.song.default_return(rr)
+        let used = send_used.get_cloned(rr) ?? false
+        if used && bus.gain > 0.0001 {
+            let rpan = fclamp(bus.pan, 0.0, 1.0)
+            let rangle = rpan * 0.5 * std.f64.PI
+            let rgl = std.f64.cos(rangle)
+            let rgr = std.f64.sin(rangle)
+            let spec = daruma.song.FilterSpec {
+                kind: bus.kind,
+                cutoff: bus.cutoff,
+                res: bus.res,
+                drive: 0.0,
+                mix: 1.0,
+                track: 0.0,
+                mod_oct: 0.0,
+                rate: 0.0,
+                lfo_wave: 0,
+                env_a: 0.0,
+                env_d: 0.0,
+                env_s: 0.0,
+                env_amt: 0.0,
+            }
+            let state = stage_new(spec, sr, 440.0)
+            let f: u64 = 0
+            while f < frames {
+                let x = send_bufs[rr].get_cloned(f) ?? 0.0
+                let y = stage_process(mut state, x)
+                left[f] = (left.get_cloned(f) ?? 0.0) + y * bus.gain * rgl * s.master
+                right[f] = (right.get_cloned(f) ?? 0.0) + y * bus.gain * rgr * s.master
+                f += 1
+            }
+        }
+        rr += 1
+    }
     (left, right)
+}
+
+/// Root mean square of one channel, used by the render tests.
+priv fn channel_rms(buf: Vec<f64>) -> f64 {
+    if buf.len() == 0 {
+        return 0.0
+    }
+    let sum: f64 = 0.0
+    let i: u64 = 0
+    while i < buf.len() {
+        let x = buf.get_cloned(i) ?? 0.0
+        sum += x * x
+        i += 1
+    }
+    std.f64.sqrt(sum / buf.len().to_f64())
 }
 
 priv fn push_pcm16(mut b: std.bytes.Bytes, x: f64) {
@@ -429,7 +876,14 @@ test "oscillator shapes" {
     assert wave_sample("triangle", 0.0) == 1.0
     assert wave_sample("triangle", 0.5) == -1.0
     // Unknown waves fall back to sine.
-    assert wave_sample("super", 0.25) > 0.999
+    assert wave_sample("bogus", 0.25) > 0.999
+    // FM and the super stack return bounded samples.
+    let f0 = fm_sample(0.0, 2.0, 0.5)
+    let f1 = fm_sample(0.25, 2.0, 0.5)
+    assert f0 > -1.001 && f0 < 1.001
+    assert f1 > -1.001 && f1 < 1.001
+    assert std.f64.abs(super_sample(0.0) + 1.0) < 0.001
+    assert std.f64.abs(super_sample(0.25)) < 1.0
 }
 
 test "ADSR envelope" {
@@ -545,6 +999,93 @@ test "swing, tempo lane and micro offsets shape events" {
     assert std.f64.abs(list[2].start - 0.25) < 0.000001
     assert std.f64.abs(list[2].gate - 0.75) < 0.000001
     assert std.f64.abs(daruma.song.order_seconds(s) - 1.0) < 0.000001
+}
+
+test "voice filter darkens a bright wave" {
+    let json = "{\"title\":\"F\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
+    let open = daruma.song.from_drmi(json)?
+    let bright = mix(open, 0.25)
+    let dark_song = daruma.song.from_drmi(json.replace("\"cutoff\":16000", "\"cutoff\":250"))?
+    let dark = mix(dark_song, 0.25)
+    let eb = channel_rms(bright.0)
+    let ed = channel_rms(dark.0)
+    assert eb > 0.01
+    assert ed > 0.001
+    assert ed < eb * 0.8
+}
+
+test "filtermangler insert and sends reach the mix" {
+    let base = "{\"title\":\"X\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0,0,0,0]}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"returns\":[{\"name\":\"Room\",\"gain\":1,\"pan\":0.5,\"type\":\"lowpass\",\"cutoff\":20000,\"res\":0.1}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
+    let dry_song = daruma.song.from_drmi(base)?
+    let dry = mix(dry_song, 0.25)
+    let dry_rms = channel_rms(dry.0)
+    // A lowpass filtermangler insert darkens the voice like a closed voice filter.
+    let fx_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"active\":true,\"type\":\"lowpass\",\"cutoff\":250,\"res\":0,\"mix\":1}]}")
+    let fx_song = daruma.song.from_drmi(fx_json)?
+    let fx_mix = mix(fx_song, 0.25)
+    assert fx_song.instruments[0].fx.len() == 1
+    assert channel_rms(fx_mix.0) < dry_rms * 0.8
+    // A post-fader send feeds the return bus, so the mix gets louder.
+    let wet_json = base.replace("\"sends\":[0,0,0,0]", "\"sends\":[0.6,0,0,0]")
+    let wet_song = daruma.song.from_drmi(wet_json)?
+    let wet = mix(wet_song, 0.25)
+    let wet_rms = channel_rms(wet.0)
+    assert wet_rms > dry_rms * 1.05
+    // The return's own lowpass shapes the wet path: closing it removes most of the send.
+    let closed_json = wet_json.replace("\"cutoff\":20000", "\"cutoff\":80")
+    let closed_song = daruma.song.from_drmi(closed_json)?
+    let closed = mix(closed_song, 0.25)
+    let closed_rms = channel_rms(closed.0)
+    assert closed_rms < wet_rms * 0.99
+    assert closed_rms > dry_rms * 0.5
+    // A highpass filtermangler and a fully wet-filtered stage (mix 0) behave
+    // like the app: the first thins a low note, the second passes it untouched.
+    let hp_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"highpass\",\"cutoff\":4000,\"res\":0,\"mix\":1}]}")
+    let hp_song = daruma.song.from_drmi(hp_json)?
+    let hp_mix = mix(hp_song, 0.25)
+    assert channel_rms(hp_mix.0) < dry_rms * 0.8
+    let mix0_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"lowpass\",\"cutoff\":250,\"res\":0,\"mix\":0}]}")
+    let mix0_song = daruma.song.from_drmi(mix0_json)?
+    let mix0 = mix(mix0_song, 0.25)
+    assert std.f64.abs(channel_rms(mix0.0) - dry_rms) < 0.000001
+}
+
+test "return level tracks master gain once" {
+    let base = "{\"title\":\"M\",\"bpm\":120,\"speed\":6,\"masterGain\":1,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0.6,0,0,0]}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"returns\":[{\"name\":\"Room\",\"gain\":1,\"pan\":0.5,\"type\":\"lowpass\",\"cutoff\":20000,\"res\":0.1}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
+    let loud_song = daruma.song.from_drmi(base)?
+    let loud = mix(loud_song, 0.25)
+    let quiet_song = daruma.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5"))?
+    let quiet = mix(quiet_song, 0.25)
+    let loud_dry = mix(daruma.song.from_drmi(base.replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
+    let quiet_dry = mix(daruma.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5").replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
+    let loud_ratio = channel_rms(loud.0) / channel_rms(loud_dry.0)
+    let quiet_ratio = channel_rms(quiet.0) / channel_rms(quiet_dry.0)
+    // Master halves the dry mix and each return alike: the wet/dry ratio holds.
+    assert loud_ratio > 1.05
+    assert std.f64.abs(loud_ratio - quiet_ratio) < 0.001
+}
+
+test "noise, fm and super waves render sound" {
+    let json = "{\"title\":\"W\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"N\",\"wave\":\"noise\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0,\"release\":0.05,\"gain\":0.5,\"pan\":0.5},{\"name\":\"F\",\"wave\":\"fm\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.4,\"pan\":0.5,\"fmRatio\":3.5,\"fmIndex\":0.7},{\"name\":\"U\",\"wave\":\"super\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.3,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"len\":6},{\"note\":48,\"inst\":1,\"vol\":64,\"len\":6},{\"note\":48,\"inst\":2,\"vol\":64,\"len\":6}],[]]}],\"order\":[0]}"
+    // Each wave on its own: the template plays a sine, replaced wave by wave.
+    let template = "{\"title\":\"W\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"N\",\"wave\":\"sine\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"fmRatio\":3.5,\"fmIndex\":0.7}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"len\":6}],[]]}],\"order\":[0]}"
+    let noise = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"noise\""))?, 0.2)
+    let fm = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"fm\""))?, 0.2)
+    let sup = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"super\""))?, 0.2)
+    assert channel_rms(noise.0) > 0.01
+    assert channel_rms(fm.0) > 0.01
+    assert channel_rms(sup.0) > 0.01
+    // FM and super are different signals, not one shared fallback.
+    let diff: f64 = 0.0
+    let di: u64 = 0
+    while di < fm.0.len() && di < 4000 {
+        diff += std.f64.abs((fm.0.get_cloned(di) ?? 0.0) - (sup.0.get_cloned(di) ?? 0.0))
+        di += 1
+    }
+    assert diff > 0.1
+    let s = daruma.song.from_drmi(json)?
+    let bytes = render(s, 0.2)
+    assert bytes.len() == 44 + 8820 * 4
 }
 
 test "parsed drmi renders" {

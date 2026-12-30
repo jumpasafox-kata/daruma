@@ -73,17 +73,36 @@ keys and the three-lap spiral), the `.drmi` song model, tracker timing
 (swing, cell micro offsets, tempo lane), a 16-bit stereo WAV renderer and a
 command-line tool. It reads the `.drmi` projects the web and native apps
 write; `chord` patches one cell in the project JSON in place, keeping every
-field the song model does not track (effects, sends, samples). The renderer is a simplified
-synth: saw, square, pulse, triangle and sine voices with ADSR and pan, without
-the app's filters, effects, sends or other wave types (those fall back to
-sine). The GUIs and the audio host stay in TypeScript and
-Rust.
+field the song model does not track (effects, sends, samples).
+
+The renderer follows the app's host synth in a reduced form. Each note runs an
+oscillator, the instrument's lowpass voice filter (`cutoff`, `res`), a 10 Hz DC
+blocker, its enabled `filtermangler` insert stages (lowpass, bandpass,
+highpass, notch or peak response, with keytrack, sweep LFO, filter envelope,
+drive and mix), the ADSR envelope and track gain and pan. Mono sends tap the
+voice after the track gain but before the instrument gain, pan and master
+gain, and feed the four return buses (each with its own filter, gain and pan).
+The master gain applies once to the dry mix and once to each return.
+
+Every wave is a simplified stand-in for the app's Plaits voices, not
+sample-exact: saw, square, pulse, triangle and sine are classic oscillators;
+noise is deterministic white noise; fm is two-operator sine FM from `fmRatio`
+and `fmIndex`; super is four detuned saws.
+
+What it cannot do: kijambiya filter banks and their gates, sidechain ducking,
+hosted plugins, the app's Plaits voice models, vector shapes, sample zones,
+the modulation matrix, VCA groups, audio tracks and video, comb and ladder
+filter types (they fall back to lowpass), and the output trim and limiter.
+Those devices are ignored when reading a project. A `to_drmi` round trip drops
+switched-off and unsupported insert devices (kijambiya, sidechain, scopes,
+lissajous, plugins) and writes synced filter sweeps as fixed Hz values. The
+GUIs and the audio host stay in TypeScript and Rust.
 
 The Blood 0.0.27 toolchain is needed, with `blood` on `PATH`.
 
 ```
 cd blood
-blood test                                             # 40 tests
+blood test                                             # 45 tests
 blood check && blood lint
 blood build daruma.main -o ../daruma-blood
 ./daruma-blood tune 31                                 # one octave of 31-EDO

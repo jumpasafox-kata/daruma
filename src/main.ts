@@ -114,6 +114,7 @@ import {
 } from './graphs';
 import { ChordWheel, chordLengthLabel } from './chordwheel';
 import { SpiralKeyboard } from './spiral';
+import { PianoKeys } from './pianokeys';
 import {
   demo31,
   demoFor,
@@ -596,6 +597,8 @@ function pruneScopeWindows(): void {
 
 /** Redraw an open spiral when the sequence cursor or its row's notes change. */
 let refreshSpiral: (() => void) | null = null;
+/** Point an open piano window's record button at the shared switch. */
+let syncRecordButtons: (() => void) | null = null;
 
 /** Rebuilds a chosen in-scale chord for the tuning that just loaded. */
 let refreshInScaleChord: (() => void) | null = null;
@@ -1945,8 +1948,12 @@ function selectRhythmTab(tab: RhythmTab): void {
 }
 
 let rhythmReturnFocus: HTMLElement | null = null;
+/// Set once the piano window exists; other pickers and modals close it so
+/// only one picker owns the shared audition voices at a time.
+let shutPianoKeysHook: () => void = () => {};
 
 function openRhythm(tab: RhythmTab): void {
+  shutPianoKeysHook();
   if ($('gen-modal').classList.contains('hidden')) {
     const active = document.activeElement;
     rhythmReturnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -4832,6 +4839,7 @@ let hushPickers: () => void = () => {};
 
 function setRecordHover(on: boolean): void {
   recordHover = on;
+  syncRecordButtons?.();
   setStatus(
     on
       ? 'Record armed — what the pickers rest on is written at the playhead while the transport runs'
@@ -7026,6 +7034,7 @@ function refreshScaleExplorer(): void {
 }
 
 function openScaleExplorer(): void {
+  shutPianoKeysHook();
   renderScaleExplorer();
   $('scale-modal').classList.remove('hidden');
 }
@@ -12051,10 +12060,20 @@ function init(): void {
       record: () => recordHover,
       setRecord: setRecordHover,
       openLibrary: () => {
+        shutPianoKeysHook();
+        spiralRef?.hush();
+        spiralRef?.close();
         chordWheel.close();
         chordLibrary.open();
       },
-      audition: (chord, record) => auditionChord(chord.shape, chord.root, record),
+      audition: (chord, record) => {
+        // All three keyboards share the four audition voices: taking them
+        // releases the other Hold latches so their switches match what sounds,
+        // and each window says who took the sound when its Hold was on.
+        spiralRef?.hush('Chordomat');
+        hushPianoKeys('Chordomat');
+        auditionChord(chord.shape, chord.root, record);
+      },
       auditionStop: () => engine.chordOff(state.instrument),
       // A shape dragged out of the ring is shown where it would land, then
       // written there on release: the wheel places chords anywhere in the song,
@@ -12062,6 +12081,7 @@ function init(): void {
       dragOver: (chord, x, y) => {
         view.setChordDrop(chord ? view.cellAtPoint(x, y) : null);
       },
+      fit: () => fitPickerPair(),
       drop: (chord, x, y) => {
         const res = view.dropChord(chord.shape, x, y);
         if (!res) {
@@ -12092,7 +12112,13 @@ function init(): void {
     },
   );
   chordWheel.mount();
-  $('btn-chord-library').onclick = () => chordLibrary.open();
+  $('btn-chord-library').onclick = () => {
+    shutPianoKeysHook();
+    spiralRef?.hush();
+    spiralRef?.close();
+    chordWheel.close();
+    chordLibrary.open();
+  };
   function syncChordButton(): void {
     const label = chordBtn.querySelector<HTMLElement>('.tb-label');
     const text = state.chord ? `Chord ${state.chord.name}` : 'Chordomat';
@@ -12142,9 +12168,104 @@ function init(): void {
   const toolAnchor = (btn: HTMLElement): HTMLElement =>
     btn.getClientRects().length > 0 ? btn : $('pattern-toolbar');
   let spiralRef: SpiralKeyboard | null = null;
+  let hushPianoKeys: (by?: string) => void = () => {};
+  let refreshPianoKeys: () => void = () => {};
+  /** How much of the smaller picker one window must cover to count as stacked on it. */
+  const PICKER_OVERLAP = 0.2;
+  function pickerRectsOverlap(): boolean {
+    if (!spiralRef || !chordWheel.isOpen || !spiralRef.isOpen) return false;
+    const a = chordWheel.frameRect();
+    const b = spiralRef.frameRect();
+    const w = Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left));
+    const h = Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+    const smaller = Math.min(a.width * a.height, b.width * b.height) || 1;
+    return w * h > smaller * PICKER_OVERLAP;
+  }
+  /** The titlebar fit button is only useful while both pickers are open. */
+  function syncPickerFitButtons(): void {
+    const both = chordWheel.isOpen && !!spiralRef?.isOpen;
+    for (const btn of [
+      chordWheel.el.querySelector<HTMLButtonElement>('.cw-fit'),
+      spiralRef?.el.querySelector<HTMLButtonElement>('.cw-fit'),
+    ]) {
+      if (btn) btn.style.display = both ? '' : 'none';
+    }
+  }
+  // Closing by outside click, Escape or a toolbar button goes through the
+  // panels themselves, so refresh the fit buttons after every such gesture.
+  window.addEventListener('pointerdown', () => window.setTimeout(syncPickerFitButtons, 0), true);
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') window.setTimeout(syncPickerFitButtons, 0);
+    },
+    true,
+  );
+  /**
+   * Fit Chordomat and Snail Keys inside the viewport. Side by side when the
+   * screen holds both, stacked when only height allows, else against opposite
+   * edges with Snail Keys one titlebar lower so both titlebars stay reachable
+   * and the overlap is as small as the screen allows. The places are saved.
+   */
+  function fitPickerPair(): void {
+    if (!spiralRef || !chordWheel.isOpen || !spiralRef.isOpen) return;
+    const a = chordWheel.frameRect();
+    const b = spiralRef.frameRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const gap = 8;
+    const wA = a.width || 772;
+    const hA = a.height || 560;
+    const wB = b.width || 772;
+    const hB = b.height || 560;
+    const clampX = (x: number, w: number): number => Math.max(gap, Math.min(x, Math.max(gap, vw - w - gap)));
+    const clampY = (y: number, h: number): number => Math.max(gap, Math.min(y, Math.max(gap, vh - h - gap)));
+    let chordPos: [number, number];
+    let spiralPos: [number, number];
+    if (wA + wB + gap * 3 <= vw) {
+      const left = Math.max(gap, Math.min((vw - (wA + wB + gap)) / 2, vw - (wA + wB + gap) - gap));
+      chordPos = [clampX(left, wA), clampY((vh - hA) / 2, hA)];
+      spiralPos = [clampX(left + wA + gap, wB), clampY((vh - hB) / 2, hB)];
+    } else if (hA + hB + gap * 3 <= vh) {
+      const upper = Math.max(gap, Math.min((vh - (hA + hB + gap)) / 2, vh - (hA + hB + gap) - gap));
+      chordPos = [clampX((vw - wA) / 2, wA), upper];
+      spiralPos = [clampX((vw - wB) / 2, wB), upper + hA + gap];
+    } else {
+      const top = clampY((vh - Math.max(hA, hB)) / 2, Math.max(hA, hB));
+      chordPos = [gap, clampY(top, hA)];
+      spiralPos = [Math.max(gap, vw - wB - gap), clampY(top + 44, hB)];
+    }
+    chordWheel.moveTo(chordPos[0], chordPos[1]);
+    spiralRef.moveTo(spiralPos[0], spiralPos[1]);
+    syncPickerFitButtons();
+  }
+  /** Select a shape in Chordomat and open the wheel if it is closed, without writing it. */
+  function showShapeInChordomat(id: string): void {
+    const hit = chordAt(id);
+    if (!hit) return;
+    state.chord = hit.shape;
+    try {
+      localStorage.setItem('edo.chord', hit.shape.id);
+    } catch {
+      // Storage may be unavailable; the shape still applies.
+    }
+    syncChordButton();
+    updateStatusLine();
+    if (!chordWheel.isOpen) {
+      chordWheel.toggle(toolAnchor(chordBtn));
+      if (spiralRef?.isOpen && pickerRectsOverlap()) fitPickerPair();
+    }
+    // Show the chosen shape straight away: drop any hover so the readout and
+    // centre figure follow the link instead of the last slot under the pointer.
+    chordWheel.focusSelected();
+    syncPickerFitButtons();
+    setStatus(`Chordomat: ${hit.shape.name} chosen \u2014 click the shape to write it at the cursor`);
+  }
   const toggleChordWheel = (): void => {
-    if (!chordWheel.isOpen) spiralRef?.hush();
     chordWheel.toggle(toolAnchor(chordBtn));
+    // Opening the second picker over the first tidies them into the screen.
+    if (chordWheel.isOpen && spiralRef?.isOpen && pickerRectsOverlap()) fitPickerPair();
+    syncPickerFitButtons();
   };
   let toggleSpiralKeyboard: (() => void) | null = null;
   chordBtn.onclick = (e) => {
@@ -12159,8 +12280,38 @@ function init(): void {
     () => state.song.tuning,
     () => view.chordRoot(),
     {
-      audition: (degree) => auditionNote(degree),
-      auditionHeld: (degrees, fresh) => auditionHeldNotes(degrees, fresh),
+      audition: (degree) => {
+        // All three keyboards share the four audition voices: taking them
+        // releases the other Hold latches so their switches match what sounds.
+        chordWheel.hush('Snail Keys');
+        hushPianoKeys('Snail Keys');
+        auditionNote(degree);
+      },
+      auditionHeld: (degrees, fresh) => {
+        chordWheel.hush('Snail Keys');
+        hushPianoKeys('Snail Keys');
+        auditionHeldNotes(degrees, fresh);
+      },
+      recordHeld: (degrees) => {
+        // REC with Hold on writes the held keys together at the playhead each
+        // time the held set changes, like the piano's held-chord recording.
+        const row = view.playingRow;
+        if (row === null) return;
+        const len = noteLengthTicks(state.chordWrite.length, state.song.speed) ?? null;
+        const res = view.recordHeldNotesAt(row, degrees, len);
+        if (res.written === 0) return;
+        const t = state.song.tuning;
+        const readout = res.written > 1 ? heldChordReadout(t, degrees) : null;
+        const what =
+          res.written === 1
+            ? `Recorded ${noteLabel(t, degrees[0] ?? 0, state.notation)}`
+            : readout && readout.shape
+              ? `Recorded ${readout.exact ? '' : '\u2248'}${readout.name} chord`
+              : `Recorded ${res.written} voices`;
+        setStatus(`${what} \u00b7 row ${row} \u00b7 \u2318Z to undo`);
+      },
+      showInChordomat: (id) => showShapeInChordomat(id),
+      fit: () => fitPickerPair(),
       auditionStop: () => engine.chordOff(state.instrument),
       record: () => recordHover,
       setRecord: setRecordHover,
@@ -12217,19 +12368,88 @@ function init(): void {
   );
   spiral.mount();
   spiralRef = spiral;
+  syncPickerFitButtons();
   hushPickers = () => {
     chordWheel.hush();
     spiral.hush();
+    hushPianoKeys();
   };
-  refreshSpiral = () => spiral.refresh();
+  refreshSpiral = () => {
+    spiral.refresh();
+    refreshPianoKeys();
+  };
   toggleSpiralKeyboard = () => {
-    if (!spiral.isOpen) chordWheel.hush();
     spiral.toggle(toolAnchor(spiralBtn));
+    // Opening the second picker over the first tidies them into the screen.
+    if (spiral.isOpen && chordWheel.isOpen && pickerRectsOverlap()) fitPickerPair();
+    syncPickerFitButtons();
   };
   spiralBtn.onclick = (e) => {
     e.stopPropagation();
     toggleSpiralKeyboard?.();
   };
+  // The on-screen piano keys: Daruma's performance keyboard in the shape of
+  // Reason's On-screen Piano Keys window. Mouse or computer keys play the
+  // selected instrument on four audition voices; Repeat, Hold, Sustain,
+  // Velocity and Variation shape the performance, and REC writes the held keys
+  // at the playhead while the transport runs.
+  const pianoBtn = $('btn-piano');
+  const piano = new PianoKeys(
+    () => state.song.tuning,
+    {
+      octave: () => state.octave,
+      stepOctave: (delta) => stepOctave(delta),
+      voiceOn: (slot, degree, velocity) => {
+        const inst = state.song.instruments[state.instrument];
+        if (!inst) return null;
+        if (inst.plugin && !nativeEngine.connected) {
+          setStatus(`${inst.name} is a plugin — the audio host is not connected`);
+          return null;
+        }
+        // The piano shares the four audition voices with both pickers: taking
+        // them releases their Hold latches and notes which window took over.
+        chordWheel.hush('Piano Keys');
+        spiral.hush('Piano Keys');
+        engine.voiceOn(slot, hzOf(state.song.tuning, degree), state.instrument, inst, velocity / 127);
+        return state.instrument;
+      },
+      voiceOff: (slot, instIndex) => engine.voiceOff(slot, instIndex),
+      record: () => recordHover,
+      setRecord: (on) => setRecordHover(on),
+      recordNotes: (degrees, velocity) => {
+        const row = view.playingRow;
+        if (row === null) return;
+        const len = noteLengthTicks(state.chordWrite.length, state.song.speed);
+        const res = view.recordHeldNotesAt(row, degrees, len, velocity);
+        if (res.written === 0) return;
+        const what =
+          res.written === 1
+            ? `Recorded ${noteLabel(state.song.tuning, degrees[0] ?? 0, state.notation)}`
+            : `Recorded ${res.written} voices`;
+        setStatus(`${what} · row ${row} · velocity ${velocity} · ⌘Z to undo`);
+      },
+      rowMs: () => rowSeconds(state.song, 0) * 1000,
+      onOpen: (open) => pianoBtn.classList.toggle('on', open),
+    },
+  );
+  piano.mount();
+  let togglePianoKeys: (() => void) | null = null;
+  togglePianoKeys = () => {
+    // Piano Keys stays open beside Chordomat and Snail Keys; only the rhythm
+    // window, scale explorer and chord library still give way to it.
+    piano.toggle(toolAnchor(pianoBtn));
+  };
+  pianoBtn.onclick = (e) => {
+    e.stopPropagation();
+    togglePianoKeys?.();
+  };
+  hushPianoKeys = (by?: string) => piano.hush(by);
+  shutPianoKeysHook = () => {
+    piano.hush();
+    piano.close();
+  };
+  refreshPianoKeys = () => piano.refresh();
+  syncRecordButtons = () => piano.syncRecord();
   refreshInScaleChord = () => {
     if (state.chord?.id !== SCALE_CHORD_ID) return;
     // Gone when the scale no longer stacks into a chord, rather than a label
@@ -12286,10 +12506,12 @@ function init(): void {
   $input('in-octave').onchange = () => {
     state.octave = Math.max(0, Math.min(9, parseInt($input('in-octave').value, 10) || 0));
     $input('in-octave').value = String(state.octave);
+    refreshPianoKeys();
   };
   const stepOctave = (delta: number): void => {
     state.octave = Math.max(0, Math.min(9, state.octave + delta));
     $input('in-octave').value = String(state.octave);
+    refreshPianoKeys();
     setStatus(`Octave ${state.octave}`);
   };
   $('btn-oct-down').onclick = () => stepOctave(-1);
@@ -12874,6 +13096,7 @@ function init(): void {
     else if (id === 'arranger-vertical') toggleArrangerVertical();
     else if (id === 'pattern-chord') toggleChordWheel();
     else if (id === 'pattern-spiral') toggleSpiralKeyboard?.();
+    else if (id === 'pattern-piano') togglePianoKeys?.();
     else if (id === 'pattern-euclid') openEuclid();
     else if (id === 'pattern-generate') openGenerative();
     else if (id === 'pattern-automation') autoCanvas.show();
@@ -13425,6 +13648,12 @@ function init(): void {
     if (mod && (e.key === 'j' || e.key === 'J')) {
       e.preventDefault();
       toggleSpiralKeyboard?.();
+      return;
+    }
+    // The on-screen piano keys window.
+    if (mod && (e.key === 'i' || e.key === 'I')) {
+      e.preventDefault();
+      togglePianoKeys?.();
       return;
     }
     if (mod && !e.shiftKey && (e.key === 's' || e.key === 'S')) {

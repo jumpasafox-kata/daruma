@@ -842,6 +842,7 @@ fn cards_for(platform: Platform) -> Vec<MapCard> {
                 ),
                 MapRow::new(n.with_cmd("K"), "Open or close Chordomat"),
                 MapRow::new(n.with_cmd("J"), "Open or close Snail Keys"),
+                MapRow::new(n.with_cmd("I"), "Open or close Piano Keys"),
                 MapRow::new(
                     format!("{} / {}", n.with_cmd("E"), n.with_cmd("G")),
                     "Euclidean / PolyMetatron generator",
@@ -906,7 +907,7 @@ fn cards_for(platform: Platform) -> Vec<MapCard> {
             ],
         },
         MapCard {
-            title: "CHORDOMAT & SNAIL KEYS",
+            title: "CHORDOMAT, SNAIL KEYS & PIANO KEYS",
             tone: Tone::Track,
             rows: vec![
                 MapRow::new("↑ ↓ / ← →", "Chordomat open: walk the chord shapes"),
@@ -920,6 +921,19 @@ fn cards_for(platform: Platform) -> Vec<MapCard> {
                 MapRow::new(
                     n.enter,
                     "Snail Keys open with HOLD on: commit the held chord",
+                ),
+                MapRow::new(
+                    "Z-M / Q-U",
+                    "Piano Keys open in Computer Keys mode: play notes; with Hold on, press a key again to release it",
+                ),
+                MapRow::new("- / =", "Piano Keys open in Computer Keys mode: octave down / up"),
+                MapRow::new(
+                    "Repeat / Hold / Sustain",
+                    "Piano Keys: retrigger held keys once per row / latch keys / keep released keys ringing until Sustain is off",
+                ),
+                MapRow::new(
+                    "Velocity / Velocity Variation",
+                    "Piano Keys: set loudness (1–127) and the random spread on each press (None, Subtle, Wide); REC writes held keys at the playhead with velocity in the volume column",
                 ),
             ],
         },

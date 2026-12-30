@@ -67,7 +67,7 @@ Keyboard maps: [Mac](../public/keyboard-map-mac.svg) · [PC](../public/keyboard-
 | Alt+[ / Alt+] | Shrink / expand the block |
 | Alt+Shift+R / I / G / H | Reverse / invert / glissando / humanize the selected note cells |
 
-## Chordomat, Snail Keys and piano scroll
+## Chordomat, Snail Keys, Piano Keys and piano scroll
 
 | Keys | Action |
 | --- | --- |
@@ -90,6 +90,11 @@ Keyboard maps: [Mac](../public/keyboard-map-mac.svg) · [PC](../public/keyboard-
 | Spiral Return | With Hold on, commit the held keys as one chord cell and advance the row |
 | Spiral arrows / PgUp PgDn | Navigate the sequence while the spiral stays open |
 | Length selector | Chordomat or Snail Keys: choose Auto or a row length (1/2, 1, 2, 4, 8, 16 rows) for committed notes and chords; every voice stays on the selected track |
+| ⌘I | Open / close Piano Keys |
+| Piano Mouse / Computer Keys | Play with the pointer or with Z–M and Q–U; − / = change octave in Computer Keys mode |
+| Piano Repeat / Hold / Sustain | Retrigger held keys once per row / latch keys until pressed again / keep released keys ringing until Sustain is off |
+| Piano Velocity / Variation | Set loudness (1–127) and the random spread added on each press (None, Subtle, Wide) |
+| Piano REC | While the transport runs, write the held keys at the playhead as one note or chord cell, Velocity in the volume column |
 | rec switch | Write the hovered note or chord at the playhead |
 | hold switch | Hold the chosen chord or key(s) indefinitely; in Snail Keys, click toggles held keys and Return commits the held chord |
 

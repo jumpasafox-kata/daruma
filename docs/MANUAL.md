@@ -60,11 +60,13 @@ Open Snail Keys with ⌘J or its spiral icon button in the Pattern toolbar. One 
 
 The sequence keeps the arrow and Page keys while Snail Keys is open. The spiral itself walks with [ and ], jumps an octave with { and }, and writes the hovered key with Shift+Enter. With Hold off, clicking a key writes it at the cursor and leaves Snail Keys open.
 
-Its hold switch builds a chord from held keys, up to four together. With Hold on, resting on a key past the dwell adds it to the held set, and clicking a key or pressing Shift+Enter toggles it in or out. When two or more keys are held, the empty bottom-right space of the window shows the held chord’s Lissajous signature, its shape name and mood when it matches a Chordomat shape, or “unclassified” with the real intervals when it does not. Every voice lists its interval above the lowest key and its nearest just ratio.
+Its hold switch builds a chord from held keys, up to four together. With Hold on, resting on a key past the dwell adds it to the held set, and clicking a key or pressing Shift+Enter toggles it in or out. When two or more keys are held, the empty bottom-right space of the window shows the held chord’s Lissajous signature, its shape name and mood when it matches a Chordomat shape, or “unclassified” with the real intervals when it does not. Every voice lists its interval above the lowest key and its nearest just ratio. The name on that card links back to Chordomat: click a named shape to select it in Chordomat, opening the wheel if it is closed, or click an unclassified chord’s name to open the nearest shape.
 
 Pressing Return with Hold on commits the held keys as one chord cell on the cursor track at the cursor row: the lowest key goes in the note column and the other voices stack in its pitch columns, raising the track’s voice count to fit. The cursor then advances one row, as a note write does, so the next chord lands on the next row. Pattern, Piano Roll and the scroll show the chord at once. The held selection stays lit and sounding, so a chord can be changed and committed again; Return with no held keys writes the hovered key, and Shift+Enter with Hold off still writes a single note. The Length selector beside the readout is shared with Chordomat and sets the gate for both clicked keys and committed held chords. Turn Hold off or press Stop to release the held sound.
 
-Its rec switch records the hovered key at the playhead. The row’s notes — chord voices included — stay lit while you navigate the sequence, so Snail Keys is also a readout of the pattern.
+Its rec switch records the hovered key at the playhead, and with Hold on it records the whole held chord at the playhead each time the held set changes. The row’s notes — chord voices included — stay lit while you navigate the sequence, so Snail Keys is also a readout of the pattern.
+
+Chordomat, Snail Keys and Piano Keys can stay open together: opening one does not close the others, clicking in any of their windows leaves the rest open, and each keeps its own position, Hold and readout. Opening the second picker fits Chordomat and Snail Keys inside the screen — side by side, stacked, or against opposite edges — and the ⤢ button in either titlebar fits them again; the places are remembered. All three share the four audition voices, so auditioning or holding a sound in one turns the others’ Hold off so their switches match what sounds, and the window that lost Hold shows a short note naming the picker that took the sound. With both pickers open, [ ] { } always walk Snail Keys, arrows walk Chordomat, and Return commits Snail Keys’ held chord while its Hold is on and picks the wheel’s shape otherwise.
 
 **Keys:** ⌘J · [ · ] · { · } · Shift+Enter · Return · Esc · rec · hold
 
@@ -137,6 +139,14 @@ Automation is stored on the pattern as a set of (owner, target) curves. Instrume
 The pattern lane is the precise editor: click adds or moves a point, drag slides it, Alt-click or right-click removes it. The Automation canvas shows every lane over the whole order and is the place to compare a sweep with the arrangement.
 
 Auto rec records a moved control while the transport runs. It writes into the playing pattern at the playing row, so the curve follows the music rather than the editor cursor.
+
+### Piano Keys
+
+Piano Keys (⌘I or its keyboard icon button in the Pattern toolbar) opens Daruma’s on-screen piano window in the shape of Reason’s On-screen Piano Keys. The keyboard has one key per degree of the loaded tuning: two octaves plus the top root, with the dark keys placed at the tuning’s nearest piano cents, so 12-EDO reads as a piano and 31-EDO shows its own steps on the same keyboard. The overview strip above it shows ten octaves, highlights the keys sounding and marks the visible range; click the strip or its arrows to change octave.
+
+Mouse mode plays with the pointer: press a key, or drag across the keys for a glissando; typing still writes notes in the pattern behind the window. Computer Keys mode plays with Daruma’s note map, Z–M in the lower octave and Q–U in the upper octave, and − / = change octave. The window uses the app-wide octave and tuning, and plays the selected instrument on four audition voices, one per held key, so releasing one key never cuts another.
+
+Repeat retriggers the keys you hold once per row at the song tempo. Hold latches pressed keys, and pressing a latched key again releases it. Sustain keeps released keys ringing like a pedal until it is turned off. Velocity (1–127, default 98) sets the loudness and Velocity Variation adds None, Subtle (±10) or Wide (±25) random spread on each press. The shared REC switch records the keys you hold at the playhead while the transport runs, writing one note or one chord cell on the selected track with Velocity in the volume column and the shared note Length as the gate. Piano Keys stays open beside Chordomat and Snail Keys and shares the four audition voices with them: when another window takes the sound, Hold turns off and the footer says who took it.
 
 ### PolyMetatron
 
@@ -235,7 +245,7 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | Alt+[ / Alt+] | Shrink / expand the block |
 | Alt+Shift+R / I / G / H | Reverse / invert / glissando / humanize the selected note cells |
 
-### Chordomat, Snail Keys and piano scroll
+### Chordomat, Snail Keys, Piano Keys and piano scroll
 
 | Keys | Action |
 | --- | --- |
@@ -258,6 +268,11 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | Spiral Return | With Hold on, commit the held keys as one chord cell and advance the row |
 | Spiral arrows / PgUp PgDn | Navigate the sequence while the spiral stays open |
 | Length selector | Chordomat or Snail Keys: choose Auto or a row length (1/2, 1, 2, 4, 8, 16 rows) for committed notes and chords; every voice stays on the selected track |
+| ⌘I | Open / close Piano Keys |
+| Piano Mouse / Computer Keys | Play with the pointer or with Z–M and Q–U; − / = change octave in Computer Keys mode |
+| Piano Repeat / Hold / Sustain | Retrigger held keys once per row / latch keys until pressed again / keep released keys ringing until Sustain is off |
+| Piano Velocity / Variation | Set loudness (1–127) and the random spread added on each press (None, Subtle, Wide) |
+| Piano REC | While the transport runs, write the held keys at the playhead as one note or chord cell, Velocity in the volume column |
 | rec switch | Write the hovered note or chord at the playhead |
 | hold switch | Hold the chosen chord or key(s) indefinitely; in Snail Keys, click toggles held keys and Return commits the held chord |
 

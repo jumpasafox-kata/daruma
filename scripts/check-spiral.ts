@@ -6,6 +6,7 @@ import {
   CHORD_LENGTHS,
   DEFAULT_WRITE,
   heldChordReadout,
+  nearestChordShape,
   noteLengthTicks,
   rowChord,
   rowSignature,
@@ -78,6 +79,11 @@ check('an inversion gets its own signature', JSON.stringify(inv?.signature) !== 
 const odd = heldChordReadout(t12, [0, 1]);
 check('unrecognized keys are unclassified', odd !== null && odd.shape === null && odd.name === 'unclassified' && odd.exact === false);
 check('unrecognized keys still list intervals and a signature', odd?.intervals.length === 2 && Math.abs((odd?.intervals[1]?.cents ?? 0) - 100) < 1e-6 && (odd?.signature.length ?? 0) > 10 && odd!.signature.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+// The name on the held-chord card links back to Chordomat: a classified chord
+// opens its own shape, an unclassified one opens the nearest shape.
+check('unclassified held keys name the nearest shape', odd?.nearest !== null && odd?.nearest !== undefined && odd.nearest?.id === nearestChordShape(t12, [0, 1])?.shape.id);
+check('a classified held chord carries no nearest fallback', maj?.nearest === null && min?.nearest === null);
+check('two held keys find their nearest Chordomat shape', nearestChordShape(t12, [0, 6])?.shape.id === '5' && heldChordReadout(t12, [0, 7])?.shape?.id === '5' && nearestChordShape(t12, [4]) === null);
 check('fewer than two keys has no card', heldChordReadout(t12, [4]) === null && heldChordReadout(t12, [4, 4]) === null);
 check('rowChord agrees with the held readout', rowChord(t12, [0, 4, 7])?.id === 'maj' && rowChord(t12, [0, 1]) === null);
 const t31 = edoTuning(31);
@@ -91,6 +97,7 @@ const main = readFileSync('src/main.ts', 'utf8');
 const css = readFileSync('src/style.css', 'utf8');
 const chordwheel = readFileSync('src/chordwheel.ts', 'utf8');
 const spiral = readFileSync('src/spiral.ts', 'utf8');
+const floating = readFileSync('src/floatingwindow.ts', 'utf8');
 const pattern = readFileSync('src/pattern.ts', 'utf8');
 const buttons: Array<[string, string]> = [
   ['btn-chord', 'Chordomat'],
@@ -125,7 +132,16 @@ check('Snail Keys offers the shared Length selector', spiral.includes("CHORD_LEN
 check('both pickers persist and sync the shared length', main.includes('length: () => state.chordWrite.length') && main.includes('chordWheel.syncWrite()') && main.includes('spiralRef?.syncWrite()'));
 check('Chordomat and Snail Keys writes use the selected track and gate', pattern.includes('this.chordGate(row)') && pattern.includes('writeChordDegrees') && !readFileSync('src/chords.ts', 'utf8').includes('writeChordTracks'));
 
+// The follow-up links: the card name opens the shape in Chordomat, REC writes
+// the held chord at the playhead, the shared sound voices hand over with a
+// note, and the two picker windows fit inside the screen.
 const workflow = readFileSync('src/workflow.ts', 'utf8');
+check('Snail Keys names link the held chord back to Chordomat', spiral.includes('cw-held-link') && spiral.includes('showInChordomat') && spiral.includes('readout.nearest') && main.includes('function showShapeInChordomat') && main.includes('showInChordomat: (id) => showShapeInChordomat(id)'));
+check('Snail Keys records held chords live with REC', spiral.includes('recordHeldNow') && spiral.includes('recordHeld?.(degrees)') && main.includes('recordHeldNotesAt(row, degrees, len)'));
+check('shared voices hand over with a note in each window', chordwheel.includes('took the sound') && spiral.includes('took the sound') && main.includes("chordWheel.hush('Piano Keys')") && main.includes("spiral.hush('Piano Keys')") && main.includes("spiralRef?.hush('Chordomat')") && main.includes("chordWheel.hush('Snail Keys')") && main.includes("hushPianoKeys('Chordomat')") && main.includes("hushPianoKeys('Snail Keys')"));
+check('Chordomat and Snail Keys fit inside the screen', floating.includes('cw-fit') && floating.includes('moveTo') && main.includes('function fitPickerPair') && chordwheel.includes('frameRect') && spiral.includes('frameRect') && workflow.includes('fits them again'));
+check('Piano Keys stays open beside the pickers', !main.includes('only the piano gives way') && main.includes('Piano Keys stays open beside Chordomat and Snail Keys') && spiral.includes('closest(\'.chord-wheel\')') && chordwheel.includes('#btn-chord, #btn-spiral, #btn-piano'));
+
 check('manual explains the held chord card', workflow.includes('Lissajous signature') && workflow.includes('Return writes') || workflow.includes('Return commits'));
 check('manual lists Return in the spiral keys', workflow.includes("'Shift+Enter', 'Return'"));
 

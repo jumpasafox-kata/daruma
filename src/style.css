@@ -2656,6 +2656,28 @@ body.mixer-view #pattern-wrap {
   color: var(--bright);
 }
 
+/* The fit button sits beside the close button and takes over the push to the
+   far end of the titlebar. */
+.chord-wheel .cw-close.cw-fit {
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+
+.chord-wheel .cw-close.cw-fit + .cw-close {
+  margin-inline-start: 0;
+}
+
+/* A short line under the switches: who took the shared sound voices. */
+.chord-wheel .cw-notice {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--accent-2);
+}
+
+.chord-wheel .cw-notice.hidden {
+  display: none;
+}
+
 .chord-wheel .cw-body {
   display: flex;
   gap: 10px;
@@ -2888,6 +2910,25 @@ body.mixer-view #pattern-wrap {
   text-align: right;
 }
 
+/* The held chord's name is a link back to Chordomat: a click shows the shape
+   (or the nearest shape when unclassified) in the wheel. */
+.chord-wheel .cw-held-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.chord-wheel .cw-held-link:hover:not(:disabled) {
+  color: var(--accent-2);
+  text-decoration: underline dotted;
+}
+
+.chord-wheel .cw-held-link:disabled {
+  cursor: default;
+}
+
 .chord-wheel .cw-held-main {
   display: flex;
   align-items: center;
@@ -2962,6 +3003,290 @@ body.mixer-view #pattern-wrap {
   line-height: 1.35;
   white-space: normal;
   color: var(--dim-3);
+}
+
+/* Piano Keys: the on-screen performance keyboard. It shares the picker chrome
+   and floats like Chordomat and Snail Keys, but stays open while the pattern is
+   clicked so Mouse and Computer Keys play along with the transport. */
+.chord-wheel.piano-keys {
+  width: 900px;
+  max-width: calc(100vw - 16px);
+}
+
+.piano-keys .pk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.piano-keys .pk-overview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 884 / 34;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.piano-keys .pk-modes {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+}
+
+.piano-keys .pk-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--well);
+}
+
+.piano-keys .pk-mode {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 14px 5px;
+  cursor: pointer;
+}
+
+.piano-keys .pk-mode:hover {
+  color: var(--text-2);
+}
+
+.piano-keys .pk-mode.on {
+  background: var(--btn-bg);
+  color: var(--bright);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.piano-keys .pk-rec {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.piano-keys .pk-main {
+  display: grid;
+  grid-template-columns: 106px minmax(0, 1fr) 132px;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.piano-keys .pk-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.piano-keys .pk-left {
+  justify-content: center;
+}
+
+.piano-keys .pk-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.piano-keys .pk-toggle::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--well);
+}
+
+.piano-keys .pk-toggle:hover {
+  border-color: var(--accent-line);
+  color: var(--text-2);
+}
+
+.piano-keys .pk-toggle.on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.piano-keys .pk-toggle.on::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+.piano-keys .pk-sustain.on {
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+  color: var(--accent-2);
+}
+
+.piano-keys .pk-sustain.on::before {
+  border-color: var(--accent-2);
+  background: var(--accent-2);
+  box-shadow: 0 0 6px var(--accent-2);
+}
+
+.piano-keys .pk-board-wrap {
+  min-width: 0;
+}
+
+.piano-keys .pk-board {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 632 / 190;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.piano-keys .pk-right {
+  justify-content: center;
+}
+
+.piano-keys .pk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.piano-keys .pk-label {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim-3);
+}
+
+.piano-keys .pk-vel,
+.piano-keys .pk-var {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.piano-keys .pk-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.piano-keys .pk-note {
+  min-width: 64px;
+  color: var(--bright);
+  font-size: 20px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.piano-keys .pk-oct {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.piano-keys .pk-oct-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.piano-keys .pk-step {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.piano-keys .pk-step:hover {
+  border-color: var(--accent-line);
+  color: var(--bright);
+}
+
+.piano-keys .pk-oct-value {
+  min-width: 14px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.piano-keys .pk-tune {
+  margin-left: auto;
+  color: var(--dim-3);
+  font-size: 10.5px;
+}
+
+.piano-keys .pk-foot {
+  padding: 0 2px 3px;
+  text-align: center;
+  color: var(--dim-3);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.piano-keys .pk-foot.pk-notice {
+  color: var(--accent-2);
+}
+
+@media (max-width: 700px) {
+  .piano-keys .pk-main {
+    grid-template-columns: 1fr;
+  }
+
+  .piano-keys .pk-left {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .piano-keys .pk-right {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .piano-keys .pk-field {
+    flex: 1 1 0;
+  }
 }
 
 .tune-grid {

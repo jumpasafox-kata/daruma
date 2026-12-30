@@ -349,7 +349,7 @@ const MENU_LABELS = [
   'Edit', 'Undo', 'Redo', 'Clear Lane…', 'Preferences…',
   'File', 'Open…', 'Save', 'Save As…', 'Export…', 'Export MIDI…', 'Import MIDI…',
   'View', 'Language', 'Pattern', 'Piano Scroll', 'Arranger', 'Vertical Arranger',
-  'Chordomat', 'Snail Keys', 'Euclidean Generator…', 'PolyMetatron…',
+  'Chordomat', 'Snail Keys', 'Piano Keys', 'Euclidean Generator…', 'PolyMetatron…',
   'Automation Canvas…', 'Automation Record', 'New Pattern', 'Duplicate Pattern',
   'Add to Order', 'Remove from Order',
   'Song', 'Follow Playhead', 'Loop Song', 'Loop Pattern', 'Load Reference Video…',

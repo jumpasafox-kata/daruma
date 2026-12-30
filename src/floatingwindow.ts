@@ -8,6 +8,16 @@ export interface FloatingPanelFrame {
   place(anchor: HTMLElement): void;
   /** End an active titlebar drag, so closing mid-gesture leaves no state behind. */
   cancelDrag(): void;
+  /** The panel's rectangle in the viewport, for fitting the two pickers. */
+  rect(): { left: number; top: number; width: number; height: number };
+  /** Move the panel and remember the place. */
+  moveTo(left: number, top: number): void;
+}
+
+/** Extra titlebar controls a panel can offer beside its close button. */
+export interface FloatingTitlebarTools {
+  /** Fit this panel and its companion picker inside the screen. */
+  fit?: () => void;
 }
 
 /**
@@ -20,6 +30,7 @@ export function addFloatingTitlebar(
   title: string,
   close: () => void,
   storageKey: string,
+  tools?: FloatingTitlebarTools,
 ): FloatingPanelFrame {
   const bar = document.createElement('div');
   bar.className = 'cw-titlebar';
@@ -37,7 +48,22 @@ export function addFloatingTitlebar(
     e.stopPropagation();
     close();
   });
-  bar.append(label, closeBtn);
+  bar.append(label);
+  if (tools?.fit) {
+    const fitBtn = document.createElement('button');
+    fitBtn.type = 'button';
+    fitBtn.className = 'cw-close cw-fit';
+    fitBtn.textContent = '\u2922';
+    fitBtn.title = 'Fit Chordomat and Snail Keys inside the screen';
+    fitBtn.setAttribute('aria-label', 'Fit windows');
+    fitBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      tools.fit?.();
+    });
+    bar.append(fitBtn);
+  }
+  bar.append(closeBtn);
   el.prepend(bar);
 
   const setPos = (left: number, top: number): void => {
@@ -110,8 +136,9 @@ export function addFloatingTitlebar(
     if (Number.isFinite(left) && Number.isFinite(top)) setPos(left, top);
   });
 
-  const place = (anchor: HTMLElement): void => {
+  const place = (anchor: HTMLElement): boolean => {
     let pos: [number, number] | null = null;
+    let restored = false;
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
@@ -123,6 +150,7 @@ export function addFloatingTitlebar(
           Number.isFinite(saved.top)
         ) {
           pos = [saved.left, saved.top];
+          restored = true;
         }
       }
     } catch {
@@ -139,7 +167,19 @@ export function addFloatingTitlebar(
       ];
     }
     setPos(pos[0], pos[1]);
+    return restored;
   };
 
-  return { place, cancelDrag: () => endDrag() };
+  return {
+    place,
+    cancelDrag: () => endDrag(),
+    rect: () => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width || el.offsetWidth, height: r.height || el.offsetHeight };
+    },
+    moveTo: (left: number, top: number) => {
+      setPos(left, top);
+      save();
+    },
+  };
 }

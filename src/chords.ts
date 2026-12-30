@@ -547,6 +547,8 @@ export interface HeldChordReadout {
   notes: number[];
   /** The matching Chordomat shape, or null when the keys are unclassified. */
   shape: ChordShape | null;
+  /** The nearest Chordomat shape when the keys are unclassified, else null. */
+  nearest: ChordShape | null;
   /** The shape's short name, or `unclassified`. */
   name: string;
   /** Every voice inside the spelling tolerance of the matched shape. */
@@ -581,12 +583,58 @@ export function heldChordReadout(
   return {
     notes,
     shape,
+    nearest: shape ? null : (nearestChordShape(t, notes)?.shape ?? null),
     name: shape?.name ?? 'unclassified',
     exact: shape ? Boolean(hit?.exact) : false,
     worst: hit?.worst ?? 0,
     signature,
     intervals,
   };
+}
+
+/**
+ * The Chordomat shape closest to a set of notes, whatever the distance: the
+ * fallback when held keys classify as no shape. The match tries the notes as
+ * voiced and their pitch classes from the bass or any tone; a shape with a
+ * different voice count is measured by the mean distance from each held class
+ * to its nearest class in the shape, so two held keys still lean toward one.
+ */
+export function nearestChordShape(
+  t: Tuning,
+  degrees: readonly number[],
+): { shape: ChordShape; worst: number } | null {
+  const notes = [...new Set(degrees.filter((d) => d >= 0))].sort((a, b) => a - b);
+  if (notes.length < 2) return null;
+  const period = t.periodCents;
+  const base = centsOf(t, notes[0]!);
+  const intervals = notes.map((d) => centsOf(t, d) - base);
+  const classes = pitchClasses(intervals, period);
+  const reachOne = (from: readonly number[], to: readonly number[]): number => {
+    if (from.length === 0 || to.length === 0) return 0;
+    let sum = 0;
+    for (const c of from) {
+      let best = Infinity;
+      for (const o of to) {
+        const d = Math.abs(c - o);
+        best = Math.min(best, d, period - d);
+      }
+      sum += best;
+    }
+    return sum / from.length;
+  };
+  let best: { shape: ChordShape; worst: number } | null = null;
+  for (const shape of CHORDS) {
+    const want = shapeCents(shape, t);
+    const wantClasses = pitchClasses(want, period);
+    const worst = Math.min(
+      centsApart(intervals, want, period, false),
+      centsApart(classes, wantClasses, period, true),
+      classDistance(classes, wantClasses, period),
+      Math.max(reachOne(classes, wantClasses), reachOne(wantClasses, classes)),
+    );
+    if (!best || worst < best.worst) best = { shape, worst };
+  }
+  return best;
 }
 
 /**

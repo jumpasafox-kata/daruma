@@ -69,7 +69,8 @@ export class SpiralKeyboard {
     writes: HTMLDivElement;
     tune: HTMLDivElement;
     held: HTMLDivElement;
-    heldName: HTMLDivElement;
+    heldName: HTMLButtonElement;
+    notice: HTMLDivElement;
     heldMood: HTMLDivElement;
     heldCents: HTMLDivElement;
     heldText: HTMLDivElement;
@@ -87,6 +88,11 @@ export class SpiralKeyboard {
   private holdOn = false;
   /** Degrees latched by Hold, oldest first, at most one per audition voice. */
   private held: number[] = [];
+  /** A short note in the panel, such as who took the shared sound voices. */
+  private notice = '';
+  private noticeTimer = 0;
+  /** The shape the held-chord name opens in Chordomat, when there is one. */
+  private heldLinkId: string | null = null;
   private keys: SpiralKey[] = [];
   private hover = -1;
   /** Dwell timer for the audition, and the key already sounding. */
@@ -107,9 +113,15 @@ export class SpiralKeyboard {
     if (!this.open) return;
     const t = e.target as Node | null;
     if (t && (this.el.contains(t) || t === this.anchor)) return;
-    // The pattern is how the sequence is navigated, so clicking it must not
-    // dismiss the spiral. The toolbar button, Escape, or ⌘J still closes it.
-    if (t instanceof Element && t.closest('#pattern-wrap')) return;
+    if (t instanceof Element) {
+      // Chordomat and Piano Keys can stay open beside the spiral: clicks in
+      // their windows and on any picker button must not close the spiral.
+      if (t.closest('.chord-wheel')) return;
+      if (t.closest('#btn-chord, #btn-spiral, #btn-piano')) return;
+      // The pattern is how the sequence is navigated, so clicking it must not
+      // dismiss the spiral. The toolbar button, Escape, or ⌘J still closes it.
+      if (t.closest('#pattern-wrap')) return;
+    }
     this.close();
   };
 
@@ -206,6 +218,12 @@ export class SpiralKeyboard {
       /** Whether hovering writes at the playhead, and the switch for it. */
       record: () => boolean;
       setRecord: (on: boolean) => void;
+      /** Write the held keys together at the playhead while the transport runs. */
+      recordHeld?: (degrees: number[]) => void;
+      /** Show a shape in Chordomat without writing it, opening the wheel if needed. */
+      showInChordomat?: (id: string) => void;
+      /** Fit Chordomat and Snail Keys inside the screen. */
+      fit: () => void;
     },
   ) {
     this.el = document.createElement('div');
@@ -247,8 +265,13 @@ export class SpiralKeyboard {
     const heldTag = document.createElement('span');
     heldTag.className = 'cw-held-tag';
     heldTag.textContent = 'held chord';
-    const heldName = document.createElement('div');
-    heldName.className = 'cw-held-name';
+    const heldName = document.createElement('button');
+    heldName.type = 'button';
+    heldName.className = 'cw-held-name cw-held-link';
+    heldName.onclick = (e) => {
+      e.stopPropagation();
+      if (this.heldLinkId) this.opts.showInChordomat?.(this.heldLinkId);
+    };
     heldHead.append(heldTag, heldName);
     const heldMain = document.createElement('div');
     heldMain.className = 'cw-held-main';
@@ -297,6 +320,8 @@ export class SpiralKeyboard {
     // the pattern from the spiral as the transport runs.
     const head = document.createElement('div');
     head.className = 'cw-head';
+    const notice = document.createElement('div');
+    notice.className = 'cw-notice hidden';
     const rec = document.createElement('button');
     rec.type = 'button';
     rec.className = 'cw-rec';
@@ -313,6 +338,7 @@ export class SpiralKeyboard {
     const holdBtn = document.createElement('button');
     holdBtn.type = 'button';
     holdBtn.className = 'cw-rec';
+    holdBtn.classList.add('cw-hold');
     holdBtn.textContent = 'hold';
     holdBtn.onclick = (e) => {
       e.stopPropagation();
@@ -324,9 +350,9 @@ export class SpiralKeyboard {
     switches.append(holdBtn, rec);
     head.append(root, switches);
 
-    aside.append(head, name, cents, step, text, writes, lengthBox, bottom);
+    aside.append(head, notice, name, cents, step, text, writes, lengthBox, bottom);
     this.info = {
-      root, name, cents, step, text, writes, tune,
+      root, name, cents, step, text, writes, tune, notice,
       held, heldName, heldMood, heldCents, heldText, heldWrites, heldPath, lengthSelect,
     };
 
@@ -342,6 +368,7 @@ export class SpiralKeyboard {
       'Snail Keys',
       () => this.close(),
       'edo.spiral.position',
+      { fit: () => this.opts.fit() },
     );
 
     const hoverAt = (e: PointerEvent | MouseEvent): void => {
@@ -401,7 +428,9 @@ export class SpiralKeyboard {
       if (!key || slot === this.holdHoldoff) return;
       if (this.held.some((d) => Math.abs(d - key.degree) < 1e-9)) return;
       this.auditionTimer = window.setTimeout(() => {
-        if (this.holdOn) this.holdDegree(key.degree, key.degree);
+        // The held set writes as one chord when REC is on, so no single-note
+        // hover record is passed here.
+        if (this.holdOn) this.holdDegree(key.degree, null);
       }, 220);
       return;
     }
@@ -423,6 +452,7 @@ export class SpiralKeyboard {
       if (this.held.length > 4) this.held.shift();
     }
     this.opts.auditionHeld([...this.held], fresh);
+    this.recordHeldNow();
     this.draw();
   }
 
@@ -440,7 +470,15 @@ export class SpiralKeyboard {
     }
     if (this.held.length === 0) this.opts.auditionStop();
     else this.opts.auditionHeld([...this.held], null);
+    this.recordHeldNow();
     this.draw();
+  }
+
+  /** With REC armed and the transport running, write the held keys as one chord cell. */
+  private recordHeldNow(): void {
+    if (!this.holdOn || !this.opts.record() || this.held.length === 0) return;
+    const degrees = [...this.held].sort((a, b) => a - b);
+    this.opts.recordHeld?.(degrees);
   }
 
   /** Return commits the held selection, or the hovered key when none is held. */
@@ -462,6 +500,7 @@ export class SpiralKeyboard {
     if (on === this.holdOn) return;
     this.holdOn = on;
     this.holdHoldoff = -1;
+    if (on) this.clearNotice();
     window.clearTimeout(this.auditionTimer);
     if (!on) {
       this.held = [];
@@ -486,8 +525,13 @@ export class SpiralKeyboard {
     this.draw();
   }
 
-  /** Release every held key and turn Hold off; Stop or the other picker calls this. */
-  hush(): void {
+  /**
+   * Release every held key and turn Hold off; Stop or another picker calls this.
+   * With `by`, a short note says which picker took the shared sound voices
+   * when Hold was on, so the switch turning itself off is never a surprise.
+   */
+  hush(by?: string): void {
+    const hadHold = this.holdOn;
     const had = this.holdOn || this.auditioned >= 0 || this.held.length > 0;
     this.holdOn = false;
     this.held = [];
@@ -496,7 +540,41 @@ export class SpiralKeyboard {
     this.auditioned = -1;
     if (had) this.opts.auditionStop();
     this.syncHold();
+    if (by && hadHold) this.setNotice(`${by} took the sound \u2014 Hold is off`);
+    else if (!by) this.clearNotice();
     if (had) this.draw();
+  }
+
+  /** Show a short note under the switches; it clears itself after four seconds. */
+  private setNotice(text: string): void {
+    window.clearTimeout(this.noticeTimer);
+    this.notice = text;
+    this.syncNotice();
+    this.noticeTimer = window.setTimeout(() => {
+      this.notice = '';
+      this.syncNotice();
+    }, 4000);
+  }
+
+  private clearNotice(): void {
+    window.clearTimeout(this.noticeTimer);
+    this.notice = '';
+    this.syncNotice();
+  }
+
+  private syncNotice(): void {
+    this.info.notice.textContent = this.notice;
+    this.info.notice.classList.toggle('hidden', !this.notice);
+  }
+
+  /** The panel's rectangle in the viewport, for fitting the two pickers. */
+  frameRect(): { left: number; top: number; width: number; height: number } {
+    return this.frame.rect();
+  }
+
+  /** Move the panel and remember the place. */
+  moveTo(left: number, top: number): void {
+    this.frame.moveTo(left, top);
   }
 
   /** Keep the shared Length selector in step with Chordomat. */
@@ -600,13 +678,14 @@ export class SpiralKeyboard {
     this.rec.classList.toggle('on', on);
     this.rec.setAttribute('aria-pressed', on ? 'true' : 'false');
     this.rec.title = on
-      ? 'Recording the hovered key at the playhead — click to stop'
-      : 'Record the hovered key at the playhead while the transport runs';
+      ? 'Recording the hovered key or held chord at the playhead — click to stop'
+      : 'Record the hovered key or held chord at the playhead while the transport runs';
   }
 
   close(): void {
     this.frame?.cancelDrag();
     window.clearTimeout(this.auditionTimer);
+    this.clearNotice();
     // Hold is a latch: closing the panel leaves its keys sounding so they can
     // carry on while the spiral is out of the way. Without Hold, closing
     // releases the preview as before.
@@ -779,6 +858,7 @@ export class SpiralKeyboard {
     if (!readout) {
       held.classList.add('hidden');
       heldPath.setAttribute('d', '');
+      this.heldLinkId = null;
       return;
     }
     held.classList.remove('hidden');
@@ -790,9 +870,19 @@ export class SpiralKeyboard {
         .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${(50 + x * 42).toFixed(2)} ${(50 + y * 42).toFixed(2)}`)
         .join(' '),
     );
+    // The name is the bridge back to Chordomat: a classified chord opens its
+    // own shape there, and an unclassified one opens the nearest shape.
+    const link = readout.shape ?? readout.nearest;
+    this.heldLinkId = link && this.opts.showInChordomat ? link.id : null;
     heldName.textContent = readout.shape
       ? `${readout.exact ? '' : '≈'}${readout.name}`
       : 'unclassified';
+    heldName.disabled = !this.heldLinkId;
+    heldName.title = !link
+      ? ''
+      : readout.shape
+        ? `Show ${link.name} in Chordomat`
+        : `Open the nearest shape, ${link.name}, in Chordomat`;
     heldMood.textContent = readout.shape
       ? `${readout.shape.mood.label}${approx ? ` · ${Math.round(readout.worst)}\u00a2 off` : ''}`
       : 'Custom';
@@ -812,7 +902,7 @@ export class SpiralKeyboard {
     heldText.textContent = readout.shape
       ? readout.shape.mood.text
       : 'These held keys do not spell a named shape — the figure is drawn from the pitches you hold.';
-    heldWrites.textContent = `Return writes ${readout.notes.length} voice${readout.notes.length === 1 ? '' : 's'} at the cursor · ${chordLengthLabel(this.opts.length())}`;
+    heldWrites.textContent = `Return writes ${readout.notes.length} voice${readout.notes.length === 1 ? '' : 's'} at the cursor · ${chordLengthLabel(this.opts.length())}${this.heldLinkId ? ' · click the name for Chordomat' : ''}`;
   }
 
   draw(): void {

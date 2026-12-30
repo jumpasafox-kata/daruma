@@ -38,6 +38,7 @@ pub(crate) enum MenuAction {
     TuningEditor,
     ScaleExplorer,
     SpiralKeyboard,
+    PianoKeys,
     EuclidGenerator,
     PolyMetatron,
     NewPattern,
@@ -93,6 +94,7 @@ impl MenuAction {
             MenuAction::TuningEditor => "tuning-editor",
             MenuAction::ScaleExplorer => "scale-explorer",
             MenuAction::SpiralKeyboard => "pattern-spiral",
+            MenuAction::PianoKeys => "pattern-piano",
             MenuAction::EuclidGenerator => "pattern-euclid",
             MenuAction::PolyMetatron => "pattern-generate",
             MenuAction::NewPattern => "pattern-new",
@@ -141,6 +143,7 @@ impl MenuAction {
             "tuning-editor" => MenuAction::TuningEditor,
             "scale-explorer" => MenuAction::ScaleExplorer,
             "pattern-spiral" => MenuAction::SpiralKeyboard,
+            "pattern-piano" => MenuAction::PianoKeys,
             "pattern-euclid" => MenuAction::EuclidGenerator,
             "pattern-generate" => MenuAction::PolyMetatron,
             "pattern-new" => MenuAction::NewPattern,
@@ -388,6 +391,7 @@ fn build_menu() -> BuiltMenu {
             &item(MenuAction::ChordLibrary, "Chord Library…", None),
             &sep(),
             &item(MenuAction::SpiralKeyboard, "Snail Keys", cmd(Code::KeyJ)),
+            &item(MenuAction::PianoKeys, "Piano Keys", cmd(Code::KeyI)),
             &item(MenuAction::EuclidGenerator, "Euclidean Generator…", cmd(Code::KeyE)),
             &item(MenuAction::PolyMetatron, "PolyMetatron…", cmd(Code::KeyG)),
             &sep(),
@@ -584,22 +588,9 @@ impl NativeApp {
         let tool_open = self.chord_wheel.open || self.chord_library.open;
         let modal_open = self.rhythm.open || self.scale_explorer.open;
         match action {
-            MenuAction::ChordWheel => {
-                if self.chord_library.open {
-                    self.chord_library.open = false;
-                    self.chord_wheel.open = true;
-                } else {
-                    self.chord_wheel.open = !self.chord_wheel.open;
-                }
-                if self.chord_wheel.open {
-                    self.drop_spiral_hold();
-                    self.close_spiral();
-                    self.close_rhythm();
-                    self.scale_explorer.open = false;
-                }
-                self.chord_wheel.hover = -1;
-            }
+            MenuAction::ChordWheel => self.toggle_chord_wheel(),
             MenuAction::ChordLibrary => {
+                self.drop_piano();
                 self.drop_spiral_hold();
                 self.close_spiral();
                 self.close_rhythm();
@@ -612,9 +603,11 @@ impl NativeApp {
                 self.chord_library.open = true;
             }
             MenuAction::SpiralKeyboard => self.toggle_spiral(),
+            MenuAction::PianoKeys => self.toggle_piano_keys(),
             MenuAction::EuclidGenerator => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
             MenuAction::PolyMetatron => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
             MenuAction::ScaleExplorer => {
+                self.drop_piano();
                 self.drop_spiral_hold();
                 self.close_spiral();
                 self.close_rhythm();
@@ -677,6 +670,7 @@ impl NativeApp {
         self.show_prefs = false;
         self.show_guide = false;
         self.tuning_editor = None;
+        self.drop_piano();
         self.drop_spiral_hold();
         self.close_spiral();
         self.close_rhythm();
@@ -925,6 +919,7 @@ mod tests {
             MenuAction::TuningEditor,
             MenuAction::ScaleExplorer,
             MenuAction::SpiralKeyboard,
+            MenuAction::PianoKeys,
             MenuAction::EuclidGenerator,
             MenuAction::PolyMetatron,
             MenuAction::NewPattern,

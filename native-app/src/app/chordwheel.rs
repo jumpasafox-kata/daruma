@@ -38,6 +38,56 @@ pub(crate) fn centered_window_pos(screen: egui::Rect, size: Vec2) -> egui::Pos2 
     )
 }
 
+/// Where to put Chordomat and Snail Keys when both are open: side by side when
+/// the screen holds both, stacked when only the height allows it, and
+/// otherwise against opposite edges with Snail Keys one titlebar lower, so
+/// both titlebars stay reachable and the overlap is as small as the screen
+/// allows. The first position is Chordomat's, the second Snail Keys'.
+pub(crate) fn tile_picker_pair(
+    screen: egui::Rect,
+    a: Vec2,
+    b: Vec2,
+) -> (egui::Pos2, egui::Pos2) {
+    const MARGIN: f32 = 12.0;
+    const GAP: f32 = 8.0;
+    let min_x = screen.left() + MARGIN;
+    let min_y = screen.top() + MARGIN;
+    let max_x = |w: f32| (screen.right() - w - MARGIN).max(min_x);
+    let max_y = |h: f32| (screen.bottom() - h - MARGIN).max(min_y);
+    let clamp_x = |x: f32, w: f32| x.clamp(min_x, max_x(w));
+    let clamp_y = |y: f32, h: f32| y.clamp(min_y, max_y(h));
+    let usable_w = screen.width() - 2.0 * MARGIN;
+    let usable_h = screen.height() - 2.0 * MARGIN;
+    if a.x + GAP + b.x <= usable_w {
+        let left = min_x + ((usable_w - (a.x + GAP + b.x)) / 2.0).max(0.0);
+        return (
+            egui::pos2(
+                clamp_x(left, a.x),
+                clamp_y(screen.center().y - a.y / 2.0 + 6.0, a.y),
+            ),
+            egui::pos2(
+                clamp_x(left + a.x + GAP, b.x),
+                clamp_y(screen.center().y - b.y / 2.0 + 6.0, b.y),
+            ),
+        );
+    }
+    if a.y + GAP + b.y <= usable_h {
+        let upper = min_y + ((usable_h - (a.y + GAP + b.y)) / 2.0).max(0.0);
+        return (
+            egui::pos2(clamp_x(screen.center().x - a.x / 2.0, a.x), clamp_y(upper, a.y)),
+            egui::pos2(
+                clamp_x(screen.center().x - b.x / 2.0, b.x),
+                clamp_y(upper + a.y + GAP, b.y),
+            ),
+        );
+    }
+    let top = clamp_y(screen.center().y - a.y.max(b.y) / 2.0 + 6.0, a.y.max(b.y));
+    (
+        egui::pos2(min_x, clamp_y(top, a.y)),
+        egui::pos2(max_x(b.x), clamp_y(top + 44.0, b.y)),
+    )
+}
+
 #[derive(Clone)]
 pub(crate) struct ChordShape {
     pub id: String,
@@ -187,6 +237,61 @@ pub(crate) fn row_chord_shape(project: &Project, degrees: &[f64]) -> Option<(Cho
 pub(crate) fn row_chord_label(project: &Project, degrees: &[f64]) -> Option<(String, bool)> {
     let (shape, worst) = row_chord_shape(project, degrees)?;
     Some((shape.name, worst <= SPELL_TOLERANCE_CENTS))
+}
+
+/// The shape closest to a set of notes when none classifies, as the web's
+/// `nearestChordShape` finds it: the notes as voiced and their pitch classes
+/// from the bass or any tone are tried, and a shape of another voice count is
+/// measured by the mean distance from each held class to its nearest class in
+/// the shape, so two held keys still lean toward a shape.
+pub(crate) fn nearest_chord_shape(project: &Project, degrees: &[f64]) -> Option<ChordShape> {
+    let mut notes: Vec<f64> = degrees
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .collect();
+    notes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    notes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if notes.len() < 2 {
+        return None;
+    }
+    let period = project.tuning_period_cents().max(1.0);
+    let base = project.degree_to_cents(notes[0]);
+    let intervals: Vec<f64> = notes
+        .iter()
+        .map(|d| project.degree_to_cents(*d) - base)
+        .collect();
+    let classes = pitch_classes(&intervals, period);
+    let reach_one = |from: &[f64], to: &[f64]| -> f64 {
+        if from.is_empty() || to.is_empty() {
+            return 0.0;
+        }
+        let sum: f64 = from
+            .iter()
+            .map(|c| {
+                to.iter()
+                    .map(|o| {
+                        let d = (c - o).abs();
+                        d.min(period - d)
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .sum();
+        sum / from.len() as f64
+    };
+    let mut best: Option<(ChordShape, f64)> = None;
+    for shape in chords() {
+        let want = shape_cents(shape, period);
+        let want_classes = pitch_classes(&want, period);
+        let worst = cents_apart(&intervals, &want, period, false)
+            .min(cents_apart(&classes, &want_classes, period, true))
+            .min(class_distance(&classes, &want_classes, period))
+            .min(reach_one(&classes, &want_classes).max(reach_one(&want_classes, &classes)));
+        if best.as_ref().map_or(true, |(_, w)| worst < *w) {
+            best = Some((shape.clone(), worst));
+        }
+    }
+    best.map(|(shape, _)| shape)
 }
 
 fn shape(
@@ -417,6 +522,8 @@ pub(crate) fn chord_signature(project: &Project, root: f64, shape: &ChordShape, 
 pub(crate) struct HeldChordInfo {
     pub notes: Vec<f64>,
     pub shape: Option<ChordShape>,
+    /// The nearest Chordomat shape when the held keys classify as none.
+    pub nearest: Option<ChordShape>,
     pub name: String,
     pub exact: bool,
     pub worst: f64,
@@ -459,19 +566,24 @@ pub(crate) fn held_chord_info(
             name: shape.name.clone(),
             exact: worst <= SPELL_TOLERANCE_CENTS,
             shape: Some(shape),
+            nearest: None,
             worst,
             signature,
             intervals,
         },
-        None => HeldChordInfo {
-            notes,
-            name: "unclassified".to_string(),
-            exact: false,
-            shape: None,
-            worst: 0.0,
-            signature,
-            intervals,
-        },
+        None => {
+            let nearest = nearest_chord_shape(project, &notes);
+            HeldChordInfo {
+                notes,
+                name: "unclassified".to_string(),
+                exact: false,
+                shape: None,
+                nearest,
+                worst: 0.0,
+                signature,
+                intervals,
+            }
+        }
     })
 }
 
@@ -642,6 +754,12 @@ pub(crate) struct ChordWheel {
     pub(crate) pending: Option<(i32, Instant)>,
     /// Live centre figure for the hovered or selected chord.
     pub live: LiveChordFigure,
+    /// Screen rectangle of the open window.
+    pub(crate) window_rect: Option<egui::Rect>,
+    /// One-shot position applied on the next frame when the pair is tiled.
+    pub(crate) tile_pos: Option<egui::Pos2>,
+    /// Why Hold went off and who took the shared voices, shown for a few seconds.
+    pub(crate) hold_notice: Option<(String, std::time::Instant)>,
 }
 
 impl Default for ChordWheel {
@@ -663,6 +781,9 @@ impl Default for ChordWheel {
             held: None,
             pending: None,
             live: LiveChordFigure::default(),
+            window_rect: None,
+            tile_pos: None,
+            hold_notice: None,
         }
     }
 }
@@ -739,7 +860,8 @@ pub(super) fn paint_figure(
 
 impl NativeApp {
     /// Cmd+K and the Pattern toolbar's Chordomat button: open, close or switch
-    /// to the wheel from the chord library, closing the other centre windows.
+    /// to the wheel from the chord library. Snail Keys and Piano Keys stay
+    /// open beside it; the rhythm window and scale explorer still give way.
     pub(crate) fn toggle_chord_wheel(&mut self) {
         if self.chord_library.open {
             self.chord_library.open = false;
@@ -748,13 +870,38 @@ impl NativeApp {
             self.chord_wheel.open = !self.chord_wheel.open;
         }
         if self.chord_wheel.open {
-            self.drop_spiral_hold();
-            self.close_spiral();
             self.close_rhythm();
             self.scale_explorer.open = false;
             self.chord_library.open = false;
+            if self.spiral.open {
+                self.tile_pickers_pending = true;
+            }
         }
         self.chord_wheel.hover = -1;
+    }
+
+    /// Show a shape in Chordomat without writing it: select it and open the
+    /// wheel if it is closed, leaving the click that writes for the user. The
+    /// held-chord card's name in Snail Keys calls this.
+    pub(crate) fn show_shape_in_chord_wheel(&mut self, id: &str) {
+        let Some(shape) = chord_by_id(id) else {
+            return;
+        };
+        self.chord_wheel.selected = Some(shape.id.clone());
+        self.chord_wheel.hover = -1;
+        if !self.chord_wheel.open {
+            self.chord_wheel.open = true;
+            self.close_rhythm();
+            self.scale_explorer.open = false;
+            self.chord_library.open = false;
+            if self.spiral.open {
+                self.tile_pickers_pending = true;
+            }
+        }
+        self.status = format!(
+            "Chordomat: {} selected \u{2014} click the shape to write it at the cursor",
+            shape.name
+        );
     }
 
     /// The degree a chord picked at the cursor is built on: the note under the
@@ -816,9 +963,13 @@ impl NativeApp {
             return false;
         }
         msgs.extend(voice_msgs);
-        // Chord voices share the four audition tracks with Test Note.
+        // Chord voices share the four audition tracks with Test Note, Snail
+        // Keys and Piano Keys; taking them releases the other latches so
+        // their switches never lie about what sounds.
         self.stop_test_note();
         self.stop_chord_audition();
+        self.yield_spiral_audition("Chordomat");
+        self.yield_piano_audition("Chordomat");
         self.host.send(msgs);
         self.chord_wheel.audition = Some(ChordAudition {
             slot,
@@ -837,6 +988,8 @@ impl NativeApp {
     /// whatever preview is sounding.
     pub(crate) fn arm_chord_hold(&mut self, root: f64) {
         self.chord_wheel.hold = true;
+        // Arming Hold again clears the old handover note.
+        self.chord_wheel.hold_notice = None;
         self.chord_wheel.pending = None;
         let list = slots();
         let mut slot = if self.chord_wheel.hover >= 0 {
@@ -884,6 +1037,29 @@ impl NativeApp {
         self.stop_chord_audition();
         if was {
             self.status = "Hold off — the picker auditions only while you rest on a shape".into();
+        }
+    }
+
+    /// Give the shared audition voices to another picker: drop Hold and its
+    /// sound quietly, leaving the status line to the picker taking the voices.
+    /// When Hold was on, a short note in the window says who took the sound.
+    pub(crate) fn yield_chord_audition(&mut self, by: &str) {
+        if !self.chord_wheel.hold
+            && self.chord_wheel.held.is_none()
+            && self.chord_wheel.audition.is_none()
+        {
+            return;
+        }
+        let was_hold = self.chord_wheel.hold;
+        self.chord_wheel.hold = false;
+        self.chord_wheel.held = None;
+        self.chord_wheel.pending = None;
+        self.stop_chord_audition();
+        if was_hold {
+            self.chord_wheel.hold_notice = Some((
+                format!("{by} took the sound \u{2014} Hold is off"),
+                Instant::now(),
+            ));
         }
     }
 
@@ -1033,6 +1209,24 @@ impl NativeApp {
     }
 
     pub(crate) fn chord_wheel_window(&mut self, ctx: &egui::Context) {
+        // Opening the second picker, or FIT, places both windows together
+        // inside the screen before either is drawn.
+        if self.tile_pickers_pending && self.chord_wheel.open && self.spiral.open {
+            self.tile_pickers_pending = false;
+            // Use the sizes the windows really had last frame so the pair is
+            // clamped to the screen even when a window grew past the default.
+            let fallback = Vec2::new(772.0, 560.0);
+            let chord_size = self
+                .chord_wheel
+                .window_rect
+                .map(|r| r.size())
+                .unwrap_or(fallback);
+            let spiral_size = self.spiral.window_rect.map(|r| r.size()).unwrap_or(fallback);
+            let (a, b) = tile_picker_pair(ctx.screen_rect(), chord_size, spiral_size);
+            self.chord_wheel.tile_pos = Some(a);
+            self.spiral.tile_pos = Some(b);
+            ctx.request_repaint();
+        }
         if !self.chord_wheel.open {
             self.chord_wheel.pending = None;
             // Hold is a latch: a closed wheel keeps its chord sounding until
@@ -1052,7 +1246,11 @@ impl NativeApp {
         let mut live_active = false;
         let now = Instant::now();
         let default_pos = centered_window_pos(ctx.screen_rect(), Vec2::new(772.0, 560.0));
-        egui::Window::new("Chordomat")
+        let mut win = egui::Window::new("Chordomat");
+        if let Some(pos) = self.chord_wheel.tile_pos.take() {
+            win = win.current_pos(pos);
+        }
+        let win = win
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -1342,8 +1540,29 @@ impl NativeApp {
                                     {
                                         hold_toggled = true;
                                     }
+                                    if self.spiral.open
+                                        && pill_button(ui, "FIT", false, pal().accent)
+                                            .on_hover_text(
+                                                "Fit Chordomat and Snail Keys inside the screen",
+                                            )
+                                            .clicked()
+                                    {
+                                        self.tile_pickers_pending = true;
+                                        ctx.request_repaint();
+                                    }
                                 });
                             });
+                            // A short note when Snail Keys or Piano Keys took the
+                            // shared sound voices and Hold turned off by itself.
+                            if let Some((text, at)) = self.chord_wheel.hold_notice.clone() {
+                                let left = Duration::from_secs(4).saturating_sub(at.elapsed());
+                                if left > Duration::ZERO {
+                                    ui.label(RichText::new(text).size(10.0).color(pal().accent_2));
+                                    ctx.request_repaint_after(left);
+                                } else {
+                                    self.chord_wheel.hold_notice = None;
+                                }
+                            }
                             ui.add_space(2.0);
                             if let Some(shape) = &focus_shape {
                                 ui.label(RichText::new(&shape.name).size(25.0).color(pal().bright));
@@ -1490,6 +1709,9 @@ impl NativeApp {
                     ui.label(RichText::new(foot).size(10.0).color(pal().dim_2));
                 });
             });
+        if let Some(done) = win {
+            self.chord_wheel.window_rect = Some(done.response.rect);
+        }
         if hold_toggled {
             if self.chord_wheel.hold {
                 self.drop_chord_hold();
@@ -1498,6 +1720,9 @@ impl NativeApp {
             }
         }
         if open_library {
+            self.drop_piano();
+            self.drop_spiral_hold();
+            self.close_spiral();
             self.chord_wheel.open = false;
             self.chord_wheel.pending = None;
             if !self.chord_wheel.hold {
@@ -1554,6 +1779,37 @@ impl NativeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_pair_tiles_side_by_side_or_at_opposite_edges() {
+        let size = Vec2::new(772.0, 560.0);
+        // A wide screen holds both windows whole, side by side with no overlap.
+        let wide = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(1920.0, 1080.0));
+        let (chord, spiral) = tile_picker_pair(wide, size, size);
+        assert!(chord.x >= 12.0 && chord.y >= 12.0);
+        assert!(spiral.x >= chord.x + 772.0 + 8.0);
+        assert!(spiral.x + 772.0 <= wide.right() - 12.0 + 0.5);
+        assert!(chord.y + 560.0 <= wide.bottom() - 12.0 + 0.5);
+        assert!(spiral.y + 560.0 <= wide.bottom() - 12.0 + 0.5);
+        assert!((chord.y - spiral.y).abs() < 0.01, "side by side shares a top edge");
+        // Only height allows a stack.
+        let tall = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(1200.0, 1300.0));
+        let (chord, spiral) = tile_picker_pair(tall, size, size);
+        assert!((chord.x - spiral.x).abs() < 0.01);
+        assert!(spiral.y >= chord.y + 560.0 + 8.0);
+        assert!(spiral.y + 560.0 <= tall.bottom() - 12.0 + 0.5);
+        // A laptop screen fits neither: opposite edges, Snail Keys a titlebar
+        // lower, both inside the screen and both titlebars visible.
+        let small = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(1440.0, 900.0));
+        let (chord, spiral) = tile_picker_pair(small, size, size);
+        assert_eq!(chord.x, 12.0);
+        assert_eq!(spiral.x, 1440.0 - 772.0 - 12.0);
+        assert_eq!(chord.y, 176.0);
+        assert_eq!(spiral.y, 220.0);
+        assert!(spiral.y > chord.y, "the second titlebar sits below the first");
+        assert!(chord.y + 560.0 <= small.bottom() - 12.0 + 0.5);
+        assert!(spiral.y + 560.0 <= small.bottom() - 12.0 + 0.5);
+    }
 
     fn project_12() -> Project {
         Project {
@@ -1718,7 +1974,8 @@ mod tests {
         assert_ne!(inv.signature, maj.signature);
         assert!((inv.intervals[1].0 - 300.0).abs() < 1e-6);
 
-        // Unrecognized keys still get a figure and their actual intervals.
+        // Unrecognized keys still get a figure and their actual intervals, and
+        // keep the nearest Chordomat shape for the link back to the wheel.
         let odd = held_chord_info(&p, &[0.0, 1.0], 96).expect("two-note cluster");
         assert!(odd.shape.is_none());
         assert_eq!(odd.name, "unclassified");
@@ -1726,6 +1983,17 @@ mod tests {
         assert_eq!(odd.intervals.len(), 2);
         assert!((odd.intervals[1].0 - 100.0).abs() < 1e-6);
         assert_eq!(odd.signature.len(), 97);
+        assert!(
+            odd.nearest.as_ref().is_some_and(|s| chord_by_id(&s.id).is_some()),
+            "an unclassified chord still names the nearest shape"
+        );
+        // A classified chord carries no nearest fallback.
+        assert!(maj.nearest.is_none());
+        // Two held keys find a two-note shape when they spell one.
+        let fifth = held_chord_info(&p, &[0.0, 7.0], 96).expect("two-note fifth");
+        assert_eq!(fifth.name, "5");
+        let pair = nearest_chord_shape(&p, &[0.0, 6.0]).expect("nearest to a tritone");
+        assert_eq!(pair.id, "5");
 
         // Fewer than two sounding keys has no chord card.
         assert!(held_chord_info(&p, &[4.0], 96).is_none());

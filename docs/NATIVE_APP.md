@@ -151,7 +151,19 @@ Escape closes it. `--open FILE` skips the start screen.
   notes stay lit. Resting on a key for 220 ms auditions it through the cursor
   instrument; with HOLD off, clicking a key or pressing Shift+Enter writes it
   at the cursor, while `[` / `]` walk the spiral and `{` / `}` step an
-  octave.
+  octave. Chordomat, Snail Keys and Piano Keys can stay open together:
+  opening one does not close the others, clicking in any of their windows
+  leaves the rest open, and each keeps its own position, Hold and readout.
+  Opening the second picker fits Chordomat and Snail Keys inside the screen —
+  side by side when it holds both, stacked when only height allows, else
+  against opposite edges with Snail Keys a titlebar lower — and FIT in either
+  readout fits them again. All three share the four audition voices, so
+  auditioning or holding a sound in one turns the others' HOLD off so their
+  switches match what sounds, and the window that lost HOLD shows a short note
+  naming the picker that took the sound. With both pickers open, `[` / `]`
+  and `{` / `}` walk Snail Keys, arrows walk Chordomat, and Return commits
+  Snail Keys' held chord while its HOLD is on and picks the wheel's shape
+  otherwise. Escape closes all open pickers.
 
   HOLD builds a chord from held keys, up to four together. With HOLD on,
   resting on a key past the dwell adds it to the held set; clicking a key or
@@ -160,7 +172,10 @@ Escape closes it. `--open FILE` skips the start screen.
   shows a chord card: the held set's Lissajous signature, its shape name and
   mood when it matches a Chordomat shape (marked `≈` when near), or
   `unclassified` with the real intervals when it matches none. Every voice
-  lists its interval above the lowest key and the nearest just ratio. Return
+  lists its interval above the lowest key and the nearest just ratio. The name
+  on the card is a link back to Chordomat: clicking a named shape selects it
+  in Chordomat (opening the wheel if it is closed), and clicking an
+  unclassified chord's name opens the nearest shape. Return
   commits the held keys as one chord cell on the cursor track at the cursor
   row: the lowest key goes in the note column, the other voices stack in that
   track's pitch columns, the track's voice count rises to fit, and the cursor
@@ -173,8 +188,22 @@ Escape closes it. `--open FILE` skips the start screen.
   at the pattern end. Every note and every chord voice stays on the selected
   track. Arrow keys and tracker typing still edit the pattern behind the
   window; REC writes whatever the hover rests on at the playhead while the
-  transport runs. `Cmd+J` or Escape closes it; closing with HOLD on leaves its
-  keys sounding, and HOLD off or Stop releases them.
+  transport runs, and with HOLD on it writes the whole held chord at the
+  playhead each time the held set changes. `Cmd+J` or Escape closes it;
+  closing with HOLD on leaves its keys sounding, and HOLD off or Stop releases
+  them.
+- **Piano Keys**: `Cmd+I`, the Pattern menu or the keyboard icon button in the
+  Pattern toolbar opens Daruma's on-screen piano: two octaves of the tuning
+  plus the top root, with black keys at the tuning's nearest piano cents and
+  an overview strip of ten octaves above. Mouse mode plays with the pointer;
+  Computer Keys mode plays Z–M and Q–U, with − and = stepping the shared
+  octave. Repeat retriggers held keys once per row, Hold latches keys, Sustain
+  keeps released keys ringing, Velocity and Velocity Variation set the
+  loudness, and REC writes the held keys at the playhead (one note or one
+  chord cell, Velocity in the volume column, the shared Length as the gate).
+  Piano Keys stays open beside Chordomat and Snail Keys and shares the four
+  audition voices with them; when another window takes the sound, Hold turns
+  off and the footer names the picker that took it.
 - **Euclidean generator**: `Cmd+E` or Pattern → Euclidean Generator… opens the
   Euclid tab of the shared rhythm window. Each line picks a track, pulses,
   steps, rotation, a note name or degree and a velocity; its preview shows the

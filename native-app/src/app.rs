@@ -10,6 +10,7 @@ mod keymap;
 mod menu;
 mod midi;
 mod panels;
+mod pianokeys;
 mod rhythm;
 mod roll;
 mod sampler;
@@ -986,6 +987,10 @@ pub(crate) struct NativeApp {
     pub(crate) picker_rec: bool,
     pub(crate) scale_explorer: scale::ScaleExplorer,
     pub(crate) spiral: spiral::SpiralState,
+    /// Set when Chordomat and Snail Keys should be tiled together on the next
+    /// frame: the second picker opening, or FIT in either window.
+    pub(crate) tile_pickers_pending: bool,
+    pub(crate) piano: pianokeys::PianoState,
     pub(crate) rhythm: rhythm::RhythmState,
     pub(crate) euclid_lines: Vec<crate::generative::EuclidUiLine>,
     pub(crate) generator: Option<crate::generative::GenerativeOptions>,
@@ -1169,6 +1174,8 @@ impl NativeApp {
             picker_rec: false,
             scale_explorer: scale::ScaleExplorer::default(),
             spiral: spiral::SpiralState::default(),
+            tile_pickers_pending: false,
+            piano: pianokeys::PianoState::default(),
             rhythm: rhythm::RhythmState::default(),
             euclid_lines,
             generator,
@@ -1212,6 +1219,7 @@ impl NativeApp {
     fn restore(&mut self, snap: Value) {
         self.release_picker_holds();
         self.close_spiral();
+        self.close_piano();
         self.rhythm.open = false;
         self.scale_explorer.open = false;
         self.stop_roll_audition();
@@ -1585,6 +1593,7 @@ impl NativeApp {
         self.chord_wheel.audition = None;
         self.lissajous_windows.clear();
         self.close_spiral();
+        self.drop_piano();
         self.rhythm.open = false;
         self.scale_explorer.open = false;
         self.host_samples_sent = false;
@@ -1856,6 +1865,11 @@ impl NativeApp {
         self.spiral.hold = false;
         self.spiral.held.clear();
         self.stop_spiral_audition();
+        self.hush_piano();
+        // Stop is not another picker taking the voices, so no handover note stays.
+        self.chord_wheel.hold_notice = None;
+        self.spiral.hold_notice = None;
+        self.piano.hold_notice = None;
     }
 
     pub(crate) fn stop(&mut self) {
@@ -2905,6 +2919,26 @@ impl NativeApp {
     // ------------------------------------------------------------- keyboard
 
     pub(crate) fn handle_keys(&mut self, ctx: &egui::Context) {
+        // Release held computer keys even while a modal sheet owns the
+        // keyboard, so a key let go behind the sheet cannot stay sounding.
+        if self.piano.open {
+            let mut released: Vec<egui::Key> = Vec::new();
+            ctx.input(|input| {
+                for event in &input.events {
+                    if let egui::Event::Key {
+                        key,
+                        pressed: false,
+                        ..
+                    } = event
+                    {
+                        released.push(*key);
+                    }
+                }
+            });
+            for key in released {
+                self.piano_key_release(key);
+            }
+        }
         if self.show_welcome {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.show_welcome = false;
@@ -2940,7 +2974,8 @@ impl NativeApp {
             }
             return;
         }
-        let mut presses: Vec<(egui::Key, egui::Modifiers)> = Vec::new();
+        let mut presses: Vec<(egui::Key, egui::Modifiers, bool)> = Vec::new();
+        let mut releases: Vec<egui::Key> = Vec::new();
         let (mut block_copy, mut block_cut, mut block_paste) = (false, false, false);
         ctx.input(|input| {
             for event in &input.events {
@@ -2949,8 +2984,14 @@ impl NativeApp {
                         key,
                         pressed: true,
                         modifiers,
+                        repeat,
                         ..
-                    } => presses.push((*key, *modifiers)),
+                    } => presses.push((*key, *modifiers, *repeat)),
+                    egui::Event::Key {
+                        key,
+                        pressed: false,
+                        ..
+                    } => releases.push(*key),
                     // egui-winit reports clipboard shortcuts as these events,
                     // not as Key presses.
                     egui::Event::Copy => block_copy = true,
@@ -2960,23 +3001,44 @@ impl NativeApp {
                 }
             }
         });
-        if presses.is_empty() && !block_copy && !block_cut && !block_paste {
+        if presses.is_empty()
+            && releases.is_empty()
+            && !block_copy
+            && !block_cut
+            && !block_paste
+        {
             return;
         }
         // F1 opens the Guide from any tab, text field or open tool, as the
         // macOS menu shortcut does. Pressing it again keeps the Guide open.
-        if presses.iter().any(|(key, _)| *key == egui::Key::F1) {
+        if presses.iter().any(|(key, _, _)| *key == egui::Key::F1) {
             self.close_floating_windows();
             self.show_welcome = false;
             self.welcome_pending = None;
             self.show_guide = true;
             return;
         }
+        if self.piano.open {
+            for key in &releases {
+                self.piano_key_release(*key);
+            }
+        }
+        if presses.iter().any(|(key, _, _)| *key == egui::Key::Escape) && self.piano.open {
+            self.close_piano();
+            // Escape closes every open picker, as it does on the web: the
+            // chord wheel and Snail Keys blocks below still see this press.
+            if !self.chord_wheel.open && !self.spiral.open {
+                return;
+            }
+        }
         if self.rhythm.open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.close_rhythm();
             return;
         }
         if ctx.wants_keyboard_input() {
+            if self.piano.open {
+                self.piano_release_keys();
+            }
             return;
         }
         if self.pattern_block_active() {
@@ -2990,7 +3052,7 @@ impl NativeApp {
                 self.paste_selection();
             }
         }
-        for (key, mods) in presses {
+        for (key, mods, repeat) in presses {
             if mods.command {
                 // Pattern block keys: copy, cut, paste, select all and the
                 // block duplicate. They wait while a sheet or floating tool is
@@ -3038,11 +3100,30 @@ impl NativeApp {
                     egui::Key::Num5 => self.tab = Tab::Studio,
                     egui::Key::K => self.toggle_chord_wheel(),
                     egui::Key::J => self.toggle_spiral(),
+                    egui::Key::I => self.toggle_piano_keys(),
                     egui::Key::E => self.toggle_rhythm(rhythm::RhythmTab::Euclid),
                     egui::Key::G => self.toggle_rhythm(rhythm::RhythmTab::PolyMetatron),
                     _ => {}
                 }
                 continue;
+            }
+            if self.piano.open && !mods.alt {
+                if self.piano.mode == pianokeys::PianoMode::Keys && !mods.shift {
+                    if key == egui::Key::Minus {
+                        self.piano_set_octave(self.octave - 1, ctx);
+                        continue;
+                    }
+                    if key == egui::Key::Equals {
+                        self.piano_set_octave(self.octave + 1, ctx);
+                        continue;
+                    }
+                    if key_semitone(key).is_some() {
+                        if !repeat {
+                            self.piano_key_press(key, ctx);
+                        }
+                        continue;
+                    }
+                }
             }
             if self.rhythm.open {
                 if key == egui::Key::Escape {
@@ -3065,13 +3146,32 @@ impl NativeApp {
                 continue;
             }
             if self.chord_wheel.open {
+                // Snail Keys can stay open beside Chordomat. Arrow keys always
+                // walk the wheel; Return belongs to Snail Keys while its Hold
+                // latch is on (to commit the held chord) and Shift+Enter is
+                // always Snail Keys'. With Snail Keys open, keys the wheel does
+                // not use fall through so the spiral and the pattern still work.
+                let mut consumed = false;
                 match key {
                     egui::Key::Escape => {
                         self.chord_wheel.open = false;
+                        if self.spiral.open {
+                            self.close_spiral();
+                        }
+                        consumed = true;
                     }
-                    egui::Key::ArrowRight | egui::Key::ArrowDown => self.chord_wheel.step_hover(1),
-                    egui::Key::ArrowLeft | egui::Key::ArrowUp => self.chord_wheel.step_hover(-1),
-                    egui::Key::Enter => {
+                    egui::Key::ArrowRight | egui::Key::ArrowDown => {
+                        self.chord_wheel.step_hover(1);
+                        consumed = true;
+                    }
+                    egui::Key::ArrowLeft | egui::Key::ArrowUp => {
+                        self.chord_wheel.step_hover(-1);
+                        consumed = true;
+                    }
+                    egui::Key::Enter
+                        if !mods.shift && !(self.spiral.open && self.spiral.hold) =>
+                    {
+                        consumed = true;
                         if let Some(pick) = self.chord_wheel.hover_id() {
                             if self.chord_wheel.hold {
                                 if pick.is_some() {
@@ -3090,7 +3190,9 @@ impl NativeApp {
                     }
                     _ => {}
                 }
-                continue;
+                if consumed || !self.spiral.open {
+                    continue;
+                }
             }
             if self.spiral.open {
                 if key == egui::Key::Escape {
@@ -3952,6 +4054,7 @@ impl eframe::App for NativeApp {
                 self.host_failed_chord_audition(ctx);
                 self.release_picker_holds();
                 self.close_spiral();
+                self.close_piano();
                 self.rhythm.open = false;
                 self.scale_explorer.open = false;
                 self.finish_midi_take();
@@ -4049,6 +4152,7 @@ impl eframe::App for NativeApp {
         self.tuning_editor_window(ctx);
         self.scale_explorer_window(ctx);
         self.spiral_window(ctx);
+        self.piano_window(ctx);
         self.rhythm_window(ctx);
         if self.show_welcome {
             self.welcome_overlay(ctx);

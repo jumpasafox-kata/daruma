@@ -532,8 +532,8 @@ mod tests {
             "Transpose Up an Octave", "Follow Playhead", "Loop Song", "Loop Pattern",
             "Modulation Matrix", "Plugin Parameters…", "Test Note", "Plugin Browser…",
             "Minimize", "Zoom", "Toggle Full Screen", "Bring All to Front", "Guide",
-            "Tuning Editor…", "Scale Explorer…", "Snail Keys", "Euclidean Generator…",
-            "PolyMetatron…",
+            "Tuning Editor…", "Scale Explorer…", "Snail Keys", "Piano Keys",
+            "Euclidean Generator…", "PolyMetatron…",
         ];
         for locale in [Locale::Ru, Locale::Zh, Locale::Es, Locale::Fr, Locale::Ar] {
             let map = &catalogs().maps[locale.index()];

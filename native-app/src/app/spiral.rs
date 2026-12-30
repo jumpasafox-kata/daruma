@@ -61,6 +61,12 @@ pub(crate) struct SpiralState {
     hold_holdoff: Option<usize>,
     pointer_pos: Option<Pos2>,
     hover_from_pointer: bool,
+    /// Screen rectangle of the open window.
+    pub(crate) window_rect: Option<egui::Rect>,
+    /// One-shot position applied on the next frame when the pair is tiled.
+    pub(crate) tile_pos: Option<Pos2>,
+    /// Why Hold went off and who took the shared voices, shown for a few seconds.
+    pub(crate) hold_notice: Option<(String, Instant)>,
     /// Canvas rectangle from the last frame, for headless pointer tests.
     #[cfg(test)]
     pub(crate) last_rect: Option<Rect>,
@@ -80,6 +86,9 @@ impl Default for SpiralState {
             hold_holdoff: None,
             pointer_pos: None,
             hover_from_pointer: false,
+            window_rect: None,
+            tile_pos: None,
+            hold_notice: None,
             #[cfg(test)]
             last_rect: None,
         }
@@ -216,11 +225,11 @@ impl NativeApp {
         }
         self.close_rhythm();
         self.scale_explorer.open = false;
-        self.drop_chord_hold();
-        self.chord_wheel.open = false;
-        self.chord_wheel.hover = -1;
         self.chord_library.open = false;
         self.spiral.open = true;
+        if self.chord_wheel.open {
+            self.tile_pickers_pending = true;
+        }
         self.spiral.hover = None;
         self.spiral.hold_holdoff = None;
         self.spiral.pointer_pos = None;
@@ -264,7 +273,7 @@ impl NativeApp {
 
     /// Send one sounding audition for `degrees` on the audition voices,
     /// replacing whatever was sounding. Shared by the hover preview and Hold.
-    fn send_spiral_audition(&mut self, key: usize, since: Instant, degrees: &[f64]) -> bool {
+    pub(crate) fn send_spiral_audition(&mut self, key: usize, since: Instant, degrees: &[f64]) -> bool {
         let inst = self.instrument;
         if inst >= self.project.instrument_count() || degrees.is_empty() {
             return false;
@@ -286,8 +295,12 @@ impl NativeApp {
             return false;
         }
         msgs.extend(voice_msgs);
+        // Shared with Chordomat and Piano Keys: taking the four audition
+        // voices drops their Hold latches quietly so their switches match
+        // what sounds, and each window names who took the sound.
         self.stop_test_note();
-        self.stop_chord_audition();
+        self.yield_chord_audition("Snail Keys");
+        self.yield_piano_audition("Snail Keys");
         self.host.send(msgs);
         self.spiral.audition = Some(SpiralAudition {
             key,
@@ -320,8 +333,10 @@ impl NativeApp {
             self.spiral.audition = None;
             return;
         }
+        // With Hold on, REC writes the whole held chord at the playhead, not
+        // just the key that was added.
         if record && self.picker_rec && self.playing {
-            self.record_spiral_note(degree);
+            self.record_spiral_held_chord();
         }
     }
 
@@ -336,6 +351,8 @@ impl NativeApp {
         }
         self.stop_spiral_audition();
         self.spiral.hold = true;
+        // Arming Hold again clears the old handover note.
+        self.spiral.hold_notice = None;
         self.spiral.held.clear();
         self.spiral.hold_dwell = None;
         self.spiral.hold_holdoff = None;
@@ -369,6 +386,30 @@ impl NativeApp {
         self.stop_spiral_audition();
         if was {
             self.status = "Hold off — Snail Keys audition only while you rest on a key".into();
+        }
+    }
+
+    /// Give the shared audition voices to another picker: drop Hold and its
+    /// sound quietly, leaving the status line to the picker taking the voices.
+    /// When Hold was on, a short note in the window says who took the sound.
+    pub(crate) fn yield_spiral_audition(&mut self, by: &str) {
+        if !self.spiral.hold
+            && self.spiral.held.is_empty()
+            && self.spiral.audition.is_none()
+        {
+            return;
+        }
+        let was_hold = self.spiral.hold;
+        self.spiral.hold = false;
+        self.spiral.held.clear();
+        self.spiral.hold_dwell = None;
+        self.spiral.hold_holdoff = None;
+        self.stop_spiral_audition();
+        if was_hold {
+            self.spiral.hold_notice = Some((
+                format!("{by} took the sound \u{2014} Hold is off"),
+                Instant::now(),
+            ));
         }
     }
 
@@ -450,6 +491,11 @@ impl NativeApp {
         let degrees = self.spiral.held.clone();
         if !self.send_spiral_audition(key, Instant::now(), &degrees) {
             self.spiral.audition = None;
+        }
+        // REC with Hold on writes the held keys together at the playhead each
+        // time the held set changes, like the piano's held-chord recording.
+        if self.picker_rec && self.playing {
+            self.record_spiral_held_chord();
         }
     }
 
@@ -543,6 +589,70 @@ impl NativeApp {
         self.status = format!("Note {label} \u{2192} row {r} \u{b7} Cmd+Z to undo");
         self.advance_row();
         true
+    }
+
+    /// With REC armed and the transport running, write the held keys together
+    /// as one chord cell on the selected track at the playhead.
+    fn record_spiral_held_chord(&mut self) {
+        if !self.picker_rec || !self.playing {
+            return;
+        }
+        let Some(row) = self.pattern_playhead() else {
+            return;
+        };
+        if self.project.pattern_count() == 0 {
+            return;
+        }
+        let tracks = self.project.track_count(self.pattern);
+        if tracks == 0 || self.cursor_track >= tracks {
+            return;
+        }
+        let mut notes = self.spiral.held.clone();
+        notes.retain(|d| d.is_finite() && *d >= 0.0);
+        notes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        notes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        if notes.is_empty() {
+            return;
+        }
+        let (p, tr) = (self.pattern, self.cursor_track);
+        let rows = self.project.pattern_rows(p);
+        let len = self
+            .chord_wheel
+            .write
+            .length
+            .ticks(self.project.speed(), rows.saturating_sub(row));
+        let prev_inst = self.project.cell_inst(p, row, tr);
+        self.push_undo();
+        let written = self.project.set_chord_cell(
+            p,
+            row,
+            tr,
+            &notes,
+            self.instrument as u64,
+            len,
+        );
+        if written == 0 {
+            self.undo.pop();
+            return;
+        }
+        if let Some(inst) = prev_inst {
+            self.project.set_cell_inst(p, row, tr, Some(inst));
+        }
+        self.dirty = true;
+        let t = self.project.tuning();
+        let what = if written == 1 {
+            format!("Recorded {}", note_label(&t, notes[0], self.notation))
+        } else {
+            match held_chord_info(&self.project, &notes, 96) {
+                Some(info) if info.shape.is_some() => format!(
+                    "Recorded {}{} chord",
+                    if info.exact { "" } else { "\u{2248}" },
+                    info.name
+                ),
+                _ => format!("Recorded {written} voices"),
+            }
+        };
+        self.status = format!("{what} \u{b7} row {row:02X} \u{b7} Cmd+Z to undo");
     }
 
     fn record_spiral_note(&mut self, degree: f64) {
@@ -725,7 +835,11 @@ impl NativeApp {
         }
         let mut open = true;
         let default_pos = centered_window_pos(ctx.screen_rect(), Vec2::new(772.0, 560.0));
-        egui::Window::new("Snail Keys")
+        let mut win = egui::Window::new("Snail Keys");
+        if let Some(pos) = self.spiral.tile_pos.take() {
+            win = win.current_pos(pos);
+        }
+        let win = win
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -901,9 +1015,9 @@ impl NativeApp {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if pill_button(ui, "REC", self.picker_rec, c.accent)
                                         .on_hover_text(if self.picker_rec {
-                                            "Recording the hovered key at the playhead — click to stop"
+                                            "Recording the hovered key or held chord at the playhead — click to stop"
                                         } else {
-                                            "Record the hovered key at the playhead while the transport runs"
+                                            "Record the hovered key or held chord at the playhead while the transport runs"
                                         })
                                         .clicked()
                                     {
@@ -919,8 +1033,29 @@ impl NativeApp {
                                     {
                                         hold_toggled = true;
                                     }
+                                    if self.chord_wheel.open
+                                        && pill_button(ui, "FIT", false, c.accent)
+                                            .on_hover_text(
+                                                "Fit Chordomat and Snail Keys inside the screen",
+                                            )
+                                            .clicked()
+                                    {
+                                        self.tile_pickers_pending = true;
+                                        ctx.request_repaint();
+                                    }
                                 });
                             });
+                            // A short note when Chordomat or Piano Keys took the
+                            // shared sound voices and Hold turned off by itself.
+                            if let Some((text, at)) = self.spiral.hold_notice.clone() {
+                                let left = Duration::from_secs(4).saturating_sub(at.elapsed());
+                                if left > Duration::ZERO {
+                                    ui.label(RichText::new(text).size(10.0).color(c.accent_2));
+                                    ctx.request_repaint_after(left);
+                                } else {
+                                    self.spiral.hold_notice = None;
+                                }
+                            }
                             ui.add_space(2.0);
                             let root_line = match focus {
                                 Some(k) => {
@@ -1098,6 +1233,11 @@ impl NativeApp {
                                     .show(ui, |ui| {
                                         ui.set_min_width(244.0);
                                         ui.spacing_mut().item_spacing.y = 4.0;
+                                        // The name is the bridge back to Chordomat:
+                                        // a classified chord opens its own shape
+                                        // there, and an unclassified one opens the
+                                        // nearest shape.
+                                        let link = info.shape.clone().or_else(|| info.nearest.clone());
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 RichText::new("HELD CHORD")
@@ -1106,22 +1246,44 @@ impl NativeApp {
                                                     .extra_letter_spacing(1.0),
                                             );
                                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "{}{}",
-                                                        if approx { "\u{2248}" } else { "" },
-                                                        info.name
-                                                    ))
-                                                    .size(13.0)
-                                                    .strong()
-                                                    .color(if approx {
-                                                        c.accent
-                                                    } else if info.shape.is_some() {
-                                                        c.bright
-                                                    } else {
-                                                        c.accent
-                                                    }),
-                                                );
+                                                let resp = ui
+                                                    .add(
+                                                        egui::Label::new(
+                                                            RichText::new(format!(
+                                                                "{}{}",
+                                                                if approx { "\u{2248}" } else { "" },
+                                                                info.name
+                                                            ))
+                                                            .size(13.0)
+                                                            .strong()
+                                                            .color(if approx {
+                                                                c.accent
+                                                            } else if info.shape.is_some() {
+                                                                c.bright
+                                                            } else {
+                                                                c.accent
+                                                            }),
+                                                        )
+                                                        .sense(Sense::click()),
+                                                    );
+                                                let resp = if let Some(t) = &link {
+                                                    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                        .on_hover_text(if info.shape.is_some() {
+                                                            format!("Show {} in Chordomat", t.name)
+                                                        } else {
+                                                            format!(
+                                                                "Open the nearest shape, {}, in Chordomat",
+                                                                t.name
+                                                            )
+                                                        })
+                                                } else {
+                                                    resp
+                                                };
+                                                if resp.clicked() {
+                                                    if let Some(t) = &link {
+                                                        self.show_shape_in_chord_wheel(&t.id);
+                                                    }
+                                                }
                                             });
                                         });
                                         ui.horizontal(|ui| {
@@ -1204,10 +1366,15 @@ impl NativeApp {
                                         );
                                         ui.label(
                                             RichText::new(format!(
-                                                "Return writes {} voice{} at the cursor \u{b7} length {}",
+                                                "Return writes {} voice{} at the cursor \u{b7} length {}{}",
                                                 info.notes.len(),
                                                 if info.notes.len() == 1 { "" } else { "s" },
-                                                self.chord_wheel.write.length.label()
+                                                self.chord_wheel.write.length.label(),
+                                                if link.is_some() {
+                                                    " \u{b7} click the name for Chordomat"
+                                                } else {
+                                                    ""
+                                                }
                                             ))
                                             .size(9.0)
                                             .color(c.dim),
@@ -1273,6 +1440,9 @@ impl NativeApp {
                     ui.label(RichText::new(foot).size(10.0).color(pal().dim_2));
                 });
             });
+        if let Some(done) = win {
+            self.spiral.window_rect = Some(done.response.rect);
+        }
         if !open {
             self.close_spiral();
             return;
@@ -1345,6 +1515,192 @@ mod tests {
         assert!(layout_spiral(&t, state.origin)
             .iter()
             .any(|k| (k.degree - 91.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn chordomat_and_snail_keys_stay_open_and_keep_their_keys() {
+        let (mut app, ctx) = spiral_test_app();
+        app.toggle_chord_wheel();
+        assert!(app.chord_wheel.open && app.spiral.open);
+        // Bracket keys still walk the spiral while the wheel is open.
+        app.spiral.hover = Some(0);
+        press(&mut app, &ctx, vec![key_event(egui::Key::CloseBracket, egui::Modifiers::NONE)]);
+        assert!(app.chord_wheel.open && app.spiral.open);
+        assert_eq!(app.spiral.hover, Some(1));
+        // Return with Hold on commits Snail Keys' hovered key and leaves the
+        // wheel open; it does not also pick a wheel shape.
+        app.spiral.hover = Some(4);
+        press(&mut app, &ctx, vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert!(app.chord_wheel.open, "the wheel stays open during a spiral commit");
+        assert_eq!(app.cursor_row, 1);
+        assert_eq!(app.project.cell_notes(0, 0, 0), vec![4.0]);
+        // Escape closes both open pickers, as it does on the web.
+        press(&mut app, &ctx, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(!app.chord_wheel.open && !app.spiral.open);
+        app.toggle_chord_wheel();
+        app.toggle_spiral();
+        // Toggling the wheel closed leaves Snail Keys open.
+        app.toggle_chord_wheel();
+        assert!(!app.chord_wheel.open && app.spiral.open);
+        // Piano Keys stays open beside Snail Keys instead of closing it, and
+        // Chordomat opens beside both.
+        app.toggle_piano_keys();
+        assert!(app.piano.open && app.spiral.open && !app.chord_wheel.open);
+        app.toggle_chord_wheel();
+        assert!(app.piano.open && app.spiral.open && app.chord_wheel.open);
+        // Escape closes all three open pickers, as it does on the web.
+        press(&mut app, &ctx, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(!app.piano.open && !app.chord_wheel.open && !app.spiral.open);
+    }
+
+    #[test]
+    fn piano_and_pickers_hand_the_shared_voices_over_with_a_note() {
+        let (mut app, ctx) = spiral_test_app();
+        app.piano.open = true;
+        app.piano.hold = true;
+        assert!(app.send_chord_audition(1, Instant::now(), 0.0));
+        assert!(!app.piano.hold, "Chordomat takes the voices from the piano");
+        let note = app
+            .piano
+            .hold_notice
+            .as_ref()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        assert!(note.contains("Chordomat took the sound"), "notice was {note}");
+        // Playing a piano key takes the voices from Snail Keys and notes it.
+        // Arming Hold again clears the old handover note first.
+        app.spiral.hold = true;
+        app.spiral.held = vec![0.0];
+        let base = app.octave as f64 * app.project.degrees_per_octave();
+        app.piano_set_hold(true, &ctx);
+        app.piano_start_down(base, &ctx);
+        assert!(!app.spiral.hold);
+        let note = app
+            .spiral
+            .hold_notice
+            .as_ref()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        assert!(note.contains("Piano Keys took the sound"), "notice was {note}");
+        assert!(app.piano.hold_notice.is_none());
+        // Piano Hold goes off when Snail Keys takes the voices back.
+        assert!(app.send_spiral_audition(0, Instant::now(), &[0.0]));
+        assert!(!app.piano.hold);
+        let note = app
+            .piano
+            .hold_notice
+            .as_ref()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        assert!(note.contains("Snail Keys took the sound"), "notice was {note}");
+    }
+
+    #[test]
+    fn rearming_hold_clears_the_handover_note() {
+        let (mut app, _ctx) = spiral_test_app();
+        app.spiral.hold = false;
+        app.spiral.held.clear();
+        app.spiral.hold_notice = Some((
+            "Chordomat took the sound - Hold is off".into(),
+            Instant::now(),
+        ));
+        app.set_spiral_hold(true);
+        assert!(app.spiral.hold, "Hold arms again");
+        assert!(
+            app.spiral.hold_notice.is_none(),
+            "arming Snail Keys Hold clears the old note"
+        );
+        app.chord_wheel.hold = false;
+        app.chord_wheel.held = None;
+        app.chord_wheel.audition = None;
+        app.chord_wheel.hold_notice = Some((
+            "Snail Keys took the sound - Hold is off".into(),
+            Instant::now(),
+        ));
+        app.arm_chord_hold(0.0);
+        assert!(app.chord_wheel.hold, "Hold arms again");
+        assert!(
+            app.chord_wheel.hold_notice.is_none(),
+            "arming Chordomat Hold clears the old note"
+        );
+    }
+
+    #[test]
+    fn held_chord_records_live_at_the_playhead() {
+        use crate::model::RowMark;
+        let (mut app, _ctx) = spiral_test_app();
+        app.playing = true;
+        app.play_started = Some(Instant::now());
+        app.marks = vec![RowMark {
+            frame: 0,
+            order: 0,
+            row: 0,
+        }];
+        app.picker_rec = true;
+        app.chord_wheel.write.length = NoteLength::Two;
+        app.toggle_spiral_held(0.0, 0);
+        assert_eq!(app.project.cell_notes(0, 0, 0), vec![0.0]);
+        app.toggle_spiral_held(4.0, 4);
+        assert_eq!(app.project.cell_notes(0, 0, 0), vec![0.0, 4.0]);
+        app.toggle_spiral_held(7.0, 7);
+        assert_eq!(app.project.cell_notes(0, 0, 0), vec![0.0, 4.0, 7.0]);
+        let rows = app.project.pattern_rows(0);
+        let expected = NoteLength::Two
+            .ticks(app.project.speed(), rows)
+            .unwrap();
+        assert_eq!(app.project.cell_value(0, 0, 0).unwrap()["len"], json!(expected));
+        assert!(
+            app.status.contains("Recorded") && app.status.contains("chord"),
+            "status was {}",
+            app.status
+        );
+        // With the transport stopped nothing is written and the cursor stays put.
+        app.playing = false;
+        app.toggle_spiral_held(12.0, 12);
+        assert_eq!(app.cursor_row, 0);
+        assert_eq!(app.project.cell_notes(0, 0, 0), vec![0.0, 4.0, 7.0]);
+    }
+
+    #[test]
+    fn held_name_opens_the_shape_in_chordomat() {
+        let (mut app, _ctx) = spiral_test_app();
+        assert!(!app.chord_wheel.open);
+        app.show_shape_in_chord_wheel("min");
+        assert!(app.chord_wheel.open && app.spiral.open);
+        assert_eq!(app.chord_wheel.selected.as_deref(), Some("min"));
+        assert!(app.tile_pickers_pending, "the newly opened pair is tiled");
+    }
+
+    #[test]
+    fn held_auditions_yield_shared_voices_to_the_other_picker() {
+        let (mut app, _ctx) = spiral_test_app();
+        app.spiral.held = vec![0.0, 4.0];
+        assert!(app.spiral.hold);
+        assert!(app.send_chord_audition(1, Instant::now(), 0.0));
+        assert!(!app.spiral.hold, "taking the voices turns Snail Keys Hold off");
+        assert!(app.spiral.held.is_empty());
+        assert!(app.chord_wheel.audition.is_some());
+        let note = app
+            .spiral
+            .hold_notice
+            .as_ref()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        assert!(note.contains("Chordomat took the sound"), "notice was {note}");
+        app.chord_wheel.hold = true;
+        app.chord_wheel.held = Some(1);
+        assert!(app.send_spiral_audition(0, Instant::now(), &[0.0]));
+        assert!(!app.chord_wheel.hold, "taking the voices turns Chordomat Hold off");
+        assert!(app.chord_wheel.held.is_none());
+        assert!(app.chord_wheel.audition.is_none());
+        assert!(app.spiral.audition.is_some());
+        let note = app
+            .chord_wheel
+            .hold_notice
+            .as_ref()
+            .map(|(s, _)| s.clone())
+            .unwrap_or_default();
+        assert!(note.contains("Snail Keys took the sound"), "notice was {note}");
     }
 
     #[test]
@@ -1538,21 +1894,24 @@ mod tests {
     }
 
     #[test]
-    fn picker_windows_stay_exclusive_and_pattern_toolbar_renders_icons() {
+    fn picker_windows_share_the_screen_and_pattern_toolbar_renders_icons() {
         let (mut app, ctx) = spiral_test_app();
         app.spiral.open = false;
         app.spiral.hold = false;
         app.toggle_spiral();
         assert!(app.spiral.open);
+        // Chordomat and Snail Keys can be open at the same time; toggling one
+        // closed leaves the other open.
+        app.toggle_chord_wheel();
+        assert!(app.chord_wheel.open && app.spiral.open);
+        app.toggle_chord_wheel();
+        assert!(!app.chord_wheel.open && app.spiral.open);
+        // The rhythm window is a modal sheet and still closes the pickers.
         app.toggle_rhythm(rhythm::RhythmTab::PolyMetatron);
         assert!(app.rhythm.open && app.rhythm.tab == rhythm::RhythmTab::PolyMetatron);
-        assert!(!app.spiral.open);
+        assert!(!app.spiral.open && !app.chord_wheel.open);
         app.toggle_spiral();
         assert!(app.spiral.open && !app.rhythm.open);
-        app.toggle_chord_wheel();
-        assert!(app.chord_wheel.open && !app.spiral.open);
-        app.toggle_chord_wheel();
-        assert!(!app.chord_wheel.open);
         // The same headless frame runs the Pattern toolbar with all three
         // icon buttons without a panic in either paint path.
         let input = egui::RawInput {

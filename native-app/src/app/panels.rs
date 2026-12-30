@@ -1189,6 +1189,7 @@ impl NativeApp {
                 Act::Notation(notation) => self.set_notation(notation),
                 Act::Column(notation) => self.toggle_notation_column(notation),
                 Act::ExploreScale => {
+                    self.drop_piano();
                     self.drop_spiral_hold();
                     self.close_spiral();
                     self.close_rhythm();
@@ -1338,6 +1339,9 @@ impl NativeApp {
                 )
                 .clicked()
             {
+                self.drop_piano();
+                self.drop_spiral_hold();
+                self.close_spiral();
                 self.chord_wheel.open = false;
                 self.chord_wheel.hover = -1;
                 if !self.chord_wheel.hold {
@@ -1752,6 +1756,7 @@ impl NativeApp {
                                 ("First column / More note columns", "Tuning card: pick the spelling of the first note column and add columns read beside it; hover a note cell for its pitch, chord and cents"),
                                 ("Tuning Editor… / Scale Explorer…", "Pattern menu or Tuning card: author and save a tuning; list every degree with its ratio, 12-TET gap and maqam name"),
                                 ("Cmd+J / Snail Keys", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, HOLD sustains rested-on or clicked keys (up to four), REC records at the playhead, arrows and typing still edit the pattern, Esc closes"),
+                                ("Cmd+I / Piano Keys", "On-screen piano keys for the loaded tuning: two octaves plus the top root. Mouse plays by click or drag; Computer Keys plays Z–M and Q–U, − / = change octave. Repeat retriggers held keys once per row, Hold latches keys, Sustain is a pedal, Velocity and Velocity Variation set loudness, and REC writes held keys at the playhead with velocity in the volume column. Esc closes"),
                                 ("Cmd+E / Euclidean Generator…", "Euclid tab of the rhythm window: pulses over steps on each track line; Fill pattern replaces the notes on each line's track"),
                                 ("Cmd+G / PolyMetatron…", "PolyMetatron tab: seed, bars, density, evolution, generative intro, breakbeats and Add to order; Write pattern adds a new pattern"),
                             ],

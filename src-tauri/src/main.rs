@@ -1019,6 +1019,13 @@ fn build_menu_with(
         true,
         Some("CmdOrCtrl+J"),
     )?;
+    let piano = MenuItem::with_id(
+        handle,
+        "pattern-piano",
+        l("Piano Keys"),
+        true,
+        Some("CmdOrCtrl+I"),
+    )?;
     let euclid = MenuItem::with_id(
         handle,
         "pattern-euclid",
@@ -1082,6 +1089,7 @@ fn build_menu_with(
         &[
             &chord,
             &spiral,
+            &piano,
             &euclid,
             &generative,
             &PredefinedMenuItem::separator(handle)?,

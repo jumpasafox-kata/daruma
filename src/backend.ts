@@ -35,6 +35,13 @@ export interface TrackerEngine {
   /** Release every audition voice. */
   chordOff(instIndex: number): void;
   /**
+   * Play or retrigger one audition voice on its own track, leaving the other
+   * voices sounding. The on-screen piano keys use one voice per held key.
+   */
+  voiceOn(voice: number, hz: number, instIndex: number, inst: Instrument, vel: number): void;
+  /** Release one audition voice without touching the others. */
+  voiceOff(voice: number, instIndex: number): void;
+  /**
    * A live edit of an instrument's insert chain. Notes already sounding on that
    * instrument are re-filtered where they are, rather than waiting for the next
    * note.

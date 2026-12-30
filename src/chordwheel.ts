@@ -76,6 +76,7 @@ export class ChordWheel {
     text: HTMLDivElement;
     writes: HTMLDivElement;
     tune: HTMLDivElement;
+    notice: HTMLDivElement;
   };
   /** The two writer controls, kept so their values can be synced on open. */
   private writes!: {
@@ -92,6 +93,9 @@ export class ChordWheel {
   private holdOn = false;
   /** The shape id currently latched by Hold, or null. */
   private heldId: string | null = null;
+  /** A short note in the panel, such as who took the shared sound voices. */
+  private notice = '';
+  private noticeTimer = 0;
   private hover = -1;
   /** Dwell timer for the audition, and the slot already sounding. */
   private auditionTimer = 0;
@@ -106,6 +110,12 @@ export class ChordWheel {
     if (!this.open) return;
     const t = e.target as Node | null;
     if (t && (this.el.contains(t) || t === this.anchor)) return;
+    if (t instanceof Element) {
+      // Snail Keys and Piano Keys can stay open beside the wheel: clicks in
+      // their windows and on any picker button must not close the wheel.
+      if (t.closest('#btn-chord, #btn-spiral, #btn-piano')) return;
+      if (t.closest('.chord-wheel')) return;
+    }
     this.close();
   };
   private onKey = (e: KeyboardEvent) => {
@@ -129,7 +139,10 @@ export class ChordWheel {
       e.stopPropagation();
       return;
     }
-    if (e.key === 'Enter' && this.hover >= 0) {
+    if (e.key === 'Enter' && !e.shiftKey && this.hover >= 0) {
+      // Snail Keys' Return commits its held chord; it owns Return while its
+      // Hold latch is on, so one press cannot also pick a wheel shape.
+      if (document.querySelector('.spiral-keys:not(.hidden) .cw-hold.on')) return;
       const slot = this.slots[this.hover];
       if (!slot) return;
       this.pickSlot(this.hover);
@@ -171,6 +184,8 @@ export class ChordWheel {
       setRecord: (on: boolean) => void;
       /** Open the saved voicings and progressions panel. */
       openLibrary: () => void;
+      /** Fit Chordomat and Snail Keys inside the screen. */
+      fit: () => void;
     },
   ) {
     this.el = document.createElement('div');
@@ -202,6 +217,10 @@ export class ChordWheel {
     writes.className = 'cw-writes';
     const tune = document.createElement('div');
     tune.className = 'cw-tune';
+    // A short line under the head, used when the other picker takes the shared
+    // sound voices and Hold turns off without the user touching the switch.
+    const notice = document.createElement('div');
+    notice.className = 'cw-notice hidden';
 
     // How the next click writes the shape. The wheel chooses the chord; these
     // choose the voicing. The chord always lands on the selected track, in one
@@ -269,6 +288,7 @@ export class ChordWheel {
     const holdBtn = document.createElement('button');
     holdBtn.type = 'button';
     holdBtn.className = 'cw-rec';
+    holdBtn.classList.add('cw-hold');
     holdBtn.textContent = 'hold';
     holdBtn.onclick = (e) => {
       e.stopPropagation();
@@ -280,8 +300,8 @@ export class ChordWheel {
     switches.append(holdBtn, rec);
     head.append(root, switches);
 
-    aside.append(head, name, cents, mood, text, writeBox, writes, tune);
-    this.info = { root, name, cents, mood, text, writes, tune };
+    aside.append(head, notice, name, cents, mood, text, writeBox, writes, tune);
+    this.info = { root, name, cents, mood, text, writes, tune, notice };
 
     const body = document.createElement('div');
     body.className = 'cw-body';
@@ -295,6 +315,7 @@ export class ChordWheel {
       'Chordomat',
       () => this.close(),
       'edo.chordwheel.position',
+      { fit: () => this.opts.fit() },
     );
 
     const ids: Array<string | null> = [null, ...CHORDS.map((c) => c.id), SCALE_CHORD_ID];
@@ -428,6 +449,7 @@ export class ChordWheel {
   private setHold(on: boolean): void {
     this.holdOn = on;
     this.heldId = null;
+    if (on) this.clearNotice();
     if (!on) {
       this.releaseSound();
       this.syncHold();
@@ -460,13 +482,61 @@ export class ChordWheel {
     this.draw();
   }
 
-  /** Release any held sound and turn Hold off; Stop or the other picker calls this. */
-  hush(): void {
+  /**
+   * Release any held sound and turn Hold off; Stop or another picker calls this.
+   * With `by`, a short note says which picker took the shared sound voices
+   * when Hold was on, so the switch turning itself off is never a surprise.
+   */
+  hush(by?: string): void {
+    const hadHold = this.holdOn;
     const had = this.holdOn || this.auditioned >= 0;
     this.holdOn = false;
     this.releaseSound();
     this.syncHold();
+    if (by && hadHold) this.setNotice(`${by} took the sound \u2014 Hold is off`);
+    else if (!by) this.clearNotice();
     if (had) this.draw();
+  }
+
+  /** Show a short note under the switches; it clears itself after four seconds. */
+  private setNotice(text: string): void {
+    window.clearTimeout(this.noticeTimer);
+    this.notice = text;
+    this.syncNotice();
+    this.noticeTimer = window.setTimeout(() => {
+      this.notice = '';
+      this.syncNotice();
+    }, 4000);
+  }
+
+  private clearNotice(): void {
+    window.clearTimeout(this.noticeTimer);
+    this.notice = '';
+    this.syncNotice();
+  }
+
+  private syncNotice(): void {
+    this.info.notice.textContent = this.notice;
+    this.info.notice.classList.toggle('hidden', !this.notice);
+  }
+
+  /** The panel's rectangle in the viewport, for fitting the two pickers. */
+  frameRect(): { left: number; top: number; width: number; height: number } {
+    return this.frame.rect();
+  }
+
+  /** Move the panel and remember the place. */
+  moveTo(left: number, top: number): void {
+    this.frame.moveTo(left, top);
+  }
+
+  /** Drop the hover so the readout shows the chosen shape, e.g. after Snail Keys links to it. */
+  focusSelected(): void {
+    // Cancel a pending dwell so a slot that was under the pointer a moment
+    // ago cannot start after the link and take the voices from Snail Keys.
+    window.clearTimeout(this.auditionTimer);
+    this.hover = -1;
+    if (this.open) this.draw();
   }
 
   /** Point the hold switch at the latch. */
@@ -603,6 +673,7 @@ export class ChordWheel {
     this.endDrag();
     this.press = null;
     window.clearTimeout(this.auditionTimer);
+    this.clearNotice();
     // Hold is a latch: closing the panel leaves its shape sounding so a chord
     // can carry on while the wheel is out of the way. Without Hold, closing
     // releases the preview as before.

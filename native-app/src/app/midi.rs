@@ -296,7 +296,7 @@ impl NativeApp {
 
     /// Messages that bring the host's samples, voice and chain in step with the
     /// open song before a live note plays; the host may not have seen it yet.
-    fn live_prelude(&mut self, inst: usize) -> Vec<Value> {
+    pub(crate) fn live_prelude(&mut self, inst: usize) -> Vec<Value> {
         let mut msgs = Vec::new();
         self.append_samples(&mut msgs);
         msgs.push(chain_message(&self.project, inst));

@@ -90,6 +90,7 @@ EXTRA_KEYS = (
     "Vertical Arranger",
     "Chordomat",
     "Snail Keys",
+    "Piano Keys",
     "Euclidean Generator…",
     "Automation Canvas…",
     "Automation Record",

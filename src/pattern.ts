@@ -2092,6 +2092,48 @@ export class PatternView {
     return true;
   }
 
+  /**
+   * Write held degrees on a row other than the cursor's, on the cursor's track
+   * and without moving the cursor: the on-screen piano keys' record switch
+   * while the transport runs. One degree writes a plain note; two or more write
+   * one chord cell. `velocity` (1..127) sets the cell's volume column, so the
+   * piano's velocity reaches playback. `len` is the shared note length in ticks;
+   * undefined or null keeps Auto and clears any old gate.
+   */
+  recordHeldNotesAt(
+    row: number,
+    degrees: number[],
+    len?: number | null,
+    velocity?: number,
+  ): { written: number; voices: number } {
+    const line = this.pattern?.rows[row];
+    if (!line) return { written: 0, voices: 0 };
+    const track = Math.max(0, Math.min(this.host.song.tracks.length - 1, this.cursor.track));
+    if (!this.host.song.tracks[track]) return { written: 0, voices: 0 };
+    const notes = [
+      ...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0)),
+    ].sort((a, b) => a - b);
+    if (notes.length === 0) return { written: 0, voices: 0 };
+    const gate = len === null || len === undefined ? undefined : this.gateFor(row, len);
+    const written = writeChordDegrees(
+      line,
+      track,
+      notes,
+      this.host.currentInstrument,
+      MAX_VOICES,
+      gate,
+    );
+    if (written === 0) return { written: 0, voices: notes.length };
+    const cell = line[track];
+    if (cell && velocity !== undefined && Number.isFinite(velocity)) {
+      cell.vol = Math.max(0, Math.min(64, Math.round((velocity / 127) * 64)));
+    }
+    this.raiseTrackVoices(track, written);
+    this.afterEdit();
+    this.draw();
+    return { written, voices: notes.length };
+  }
+
   /** The cell a client point falls on — where a chord dragged out of the wheel
    * would land. Null when the point is not over a row and track. */
   cellAtPoint(clientX: number, clientY: number): { row: number; track: number } | null {

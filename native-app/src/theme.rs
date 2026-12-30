@@ -682,6 +682,8 @@ pub enum ToolIcon {
     Chordomat,
     /// a spiral of keys with the outer key lit
     SnailKeys,
+    /// a small piano: three white divisions and three filled black keys
+    PianoKeys,
     /// a hexagon with six alternating filled and hollow pulse nodes
     PolyMetatron,
 }
@@ -745,6 +747,22 @@ pub fn paint_tool_icon(
                 p.add(egui::Shape::line(pts, stroke));
                 p.circle_filled(first, 1.1 * s, color);
                 p.circle_filled(last, 1.9 * s, color);
+            }
+        }
+        ToolIcon::PianoKeys => {
+            let body = egui::Rect::from_min_max(at((3.0, 5.0)), at((21.0, 19.0)));
+            p.rect_stroke(
+                body,
+                egui::CornerRadius::same((1.5 * s).round() as u8),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            for x in [7.5, 12.0, 16.5] {
+                p.line_segment([at((x, 5.0)), at((x, 19.0))], stroke);
+            }
+            for (x0, x1) in [(6.0, 9.0), (10.5, 13.5), (15.0, 18.0)] {
+                let key = egui::Rect::from_min_max(at((x0, 5.0)), at((x1, 11.0)));
+                p.rect_filled(key, egui::CornerRadius::ZERO, color);
             }
         }
         ToolIcon::PolyMetatron => {

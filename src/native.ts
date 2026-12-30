@@ -158,6 +158,8 @@ export class NativeEngine implements TrackerEngine {
     | null = null;
 
   private auditionInst = 0;
+  /// Piano voices asked for while the host was still connecting, by slot.
+  private pendingVoiceOn = new Map<number, number>();
   /** Plugins that took the host down; the UI leaves them unloaded. */
   crashedPlugins = new Set<string>();
 
@@ -1537,6 +1539,46 @@ export class NativeEngine implements TrackerEngine {
     for (let i = 0; i < AUDITION_VOICES; i++) {
       this.post({ t: 'off', inst: this.auditionInst, trk: AUDITION_TRACK + i, at: this.currentFrame() });
     }
+  }
+
+  /**
+   * Play or retrigger one audition voice on its own track. The on-screen piano
+   * keys hold a chord key by key, so releasing one key must leave the rest
+   * sounding; each key owns one audition track.
+   */
+  voiceOn(voice: number, hz: number, instIndex: number, inst: Instrument, vel: number): void {
+    const slot = Math.max(0, Math.min(AUDITION_VOICES - 1, Math.round(voice)));
+    this.auditionInst = instIndex;
+    const send = (): void => {
+      this.pendingVoiceOn.delete(slot);
+      this.post({
+        t: 'on',
+        inst: instIndex,
+        trk: AUDITION_TRACK + slot,
+        hz,
+        vel,
+        filt: filterChain(inst, null, this.lastSong?.bpm ?? 96),
+        ...this.samplePayload(inst, hz, vel),
+        at: this.currentFrame(),
+      });
+    };
+    if (this.connected) {
+      send();
+    } else {
+      // A key released before the host connects must not sound when it does.
+      this.pendingVoiceOn.set(slot, instIndex);
+      void this.connect().then((ok) => {
+        if (ok && this.pendingVoiceOn.get(slot) === instIndex) send();
+      });
+    }
+  }
+
+  /** Release one audition voice and leave the others sounding. */
+  voiceOff(voice: number, instIndex: number): void {
+    const slot = Math.max(0, Math.min(AUDITION_VOICES - 1, Math.round(voice)));
+    this.pendingVoiceOn.delete(slot);
+    if (!this.connected) return;
+    this.post({ t: 'off', inst: instIndex, trk: AUDITION_TRACK + slot, at: this.currentFrame() });
   }
 
   /**

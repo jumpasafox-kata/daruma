@@ -281,6 +281,17 @@ impl NativeApp {
                 {
                     self.toggle_spiral();
                 }
+                if tool_icon_button(
+                    ui,
+                    ToolIcon::PianoKeys,
+                    "Piano Keys",
+                    self.piano.open,
+                    "Piano Keys (Cmd+I): on-screen piano keys for the loaded tuning; play with the mouse or the computer keys, Repeat, Hold, Sustain, Velocity and Velocity Variation, and record held notes at the playhead",
+                )
+                .clicked()
+                {
+                    self.toggle_piano_keys();
+                }
                 let poly_open = self.rhythm.open && self.rhythm.tab == rhythm::RhythmTab::PolyMetatron;
                 if tool_icon_button(
                     ui,

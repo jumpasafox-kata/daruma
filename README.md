@@ -123,4 +123,10 @@ writes `brand/DarumaBlood.icns`, `brand/DarumaBlood.ico` and
 `brand/png/daruma-blood-icon-*.png`; `bun run app:icons` copies the `.ico` into
 `blood/`, where `blood/package.blood` embeds it in the Windows executable.
 
+On macOS, `sh scripts/install-blood-app.sh` (or `bun run blood:install`) builds
+`daruma-blood`, installs `Daruma in Blood.app` to `/Applications` with the red
+icon and a launcher that opens Terminal at the CLI usage and a shell prompt,
+and copies `daruma-blood` to `~/.local/bin/daruma-blood`. Pass a folder to
+install the app somewhere else, or set `BLOOD_CLI_DEST` for the CLI.
+
 More detail is in `HANDOFF.md` and `docs/`.

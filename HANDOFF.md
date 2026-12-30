@@ -82,9 +82,12 @@ Daruma icon and its measured colours are unchanged.
 `brand/DarumaBlood.ico` and `brand/daruma-blood-preview.html` (both icons side by
 side). `sync-icons.sh` copies `DarumaBlood.ico` to `blood/daruma-blood.ico`, which
 `blood/package.blood` names in its `windows` block for a Windows build to embed in
-the executable. There is no macOS Blood bundle yet; `DarumaBlood.icns` is ready for
-one. The Windows executable has not been built here, so the embedded icon is
-checked on the first Windows build.
+the executable. On macOS, `scripts/install-blood-app.sh` (`bun run blood:install`)
+builds the CLI, installs `Daruma in Blood.app` to `/Applications` with
+`DarumaBlood.icns` and a launcher that opens Terminal at the CLI usage and a
+shell prompt, and copies `daruma-blood` to `~/.local/bin/daruma-blood`. The
+Windows executable has not been built here, so the embedded icon is checked on
+the first Windows build.
 
 ## Source of truth
 

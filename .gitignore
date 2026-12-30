@@ -63,3 +63,6 @@ brand/dist/gumroad/product.json
 
 # Profiling output
 *.profraw
+
+# Blood CLI build output (bun run blood:build)
+/daruma-blood

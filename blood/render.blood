@@ -1,0 +1,561 @@
+/// The Blood renderer for Daruma songs: turns the order into note events and
+/// mixes them through a small built-in synth (ADSR envelope, saw / square /
+/// pulse / triangle / sine waves, stereo pan) into a 16-bit stereo PCM WAV.
+///
+/// Timing follows `src/timing.ts`: a row lasts `(2.5 / bpm) * speed` seconds
+/// through the song's tempo lane, a cell's `at` micro offset and the song or
+/// track swing delay odd rows, a note with an explicit gate `len` lasts
+/// `len / speed` rows, and a note without one sounds until the next note event
+/// on its track across the order. Channel instrument and volume state persists
+/// across the order and starts at instrument 0 and volume 0.8.
+///
+/// This is a simplified mixer, not the full app engine: filters, effects,
+/// sends and VCA routing are not applied, and waves other than saw, square,
+/// pulse, triangle and sine fall back to sine.
+namespace daruma.render
+
+pub const SAMPLE_RATE: u64 = 44100
+
+/// One note-on to render: where it starts, how long it is held, its pitch as a
+/// tuning degree, and the voice settings copied from the song.
+pub struct Event {
+    pub start: f64
+    pub gate: f64
+    pub degree: f64
+    pub wave: str
+    pub attack: f64
+    pub decay: f64
+    pub sustain: f64
+    pub release: f64
+    /// Velocity x track gain x instrument gain x master gain.
+    pub amp: f64
+    pub pan: f64
+}
+
+priv fn next_event_row(pat: daruma.song.Pattern, track: u64, from: u64) -> Option<u64> {
+    let r = from
+    while r < pat.rows.len() {
+        let line = pat.rows.get_cloned(r) ?? Vec.new<daruma.song.Cell>()
+        let c = line.get_cloned(track) ?? daruma.song.empty_cell()
+        if c.note is .Some(_) {
+            return .Some(r)
+        }
+        r += 1
+    }
+    .None
+}
+
+priv fn default_instrument() -> daruma.song.Instrument {
+    daruma.song.Instrument {
+        name: "Default",
+        wave: "sine",
+        attack: 0.005,
+        decay: 0.12,
+        sustain: 0.6,
+        release: 0.1,
+        gain: 0.6,
+        pan: 0.5,
+    }
+}
+
+/// Rows past the start of `row` on `track`, from its micro offset and swing.
+priv fn row_offset_rows(s: daruma.song.Song, pat: daruma.song.Pattern, track: u64, row: u64, speed: u64) -> f64 {
+    let sp = if speed < 1 { 1 } else { speed }
+    let line = pat.rows.get_cloned(row) ?? Vec.new<daruma.song.Cell>()
+    let cell = line.get_cloned(track) ?? daruma.song.empty_cell()
+    let at = daruma.song.cell_at_ticks(s, cell)
+    (at + daruma.song.swing_ticks(s, track, row)) / sp.to_f64()
+}
+
+/// Every note-on the order plays, in row and track order (each track keeps its
+/// own swing and micro offset). Each chord voice is its own event; muted
+/// tracks are skipped, and any soloed track silences the rest.
+pub fn events(s: daruma.song.Song) -> Vec<Event> {
+    let out = Vec.new<Event>()
+    let order = daruma.song.play_order(s)
+    let speed = if s.speed < 1 { 1 } else { s.speed }
+    // Start time of every order row, following the tempo lane.
+    let row_start = daruma.song.row_times(s)
+    let ntracks = s.tracks.len()
+    let any_solo = false
+    let ti: u64 = 0
+    while ti < ntracks {
+        if s.tracks[ti].solo {
+            any_solo = true
+        }
+        ti += 1
+    }
+    let slot_row: u64 = 0
+    let inst_run = Vec.new<u64>()
+    let vol_run = Vec.new<f64>()
+    let t: u64 = 0
+    while t < ntracks {
+        inst_run.push(0)
+        vol_run.push(0.8)
+        t += 1
+    }
+    let oi: u64 = 0
+    while oi < order.len() {
+        let pi = order.get_cloned(oi) ?? 0
+        if pi < s.patterns.len() {
+            let nrows = s.patterns[pi].rows.len()
+            let r: u64 = 0
+            while r < nrows {
+                let line = s.patterns[pi].rows.get_cloned(r) ?? Vec.new<daruma.song.Cell>()
+                let tr: u64 = 0
+                while tr < ntracks {
+                    let cell = line.get_cloned(tr) ?? daruma.song.empty_cell()
+                    if cell.inst is .Some(inst) {
+                        if tr < inst_run.len() {
+                            inst_run[tr] = inst
+                        }
+                    }
+                    if cell.vol is .Some(vol) {
+                        let clamped = if vol < 0.0 {
+                            0.0
+                        } else if vol > 64.0 {
+                            64.0
+                        } else {
+                            vol
+                        }
+                        if tr < vol_run.len() {
+                            vol_run[tr] = clamped / 64.0
+                        }
+                    }
+                    let active = !s.tracks[tr].mute && (!any_solo || s.tracks[tr].solo)
+                    if active && tr < inst_run.len() {
+                        if cell.note is .Some(note) {
+                            if note >= 0.0 {
+                                let inst_idx = if s.tracks[tr].inst is .Some(x) {
+                                    x
+                                } else {
+                                    inst_run.get_cloned(tr) ?? 0
+                                }
+                                let ins = s.instruments.get_cloned(inst_idx) ?? default_instrument()
+                                let abs_row = slot_row + r
+                                let at_base = daruma.song.cell_at_ticks(s, cell) + daruma.song.swing_ticks(s, tr, r)
+                                let start_pos = abs_row.to_f64() + at_base / speed.to_f64()
+                                let start = daruma.song.time_at_pos(s, row_start, start_pos)
+                                let gate: f64 = if cell.len is .Some(len) {
+                                    let ticks = if len < 1 { 1 } else { len }
+                                    let end_pos = start_pos + ticks.to_f64() / speed.to_f64()
+                                    let end_t = daruma.song.time_at_pos(s, row_start, end_pos)
+                                    if end_t > start { end_t - start } else { 0.0 }
+                                } else {
+                                    // Untagged notes release at the next event on
+                                    // the track, including its own micro time and swing.
+                                    let next_pos: Option<f64> = .None
+                                    let in_pat = next_event_row(s.patterns[pi], tr, r + 1)
+                                    if in_pat is .Some(nx) {
+                                        next_pos = .Some((slot_row + nx).to_f64() + row_offset_rows(s, s.patterns[pi], tr, nx, speed))
+                                    } else {
+                                        let acc = slot_row + nrows
+                                        let so = oi + 1
+                                        while so < order.len() && next_pos is .None {
+                                            let pj = order.get_cloned(so) ?? 0
+                                            if pj < s.patterns.len() {
+                                                let rows_j = s.patterns[pj].rows.len()
+                                                if next_event_row(s.patterns[pj], tr, 0) is .Some(nx2) {
+                                                    next_pos = .Some(acc.to_f64() + nx2.to_f64() + row_offset_rows(s, s.patterns[pj], tr, nx2, speed))
+                                                } else {
+                                                    acc += rows_j
+                                                }
+                                            }
+                                            so += 1
+                                        }
+                                    }
+                                    let end_t = if next_pos is .Some(np) {
+                                        daruma.song.time_at_pos(s, row_start, np)
+                                    } else {
+                                        row_start.get_cloned(row_start.len() - 1) ?? start
+                                    }
+                                    if end_t > start { end_t - start } else { 0.0 }
+                                }
+                                let vel = vol_run.get_cloned(tr) ?? 0.8
+                                let amp = vel * s.tracks[tr].gain * ins.gain * s.master
+                                let notes = daruma.song.cell_notes(cell)
+                                let vi: u64 = 0
+                                while vi < notes.len() {
+                                    let degree = notes.get_cloned(vi) ?? 0.0
+                                    out.push(Event {
+                                        start,
+                                        gate,
+                                        degree,
+                                        wave: ins.wave.clone(),
+                                        attack: ins.attack,
+                                        decay: ins.decay,
+                                        sustain: ins.sustain,
+                                        release: ins.release,
+                                        amp,
+                                        pan: if cell.inst is .Some(_) { ins.pan } else { track_pan(s.tracks[tr], ins.pan) },
+                                    })
+                                    vi += 1
+                                }
+                            }
+                        }
+                    }
+                    tr += 1
+                }
+                r += 1
+            }
+            slot_row += nrows
+        }
+        oi += 1
+    }
+    out
+}
+
+priv fn track_pan(track: daruma.song.Track, inst_pan: f64) -> f64 {
+    // The instrument carries its own pan; the track pan is its centre when the
+    // instrument leaves it at 0.5.
+    if std.f64.abs(inst_pan - 0.5) < 0.0001 {
+        track.pan
+    } else {
+        inst_pan
+    }
+}
+
+/// Level of the attack and decay at time `x` since note-on, before release.
+pub fn adsr_level(x: f64, attack: f64, decay: f64, sustain: f64) -> f64 {
+    let a = if attack > 0.0001 { attack } else { 0.0001 }
+    let d = if decay > 0.0001 { decay } else { 0.0001 }
+    let sus = if sustain < 0.0 {
+        0.0
+    } else if sustain > 1.0 {
+        1.0
+    } else {
+        sustain
+    }
+    if x <= 0.0 {
+        0.0
+    } else if x < a {
+        x / a
+    } else if x < a + d {
+        1.0 - (1.0 - sus) * ((x - a) / d)
+    } else {
+        sus
+    }
+}
+
+/// Envelope at time `t` since note-on: attack, decay to sustain, then a linear
+/// release over `release` seconds after the gate closes.
+pub fn envelope(t: f64, gate: f64, attack: f64, decay: f64, sustain: f64, release: f64) -> f64 {
+    if t < 0.0 {
+        return 0.0
+    }
+    let rel = if release > 0.0001 { release } else { 0.0001 }
+    if t >= gate + rel {
+        return 0.0
+    }
+    if t <= gate {
+        adsr_level(t, attack, decay, sustain)
+    } else {
+        let base = adsr_level(gate, attack, decay, sustain)
+        let k = (t - gate) / rel
+        if k >= 1.0 {
+            0.0
+        } else {
+            base * (1.0 - k)
+        }
+    }
+}
+
+/// One sample of an oscillator at `phase` cycles. The legacy waves Daruma
+/// names (sine, saw, square, triangle, pulse) are here; anything else falls
+/// back to sine.
+pub fn wave_sample(wave: str, phase: f64) -> f64 {
+    let frac = phase - std.f64.floor(phase)
+    if wave == "saw" {
+        frac * 2.0 - 1.0
+    } else if wave == "square" {
+        if frac < 0.5 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else if wave == "pulse" {
+        if frac < 0.25 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else if wave == "triangle" {
+        4.0 * std.f64.abs(frac - 0.5) - 1.0
+    } else {
+        std.f64.sin(frac * 2.0 * std.f64.PI)
+    }
+}
+
+priv fn max_release(s: daruma.song.Song) -> f64 {
+    let out: f64 = 0.0
+    let i: u64 = 0
+    while i < s.instruments.len() {
+        let ins = s.instruments.get_cloned(i) ?? default_instrument()
+        if ins.release > out {
+            out = ins.release
+        }
+        i += 1
+    }
+    out
+}
+
+/// Mix the song into stereo buffers. `max_seconds` > 0 renders that many
+/// seconds for a preview; 0 renders the whole order plus the release tail.
+pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
+    let total = daruma.song.order_seconds(s)
+    let body = if max_seconds > 0.0 && max_seconds < total {
+        max_seconds
+    } else {
+        total
+    }
+    let tail = if max_seconds > 0.0 {
+        0.0
+    } else {
+        max_release(s)
+    }
+    let frames = std.f64.round((body + tail) * SAMPLE_RATE.to_f64()).to_u64()
+    let left: Vec<f64> = Vec.filled(frames, 0.0)
+    let right: Vec<f64> = Vec.filled(frames, 0.0)
+    if frames == 0 {
+        return (left, right)
+    }
+    let list = events(s)
+    let sr = SAMPLE_RATE.to_f64()
+    let ei: u64 = 0
+    while ei < list.len() {
+        let start_f = std.f64.round(list[ei].start * sr).to_u64()
+        if start_f < frames {
+            let hz = daruma.tuning.hz_of(s.tuning, list[ei].degree)
+            let pan = if list[ei].pan < 0.0 {
+                0.0
+            } else if list[ei].pan > 1.0 {
+                1.0
+            } else {
+                list[ei].pan
+            }
+            let angle = pan * 0.5 * std.f64.PI
+            let lg = list[ei].amp * std.f64.cos(angle)
+            let rg = list[ei].amp * std.f64.sin(angle)
+            let rel = if list[ei].release > 0.0001 {
+                list[ei].release
+            } else {
+                0.0001
+            }
+            let end_t = list[ei].gate + rel
+            let f = start_f
+            while f < frames {
+                let t = (f - start_f).to_f64() / sr
+                if t > end_t {
+                    break
+                }
+                let env = envelope(t, list[ei].gate, list[ei].attack, list[ei].decay, list[ei].sustain, list[ei].release)
+                if env > 0.0 {
+                    let sample = wave_sample(list[ei].wave, hz * t) * env
+                    left[f] = (left.get_cloned(f) ?? 0.0) + sample * lg
+                    right[f] = (right.get_cloned(f) ?? 0.0) + sample * rg
+                }
+                f += 1
+            }
+        }
+        ei += 1
+    }
+    (left, right)
+}
+
+priv fn push_pcm16(mut b: std.bytes.Bytes, x: f64) {
+    let y = if x > 1.0 {
+        1.0
+    } else if x < -1.0 {
+        -1.0
+    } else {
+        x
+    }
+    let v: i64 = if y < 0.0 {
+        std.f64.round(y * 32768.0).to_i64()
+    } else {
+        std.f64.round(y * 32767.0).to_i64()
+    }
+    let u: i64 = if v < 0 { v + 65536 } else { v }
+    b.push_u16_le(u.to_u16())
+}
+
+/// Encode two float channels as a 16-bit stereo PCM WAV, the format
+/// `src/wav.ts` writes for the web app.
+pub fn wav_bytes(left: Vec<f64>, right: Vec<f64>, sample_rate: u64) -> Vec<u8> {
+    let frames = if left.len() < right.len() {
+        left.len()
+    } else {
+        right.len()
+    }
+    let data_size = frames * 4
+    let b = std.bytes.Bytes.new()
+    b.push_str("RIFF")
+    b.push_u32_le((36 + data_size).to_u32())
+    b.push_str("WAVE")
+    b.push_str("fmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(2)
+    b.push_u32_le(sample_rate.to_u32())
+    b.push_u32_le((sample_rate * 4).to_u32())
+    b.push_u16_le(4)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(data_size.to_u32())
+    let i: u64 = 0
+    while i < frames {
+        push_pcm16(mut b, left.get_cloned(i) ?? 0.0)
+        push_pcm16(mut b, right.get_cloned(i) ?? 0.0)
+        i += 1
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Render a song to a WAV file's bytes.
+pub fn render(s: daruma.song.Song, max_seconds: f64) -> Vec<u8> {
+    let pair = mix(s, max_seconds)
+    wav_bytes(pair.0, pair.1, SAMPLE_RATE)
+}
+
+test "oscillator shapes" {
+    assert wave_sample("sine", 0.25) > 0.999
+    assert std.f64.abs(wave_sample("sine", 0.0)) < 0.001
+    assert wave_sample("saw", 0.0) == -1.0
+    assert std.f64.abs(wave_sample("saw", 0.5)) < 0.001
+    assert wave_sample("square", 0.25) == 1.0
+    assert wave_sample("square", 0.75) == -1.0
+    assert wave_sample("pulse", 0.1) == 1.0
+    assert wave_sample("pulse", 0.5) == -1.0
+    assert wave_sample("triangle", 0.0) == 1.0
+    assert wave_sample("triangle", 0.5) == -1.0
+    // Unknown waves fall back to sine.
+    assert wave_sample("super", 0.25) > 0.999
+}
+
+test "ADSR envelope" {
+    // 0.1 s attack to 1, 0.1 s decay to 0.5, gate 0.5 s, 0.2 s release.
+    assert std.f64.abs(envelope(0.05, 0.5, 0.1, 0.1, 0.5, 0.2) - 0.5) < 0.001
+    assert std.f64.abs(envelope(0.15, 0.5, 0.1, 0.1, 0.5, 0.2) - 0.75) < 0.001
+    assert std.f64.abs(envelope(0.4, 0.5, 0.1, 0.1, 0.5, 0.2) - 0.5) < 0.001
+    assert std.f64.abs(envelope(0.6, 0.5, 0.1, 0.1, 0.5, 0.2) - 0.25) < 0.001
+    assert envelope(0.75, 0.5, 0.1, 0.1, 0.5, 0.2) == 0.0
+    assert envelope(-1.0, 0.5, 0.1, 0.1, 0.5, 0.2) == 0.0
+}
+
+test "demo song events follow the tracker timing" {
+    let s = daruma.song.demo(12)
+    let list = events(s)
+    // Order A A B A: each pattern has 4 bass notes, 3 + 3 chord voices and 8
+    // Snail Keys notes.
+    assert list.len() == 72
+    assert list[0].start == 0.0
+    // 120 bpm, speed 6: a row is 0.125 s; the bass holds until row 4 (0.5 s).
+    let rs = daruma.song.row_seconds(s)
+    assert rs == 0.125
+    assert std.f64.abs(list[0].gate - 0.5) < 0.001
+    assert list[0].wave == "saw"
+    assert list[0].degree == 48.0
+    assert list[0].amp > 0.3 && list[0].amp < 0.32
+    // The chord starts at row 0 with an explicit 24-tick gate: 4 rows = 0.5 s.
+    let chord_seen = false
+    let ci: u64 = 0
+    while ci < list.len() {
+        if list[ci].wave == "triangle" && !chord_seen {
+            chord_seen = true
+            assert list[ci].start == 0.0
+            assert std.f64.abs(list[ci].gate - 0.5) < 0.002
+        }
+        ci += 1
+    }
+    assert chord_seen
+}
+
+test "wav header and data size" {
+    let s = daruma.song.demo(12)
+    let bytes = render(s, 0.3)
+    // 0.3 s at 44100 Hz = 13230 frames, 4 bytes each, plus the 44-byte header.
+    assert bytes.len() == 44 + 13230 * 4
+    assert bytes.get_cloned(0) == .Some(82) // R
+    assert bytes.get_cloned(1) == .Some(73) // I
+    assert bytes.get_cloned(2) == .Some(70) // F
+    assert bytes.get_cloned(3) == .Some(70) // F
+    assert bytes.get_cloned(8) == .Some(87) // W
+    assert bytes.get_cloned(9) == .Some(65) // A
+    assert bytes.get_cloned(10) == .Some(86) // V
+    assert bytes.get_cloned(11) == .Some(69) // E
+    // The audio is not silence: some 16-bit sample is non-zero.
+    let loud: u64 = 0
+    let i: u64 = 44
+    while i + 1 < bytes.len() {
+        let lo = bytes.get_cloned(i) ?? 0
+        let hi = bytes.get_cloned(i + 1) ?? 0
+        if lo != 0 || hi != 0 {
+            loud += 1
+        }
+        i += 2
+    }
+    assert loud > 100
+}
+
+test "a full demo render covers the order plus the release tail" {
+    let s = daruma.song.demo(12)
+    // 64 rows at 0.125 s = 8.0 s, plus the 0.2 s pad release tail.
+    let bytes = render(s, 0.0)
+    let frames = (bytes.len() - 44) / 4
+    assert s.bpm == 120.0
+    let expect = std.f64.round((8.0 + 0.2) * 44100.0).to_u64()
+    assert frames == expect
+}
+
+test "muted and soloed tracks shape the mix" {
+    let s = daruma.song.demo(12)
+    let all = events(s).len()
+    s.tracks[0].mute = true
+    assert events(s).len() == all - 16
+    s.tracks[0].mute = false
+    s.tracks[1].solo = true
+    // Only Chordomat's chords remain: 6 voices per pattern (3 + 3).
+    assert events(s).len() == 24
+}
+
+test "untagged note holds across order slots" {
+    let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64}],[]]},{\"name\":\"Q\",\"lines\":2,\"rows\":[[],[]]}],\"order\":[0,1]}"
+    let s = daruma.song.from_drmi(json)?
+    let list = events(s)
+    assert list.len() == 1
+    // The note starts at row 0 and holds to the end of the order: 4 rows.
+    assert std.f64.abs(list[0].gate - 4.0 * 0.125) < 0.001
+}
+
+test "swing, tempo lane and micro offsets shape events" {
+    let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"swing\":0.5,\"tempoLane\":[{\"row\":0,\"bpm\":120},{\"row\":4,\"bpm\":60}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false},{\"name\":\"B\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"swing\":0.75}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":6,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"at\":2},{}],[{},{\"note\":50,\"inst\":0,\"vol\":64,\"len\":3}],[{\"note\":52,\"inst\":0,\"vol\":64},{}],[],[],[]]}],\"order\":[0]}"
+    let s = daruma.song.from_drmi(json)?
+    let list = events(s)
+    assert list.len() == 3
+    // Track A row 0: 2 ticks of micro time = 1/3 row, at 0.125 s per row.
+    assert std.f64.abs(list[0].start - 1.0 / 24.0) < 0.000001
+    // It is untagged, so it holds to row 2 (start 0.25 s).
+    assert std.f64.abs(list[0].gate - (0.25 - 1.0 / 24.0)) < 0.000001
+    // Track B row 1: its own 0.75 swing is 2.25 ticks = 0.375 rows, and a
+    // 3-tick gate lasts half a row.
+    assert std.f64.abs(list[1].start - 0.171875) < 0.000001
+    assert std.f64.abs(list[1].gate - 0.0625) < 0.000001
+    // Track A row 2 holds to the end of the order: rows 0-3 take 0.5 s and
+    // rows 4-5 at 60 bpm take 0.25 s each, so the order lasts 1.0 s.
+    assert std.f64.abs(list[2].start - 0.25) < 0.000001
+    assert std.f64.abs(list[2].gate - 0.75) < 0.000001
+    assert std.f64.abs(daruma.song.order_seconds(s) - 1.0) < 0.000001
+}
+
+test "parsed drmi renders" {
+    let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64}],[],[],[]]}],\"order\":[0]}"
+    let s = daruma.song.from_drmi(json)?
+    let list = events(s)
+    assert list.len() == 1
+    let e = list.get_cloned(0) ?? list[0].clone()
+    assert e.start == 0.0
+    // No explicit gate and no next event: the note runs to the pattern end.
+    assert std.f64.abs(e.gate - 4.0 * 0.125) < 0.001
+    let bytes = render(s, 0.25)
+    assert bytes.len() == 44 + 11025 * 4
+}

@@ -1,0 +1,1182 @@
+/// The Daruma song model in Blood: tracks, instruments, patterns, cells, the
+/// order list and the tuning. Reads and writes the same `.drmi` JSON the web
+/// and native apps use, and builds a small demo song from Chordomat and Snail
+/// Keys.
+namespace daruma.song
+
+pub struct Instrument {
+    pub name: str
+    pub wave: str
+    pub attack: f64
+    pub decay: f64
+    pub sustain: f64
+    pub release: f64
+    pub gain: f64
+    pub pan: f64
+}
+
+pub struct Track {
+    pub name: str
+    pub voices: u64
+    pub gain: f64
+    pub pan: f64
+    pub mute: bool
+    pub solo: bool
+    /// A track-wide instrument that overrides the cell's own, when set.
+    pub inst: Option<u64>
+    /// 0..=0.75 delay of every odd row, overriding the song's global swing.
+    pub swing: Option<f64>
+}
+
+pub struct Cell {
+    /// Degree (may be fractional in odd tunings); -1 is OFF and -2 is CUT.
+    pub note: Option<f64>
+    /// The other voices of a chord cell, as degrees.
+    pub chord: Vec<f64>
+    pub inst: Option<u64>
+    /// 0..=64, or None to keep the track's running level.
+    pub vol: Option<f64>
+    /// Explicit gate in ticks, or None for the tracker rule.
+    pub len: Option<i64>
+    /// Micro offset inside the row, in ticks.
+    pub at: Option<f64>
+}
+
+pub struct Pattern {
+    pub name: str
+    pub lines: u64
+    pub rows: Vec<Vec<Cell>>
+}
+
+/// One tempo change, at an absolute row from the top of the order.
+@derive(Copy)
+pub struct TempoPoint {
+    pub row: f64
+    pub bpm: f64
+}
+
+pub struct Song {
+    pub title: str
+    pub bpm: f64
+    pub speed: u64
+    pub master: f64
+    pub tuning: daruma.tuning.Tuning
+    pub tracks: Vec<Track>
+    pub instruments: Vec<Instrument>
+    pub patterns: Vec<Pattern>
+    pub order: Vec<u64>
+    /// Global swing, 0..=0.75 of a row on every odd row.
+    pub swing: f64
+    /// Tempo changes along the order. Read by largest row at or before a row.
+    pub tempo_lane: Vec<TempoPoint>
+}
+
+pub fn empty_cell() -> Cell {
+    Cell {
+        note: .None,
+        chord: Vec.new<f64>(),
+        inst: .None,
+        vol: .None,
+        len: .None,
+        at: .None,
+    }
+}
+
+pub fn empty_rows(nrows: u64, ntracks: u64) -> Vec<Vec<Cell>> {
+    let rows = Vec.new<Vec<Cell>>()
+    let r: u64 = 0
+    while r < nrows {
+        let line = Vec.new<Cell>()
+        let c: u64 = 0
+        while c < ntracks {
+            line.push(empty_cell())
+            c += 1
+        }
+        rows.push(line)
+        r += 1
+    }
+    rows
+}
+
+pub fn put_cell(mut rows: Vec<Vec<Cell>>, row: u64, track: u64, cell: Cell) {
+    if row < rows.len() {
+        let line = rows.get_cloned(row) ?? Vec.new<Cell>()
+        while line.len() <= track {
+            line.push(empty_cell())
+        }
+        line[track] = cell.clone()
+        rows[row] = line
+    }
+}
+
+/// The pitches a cell starts: its note plus the chord voices, never the OFF
+/// and CUT markers or anything negative.
+pub fn cell_notes(c: Cell) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    if c.note is .Some(n) {
+        if n >= 0.0 {
+            out.push(n)
+        } else {
+            return out
+        }
+    } else {
+        return out
+    }
+    let i: u64 = 0
+    while i < c.chord.len() {
+        let d = c.chord.get_cloned(i) ?? -1.0
+        if d >= 0.0 {
+            out.push(d)
+        }
+        i += 1
+    }
+    out
+}
+
+/// Seconds one tracker row lasts: `(2.5 / bpm) * speed`, the app's formula.
+/// The song's tempo at an absolute order row, through the tempo lane.
+pub fn tempo_at_row(s: Song, abs_row: f64) -> f64 {
+    let base = if s.bpm < 20.0 {
+        20.0
+    } else if s.bpm > 999.0 {
+        999.0
+    } else {
+        s.bpm
+    }
+    let out = base
+    let best: f64 = -1.0
+    let i: u64 = 0
+    while i < s.tempo_lane.len() {
+        let pt = s.tempo_lane.get_cloned(i) ?? TempoPoint { row: 0.0, bpm: 120.0 }
+        // Largest row at or before the query wins; on a tie the later point
+        // wins. The BPM is clamped here too, so a Song built in code is safe.
+        if pt.row <= abs_row && pt.row >= best {
+            best = pt.row
+            out = if pt.bpm < 20.0 {
+                20.0
+            } else if pt.bpm > 999.0 {
+                999.0
+            } else {
+                pt.bpm
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+/// Seconds one row lasts at an absolute order row: `(2.5 / bpm) * speed`.
+pub fn row_seconds_at(s: Song, abs_row: u64) -> f64 {
+    let speed = if s.speed < 1 { 1 } else { s.speed }
+    (2.5 / tempo_at_row(s, abs_row.to_f64())) * speed.to_f64()
+}
+
+/// One row at row 0, where the song starts.
+pub fn row_seconds(s: Song) -> f64 {
+    row_seconds_at(s, 0)
+}
+
+/// Seconds across a run of order rows, following the tempo lane row by row.
+pub fn rows_seconds(s: Song, start_row: u64, rows: u64) -> f64 {
+    let total: f64 = 0.0
+    let i: u64 = 0
+    while i < rows {
+        total += row_seconds_at(s, start_row + i)
+        i += 1
+    }
+    total
+}
+
+/// Start time of every order row in seconds, following the tempo lane.
+pub fn row_times(s: Song) -> Vec<f64> {
+    let total = order_rows(s)
+    let out = Vec.new<f64>()
+    out.push(0.0)
+    let i: u64 = 0
+    while i < total {
+        let prev = out.get_cloned(i) ?? 0.0
+        out.push(prev + row_seconds_at(s, i))
+        i += 1
+    }
+    out
+}
+
+/// Seconds at a fractional order row, through the tempo lane row by row. Rows
+/// past the order end keep following the lane, like the app's tick scheduler.
+pub fn time_at_pos(s: Song, row_times: Vec<f64>, pos: f64) -> f64 {
+    if pos <= 0.0 {
+        return 0.0
+    }
+    let n = if row_times.len() > 0 { row_times.len() - 1 } else { 0 }
+    let whole = std.f64.floor(pos)
+    let w = whole.to_u64()
+    if w >= n {
+        let sec = row_times.get_cloned(n) ?? 0.0
+        let r: u64 = n
+        while r < w {
+            sec += row_seconds_at(s, r)
+            r += 1
+        }
+        return sec + (pos - whole) * row_seconds_at(s, w)
+    }
+    let frac = pos - whole
+    (row_times.get_cloned(w) ?? 0.0) + frac * row_seconds_at(s, w)
+}
+
+/// Swing delay in ticks. Every odd pattern row is late by a fraction of that
+/// row; a track's own swing overrides the song's.
+pub fn swing_ticks(s: Song, track: u64, row: u64) -> f64 {
+    if row % 2 == 0 {
+        return 0.0
+    }
+    let own: Option<f64> = if track < s.tracks.len() {
+        s.tracks[track].swing
+    } else {
+        .None
+    }
+    let raw = if own is .Some(x) { x } else { s.swing }
+    let amount = if raw < 0.0 {
+        0.0
+    } else if raw > 0.75 {
+        0.75
+    } else {
+        raw
+    }
+    if amount <= 0.0 {
+        return 0.0
+    }
+    let speed = if s.speed < 1 { 1 } else { s.speed }.to_f64()
+    amount * speed * 0.5
+}
+
+/// A cell's micro offset inside its row, clamped to 0..=(speed - 1) ticks.
+pub fn cell_at_ticks(s: Song, cell: Cell) -> f64 {
+    let speed = if s.speed < 1 { 1 } else { s.speed }
+    let max_at = speed.to_f64() - 1.0
+    if cell.at is .Some(a) {
+        if a < 0.0 {
+            0.0
+        } else if a > max_at {
+            max_at
+        } else {
+            a
+        }
+    } else {
+        0.0
+    }
+}
+
+/// The order to play: an empty order plays the first pattern once.
+pub fn play_order(s: Song) -> Vec<u64> {
+    if s.order.is_empty() && s.patterns.len() > 0 {
+        return [0]
+    }
+    s.order.clone()
+}
+
+/// Total rows and seconds the order plays.
+pub fn order_rows(s: Song) -> u64 {
+    let order = play_order(s)
+    let rows: u64 = 0
+    let i: u64 = 0
+    while i < order.len() {
+        let p = order.get_cloned(i) ?? 0
+        if p < s.patterns.len() {
+            rows += s.patterns[p].rows.len()
+        }
+        i += 1
+    }
+    rows
+}
+
+pub fn order_seconds(s: Song) -> f64 {
+    rows_seconds(s, 0, order_rows(s))
+}
+
+/// Apply a Chordomat (or Snail Keys) write to one cell: the lowest voice goes
+/// in `note`, the rest in `chord` (at most `MAX_VOICES`), an explicit gate in
+/// `len`, and a set instrument stays while an empty cell takes the writer's.
+pub fn apply_chord(cell: Cell, degrees: Vec<f64>, inst: u64, len: Option<i64>) -> Cell {
+    let notes = Vec.new<f64>()
+    let i: u64 = 0
+    while i < degrees.len() {
+        let d = degrees.get_cloned(i) ?? -1.0
+        if d >= 0.0 {
+            let dup = false
+            let j: u64 = 0
+            while j < notes.len() {
+                if (notes.get_cloned(j) ?? -1.0) == d {
+                    dup = true
+                }
+                j += 1
+            }
+            if !dup {
+                notes.push(d)
+            }
+        }
+        i += 1
+    }
+    if notes.len() == 0 {
+        return cell.clone()
+    }
+    // Ascending order, like the app's voice list.
+    let a: u64 = 1
+    while a < notes.len() {
+        let key = notes.get_cloned(a) ?? 0.0
+        let b: i64 = a.to_i64() - 1
+        while b >= 0 {
+            let prev = notes.get_cloned(b.to_u64()) ?? 0.0
+            if prev > key {
+                notes[(b + 1).to_u64()] = prev
+                b -= 1
+            } else {
+                break
+            }
+        }
+        notes[(b + 1).to_u64()] = key
+        a += 1
+    }
+    let keep = if notes.len() > daruma.chords.MAX_VOICES {
+        daruma.chords.MAX_VOICES
+    } else {
+        notes.len()
+    }
+    let root = notes.get_cloned(0) ?? 0.0
+    let chord = Vec.new<f64>()
+    let k: u64 = 1
+    while k < keep {
+        chord.push(notes.get_cloned(k) ?? 0.0)
+        k += 1
+    }
+    let out_inst: Option<u64> = if cell.inst is .Some(existing) {
+        .Some(existing)
+    } else {
+        .Some(inst)
+    }
+    Cell {
+        note: .Some(root),
+        chord,
+        inst: out_inst,
+        len,
+        ..cell
+    }
+}
+
+priv fn jget(v: std.json.Value, key: str) -> std.json.Value {
+    v.get(key) ?? std.json.Value.Null
+}
+
+priv fn jf(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    jget(v, key).as_f64() ?? fallback
+}
+
+priv fn ju(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    jget(v, key).as_u64() ?? fallback
+}
+
+priv fn jb(v: std.json.Value, key: str, fallback: bool) -> bool {
+    jget(v, key).as_bool() ?? fallback
+}
+
+priv fn js(v: std.json.Value, key: str, fallback: str) -> str {
+    jget(v, key).as_str() ?? fallback
+}
+
+priv fn tuning_from_json(v: std.json.Value) -> daruma.tuning.Tuning {
+    let kind = js(v, "type", "edo")
+    let name = js(v, "name", "12-EDO")
+    let steps_json = jget(v, "steps")
+    let steps = Vec.new<f64>()
+    if kind == "scale" || steps_json.is_array() {
+        let n = steps_json.len()
+        let i: u64 = 0
+        while i < n {
+            let x = (steps_json.at(i) ?? std.json.Value.Null).as_f64() ?? 0.0
+            steps.push(x)
+            i += 1
+        }
+    }
+    let period = jf(v, "periodCents", 1200.0)
+    let root = jf(v, "rootHz", daruma.tuning.C0_HZ)
+    let divisions = ju(v, "divisions", 12)
+    if steps.len() > 0 {
+        divisions = steps.len()
+    }
+    if divisions < 1 {
+        divisions = 1
+    }
+    let out_name = if name.is_empty() {
+        "${divisions}-EDO"
+    } else {
+        name
+    }
+    if steps.len() > 0 {
+        daruma.tuning.scale(out_name, period, root, steps)
+    } else {
+        daruma.tuning.Tuning {
+            name: out_name,
+            scale_steps: Vec.new<f64>(),
+            divisions,
+            period_cents: period,
+            root_hz: root,
+        }
+    }
+}
+
+priv fn track_from_json(v: std.json.Value) -> Track {
+    let inst_v = jget(v, "inst")
+    let inst: Option<u64> = if inst_v.is_number() {
+        .Some(ju(v, "inst", 0))
+    } else {
+        .None
+    }
+    let swing_v = jget(v, "swing")
+    let swing: Option<f64> = if swing_v.is_number() {
+        swing_v.as_f64()
+    } else {
+        .None
+    }
+    Track {
+        name: js(v, "name", "Track"),
+        voices: ju(v, "voices", 4),
+        gain: jf(v, "gain", 0.9),
+        pan: jf(v, "pan", 0.5),
+        mute: jb(v, "mute", false),
+        solo: jb(v, "solo", false),
+        inst,
+        swing,
+    }
+}
+
+priv fn instrument_from_json(v: std.json.Value) -> Instrument {
+    Instrument {
+        name: js(v, "name", "Instrument"),
+        wave: js(v, "wave", "sine"),
+        attack: jf(v, "attack", 0.005),
+        decay: jf(v, "decay", 0.12),
+        sustain: jf(v, "sustain", 0.6),
+        release: jf(v, "release", 0.1),
+        gain: jf(v, "gain", 0.6),
+        pan: jf(v, "pan", 0.5),
+    }
+}
+
+priv fn cell_from_json(v: std.json.Value) -> Cell {
+    let note_v = jget(v, "note")
+    let note: Option<f64> = if note_v.is_number() {
+        .Some(note_v.as_f64() ?? 0.0)
+    } else {
+        .None
+    }
+    let chord = Vec.new<f64>()
+    let chord_v = jget(v, "chord")
+    if chord_v.is_array() {
+        let i: u64 = 0
+        while i < chord_v.len() {
+            chord.push((chord_v.at(i) ?? std.json.Value.Null).as_f64() ?? 0.0)
+            i += 1
+        }
+    }
+    let inst_v = jget(v, "inst")
+    let inst: Option<u64> = if inst_v.is_number() {
+        .Some(ju(v, "inst", 0))
+    } else {
+        .None
+    }
+    let vol_v = jget(v, "vol")
+    let vol: Option<f64> = if vol_v.is_number() {
+        vol_v.as_f64()
+    } else {
+        .None
+    }
+    let len_v = jget(v, "len")
+    let len: Option<i64> = if len_v.is_number() {
+        .Some(std.f64.round(len_v.as_f64() ?? 0.0).to_i64())
+    } else {
+        .None
+    }
+    let at_v = jget(v, "at")
+    let at: Option<f64> = if at_v.is_number() {
+        at_v.as_f64()
+    } else {
+        .None
+    }
+    Cell {
+        note,
+        chord,
+        inst,
+        vol,
+        len,
+        at,
+    }
+}
+
+priv fn pattern_from_json(v: std.json.Value) -> Pattern {
+    let rows_json = jget(v, "rows")
+    let nrows = rows_json.len()
+    let rows = Vec.new<Vec<Cell>>()
+    let r: u64 = 0
+    while r < nrows {
+        let row_json = rows_json.at(r) ?? std.json.Value.Null
+        let cells = Vec.new<Cell>()
+        let c: u64 = 0
+        while c < row_json.len() {
+            cells.push(cell_from_json(row_json.at(c) ?? std.json.Value.Null))
+            c += 1
+        }
+        rows.push(cells)
+        r += 1
+    }
+    Pattern {
+        name: js(v, "name", "Pattern"),
+        // The rows array is what plays; a stale `lines` value cannot add rows.
+        lines: rows.len(),
+        rows,
+    }
+}
+
+/// Parse a `.drmi` project. Unknown fields are ignored; missing ones fall
+/// back to the app's defaults.
+priv fn jlist_at(v: std.json.Value, idx: u64) -> Option<std.json.Value> {
+    if v is std.json.Value.List { items } {
+        if idx < items.len() {
+            return .Some(items.get(idx).clone())
+        }
+    }
+    .None
+}
+
+/// Return a copy of a JSON object with `key` set to `val`, keeping the other
+/// members in their original order.
+priv fn jobj_set(obj: std.json.Value, key: str, val: std.json.Value) -> std.json.Value {
+    if obj is std.json.Value.Object { keys, values } {
+        let nk = std.buf.new<str>()
+        let nv = std.buf.new<std.json.Value>()
+        let at: u64 = keys.len()
+        let i: u64 = 0
+        while i < keys.len() {
+            if keys.get(i) == key && at == keys.len() {
+                at = i
+            }
+            i += 1
+        }
+        let a: u64 = 0
+        while a < at {
+            nk.push(keys.get(a).clone())
+            nv.push(values.get(a).clone())
+            a += 1
+        }
+        nk.push(key.clone())
+        nv.push(val.clone())
+        let b: u64 = if at < keys.len() { at + 1 } else { keys.len() }
+        while b < keys.len() {
+            nk.push(keys.get(b).clone())
+            nv.push(values.get(b).clone())
+            b += 1
+        }
+        std.json.Value.Object { keys: nk, values: nv }
+    } else {
+        obj
+    }
+}
+
+/// Return a copy of a JSON list with element `idx` replaced by `val`.
+priv fn jlist_set(list: std.json.Value, idx: u64, val: std.json.Value) -> std.json.Value {
+    if list is std.json.Value.List { items } {
+        let ni = std.buf.new<std.json.Value>()
+        let a: u64 = 0
+        while a < idx && a < items.len() {
+            ni.push(items.get(a).clone())
+            a += 1
+        }
+        ni.push(val.clone())
+        let b: u64 = idx + 1
+        while b < items.len() {
+            ni.push(items.get(b).clone())
+            b += 1
+        }
+        std.json.Value.List { items: ni }
+    } else {
+        list
+    }
+}
+
+/// Write one chord into a `.drmi` JSON text, changing only the target cell's
+/// `note`, `chord`, `inst` and `len`. Every field the song model does not
+/// track (effects, sends, swing, tempo lane, samples, and so on) is kept as it
+/// was; `None` when the pattern, row or track is out of range.
+pub fn patch_chord_drmi(text: str, p: u64, row: u64, track: u64, degrees: Vec<f64>, inst: u64, len: Option<i64>) -> Option<str> fails { std.json.Bad } {
+    let root = std.json.Value.parse(text)?
+    let pats = root.get("patterns") ?? std.json.Value.Null
+    if jlist_at(pats, p) is .Some(pat) {
+        let rows = pat.get("rows") ?? std.json.Value.Null
+        if jlist_at(rows, row) is .Some(cells) {
+            if jlist_at(cells, track) is .Some(cell) {
+                // Same cell policy as the tracker: dedupe, sort and cap voices.
+                let written = apply_chord(empty_cell(), degrees, inst, len)
+                let first = written.note ?? 0.0
+                let step1 = jobj_set(cell, "note", std.json.Value.from_f64(first))
+                let step2 = jobj_set(step1, "inst", std.json.Value.from_u64(inst))
+                let len_val: std.json.Value = if len is .Some(l) {
+                    std.json.Value.from_i64(l)
+                } else {
+                    std.json.Value.Null
+                }
+                let step3 = jobj_set(step2, "len", len_val)
+                let chord_val: std.json.Value = if written.chord.len() > 0 {
+                    let items = std.buf.new<std.json.Value>()
+                    let di: u64 = 0
+                    while di < written.chord.len() {
+                        items.push(std.json.Value.from_f64(written.chord.get_cloned(di) ?? 0.0))
+                        di += 1
+                    }
+                    std.json.Value.List { items }
+                } else {
+                    std.json.Value.Null
+                }
+                let step4 = jobj_set(step3, "chord", chord_val)
+                let new_cells = jlist_set(cells, track, step4)
+                let new_row = jlist_set(rows, row, new_cells)
+                let new_pat = jobj_set(pat, "rows", new_row)
+                let new_pats = jlist_set(pats, p, new_pat)
+                let new_root = jobj_set(root, "patterns", new_pats)
+                return .Some(new_root.encode())
+            }
+        }
+    }
+    .None
+}
+
+pub fn from_drmi(text: str) -> Song fails { std.json.Bad } {
+    let root = std.json.Value.parse(text)?
+    let speed_f = jf(root, "speed", 6.0)
+    let speed = if speed_f < 1.0 {
+        1
+    } else {
+        std.f64.round(speed_f).to_u64()
+    }
+    let tracks_json = jget(root, "tracks")
+    let tracks = Vec.new<Track>()
+    let i: u64 = 0
+    while i < tracks_json.len() {
+        tracks.push(track_from_json(tracks_json.at(i) ?? std.json.Value.Null))
+        i += 1
+    }
+    let inst_json = jget(root, "instruments")
+    let instruments = Vec.new<Instrument>()
+    let j: u64 = 0
+    while j < inst_json.len() {
+        instruments.push(instrument_from_json(inst_json.at(j) ?? std.json.Value.Null))
+        j += 1
+    }
+    let pats_json = jget(root, "patterns")
+    let patterns = Vec.new<Pattern>()
+    let k: u64 = 0
+    while k < pats_json.len() {
+        patterns.push(pattern_from_json(pats_json.at(k) ?? std.json.Value.Null))
+        k += 1
+    }
+    let order = Vec.new<u64>()
+    let order_json = jget(root, "order")
+    if order_json.is_array() {
+        let o: u64 = 0
+        while o < order_json.len() {
+            let n = std.f64.round((order_json.at(o) ?? std.json.Value.Null).as_f64() ?? 0.0).to_u64()
+            order.push(n)
+            o += 1
+        }
+    }
+    let tempo_lane = Vec.new<TempoPoint>()
+    let lane_json = jget(root, "tempoLane")
+    if lane_json.is_array() {
+        let li: u64 = 0
+        while li < lane_json.len() {
+            let pv = lane_json.at(li) ?? std.json.Value.Null
+            let row_v = pv.get("row") ?? std.json.Value.Null
+            let bpm_v = pv.get("bpm") ?? std.json.Value.Null
+            if row_v.is_number() && bpm_v.is_number() {
+                let row_opt = row_v.as_f64()
+                let bpm_opt = bpm_v.as_f64()
+                if row_opt is .Some(pr) {
+                    if bpm_opt is .Some(pb) {
+                        let prow = if pr < 0.0 { 0.0 } else { pr }
+                        let pbpm = if pb < 20.0 {
+                            20.0
+                        } else if pb > 999.0 {
+                            999.0
+                        } else {
+                            pb
+                        }
+                        tempo_lane.push(TempoPoint { row: prow, bpm: pbpm })
+                    }
+                }
+            }
+            li += 1
+        }
+    }
+    Song {
+        title: js(root, "title", "Untitled"),
+        bpm: jf(root, "bpm", 120.0),
+        speed,
+        master: jf(root, "masterGain", 0.9),
+        tuning: tuning_from_json(jget(root, "tuning")),
+        tracks,
+        instruments,
+        patterns,
+        order,
+        swing: jf(root, "swing", 0.0),
+        tempo_lane,
+    }
+}
+
+/// Write a song as `.drmi` JSON, in the shape the web and native apps read.
+pub fn to_drmi(s: Song) -> str fails { std.Malformed } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("title", s.title)
+    w.field_f64("bpm", s.bpm)
+    w.field_u64("speed", s.speed)
+    w.field_f64("swing", s.swing)
+    w.field_array("tempoLane", { w =>
+        let i: u64 = 0
+        while i < s.tempo_lane.len() {
+            let pt = s.tempo_lane.get_cloned(i) ?? TempoPoint { row: 0.0, bpm: 120.0 }
+            w.begin_object()
+            w.field_f64("row", pt.row)
+            w.field_f64("bpm", pt.bpm)
+            w.end_object()
+            i += 1
+        }
+    })
+    w.field_f64("masterGain", s.master)
+    w.field_object("tuning", { w =>
+        w.field_str("name", s.tuning.name)
+        w.field_str("type", if daruma.tuning.is_edo(s.tuning) { "edo" } else { "scale" })
+        w.field_u64("divisions", s.tuning.divisions)
+        w.field_f64("periodCents", s.tuning.period_cents)
+        w.field_f64("rootHz", s.tuning.root_hz)
+        if daruma.tuning.is_edo(s.tuning) {
+            w.field_null("steps")
+        } else {
+            w.field_array("steps", { w =>
+                let i: u64 = 0
+                while i < s.tuning.scale_steps.len() {
+                    w.value(s.tuning.scale_steps.get_cloned(i) ?? 0.0)
+                    i += 1
+                }
+            })
+        }
+    })
+    w.field_array("tracks", { w =>
+        let i: u64 = 0
+        while i < s.tracks.len() {
+            let t = s.tracks.get_cloned(i) ?? s.tracks[0].clone()
+            w.begin_object()
+            w.field_str("name", t.name)
+            w.field_u64("voices", t.voices)
+            w.field_f64("gain", t.gain)
+            w.field_f64("pan", t.pan)
+            w.field_bool("mute", t.mute)
+            w.field_bool("solo", t.solo)
+            if t.inst is .Some(x) {
+                w.field_u64("inst", x)
+            }
+            if t.swing is .Some(sw) {
+                w.field_f64("swing", sw)
+            }
+            w.end_object()
+            i += 1
+        }
+    })
+    w.field_array("instruments", { w =>
+        let i: u64 = 0
+        while i < s.instruments.len() {
+            let ins = s.instruments.get_cloned(i) ?? s.instruments[0].clone()
+            w.begin_object()
+            w.field_str("name", ins.name)
+            w.field_str("wave", ins.wave)
+            w.field_f64("attack", ins.attack)
+            w.field_f64("decay", ins.decay)
+            w.field_f64("sustain", ins.sustain)
+            w.field_f64("release", ins.release)
+            w.field_f64("gain", ins.gain)
+            w.field_f64("pan", ins.pan)
+            w.end_object()
+            i += 1
+        }
+    })
+    w.field_array("patterns", { w =>
+        let p: u64 = 0
+        while p < s.patterns.len() {
+            let pat = s.patterns.get_cloned(p) ?? s.patterns[0].clone()
+            w.begin_object()
+            w.field_str("name", pat.name)
+            w.field_u64("lines", pat.lines)
+            w.field_array("rows", { w =>
+                let r: u64 = 0
+                while r < pat.rows.len() {
+                    let line = pat.rows.get_cloned(r) ?? Vec.new<Cell>()
+                    w.begin_array()
+                    let c: u64 = 0
+                    while c < line.len() {
+                        let cell = line.get_cloned(c) ?? empty_cell()
+                        w.begin_object()
+                        if cell.note is .Some(n) {
+                            w.field_f64("note", n)
+                        } else {
+                            w.field_null("note")
+                        }
+                        if cell.chord.is_empty() {
+                            w.field_null("chord")
+                        } else {
+                            w.field_array("chord", { w =>
+                                let k: u64 = 0
+                                while k < cell.chord.len() {
+                                    w.value(cell.chord.get_cloned(k) ?? 0.0)
+                                    k += 1
+                                }
+                            })
+                        }
+                        if cell.inst is .Some(ins) {
+                            w.field_u64("inst", ins)
+                        } else {
+                            w.field_null("inst")
+                        }
+                        if cell.vol is .Some(v) {
+                            w.field_f64("vol", v)
+                        } else {
+                            w.field_null("vol")
+                        }
+                        if cell.len is .Some(l) {
+                            w.field_i64("len", l)
+                        } else {
+                            w.field_null("len")
+                        }
+                        if cell.at is .Some(a) {
+                            w.field_f64("at", a)
+                        }
+                        w.end_object()
+                        c += 1
+                    }
+                    w.end_array()
+                    r += 1
+                }
+            })
+            w.end_object()
+            p += 1
+        }
+    })
+    w.field_array("order", { w =>
+        let i: u64 = 0
+        while i < s.order.len() {
+            w.value(s.order.get_cloned(i) ?? 0)
+            i += 1
+        }
+    })
+    w.end_object()
+    w.finish_bytes().to_str()?
+}
+
+/// A small demo song made with the same tuning, Chordomat and Snail Keys code
+/// the CLI uses: an EDO bass line, two Chordomat chords and a Snail Keys
+/// melody, in two patterns played in the order A A B A.
+pub fn demo(divisions: u64) -> Song {
+    let t = daruma.tuning.edo(divisions)
+    let root = 4 * t.divisions.to_i64()
+    let maj = daruma.chords.chord_by_id("maj") ?? daruma.chords.Shape { id: "", name: "", steps: Vec.new<f64>(), cents: Vec.new<f64>(), mood: "", mood_text: "" }
+    let min = daruma.chords.chord_by_id("min") ?? maj.clone()
+    let third = daruma.chords.nearest_degree(t, root, 400.0).0.to_f64()
+    let fifth = daruma.chords.nearest_degree(t, root, 700.0).0.to_f64()
+    let maj_degrees = daruma.chords.voiced_degrees(t, root, maj, 0, false)
+    let min_degrees = daruma.chords.voiced_degrees(t, root, min, 1, false)
+    let maj_deg = Vec.new<f64>()
+    let mi = 0
+    while mi < maj_degrees.len() {
+        maj_deg.push((maj_degrees.get_cloned(mi) ?? 0).to_f64())
+        mi += 1
+    }
+    let min_deg = Vec.new<f64>()
+    let ni = 0
+    while ni < min_degrees.len() {
+        min_deg.push((min_degrees.get_cloned(ni) ?? 0).to_f64())
+        ni += 1
+    }
+    // Snail Keys melody: every second key of the spiral, three laps deep.
+    let keys = daruma.chords.spiral_keys(t, root)
+    let melody = Vec.new<f64>()
+    let ki: u64 = 0
+    while ki < keys.len() {
+        melody.push((keys.get_cloned(ki) ?? keys[0]).degree.to_f64())
+        ki += 2
+    }
+
+    let tracks = Vec.new<Track>()
+    tracks.push(Track { name: "Bass", voices: 4, gain: 0.85, pan: 0.5, mute: false, solo: false, inst: .None , swing: .None })
+    tracks.push(Track { name: "Chords", voices: 4, gain: 0.62, pan: 0.5, mute: false, solo: false, inst: .None , swing: .None })
+    tracks.push(Track { name: "Spiral", voices: 4, gain: 0.55, pan: 0.62, mute: false, solo: false, inst: .None , swing: .None })
+
+    let instruments = Vec.new<Instrument>()
+    instruments.push(Instrument { name: "Blood Bass", wave: "saw", attack: 0.004, decay: 0.15, sustain: 0.5, release: 0.08, gain: 0.5, pan: 0.5 })
+    instruments.push(Instrument { name: "Blood Pad", wave: "triangle", attack: 0.02, decay: 0.2, sustain: 0.6, release: 0.2, gain: 0.4, pan: 0.5 })
+    instruments.push(Instrument { name: "Blood Bell", wave: "sine", attack: 0.002, decay: 0.12, sustain: 0.0, release: 0.12, gain: 0.45, pan: 0.62 })
+
+    let root_f = root.to_f64()
+    let pattern_a = {
+        let rows = empty_rows(16, 3)
+        put_cell(mut rows, 0, 0, single(root_f, 0, 56.0, .None))
+        put_cell(mut rows, 4, 0, single(root_f, 0, 50.0, .None))
+        put_cell(mut rows, 8, 0, single(fifth, 0, 56.0, .None))
+        put_cell(mut rows, 12, 0, single(third, 0, 50.0, .None))
+        put_cell(mut rows, 0, 1, apply_chord(empty_cell(), maj_deg, 1, .Some(daruma.chords.note_length_ticks("4", 6) ?? 24)))
+        put_cell(mut rows, 8, 1, apply_chord(empty_cell(), min_deg, 1, .Some(daruma.chords.note_length_ticks("4", 6) ?? 24)))
+        let step: u64 = 0
+        while step < 8 {
+            let d = melody.get_cloned(step) ?? root_f
+            put_cell(mut rows, step * 2, 2, single(d, 2, 42.0, .Some(daruma.chords.note_length_ticks("1", 6) ?? 6)))
+            step += 1
+        }
+        Pattern { name: "A Blood", lines: 16, rows }
+    }
+    let pattern_b = {
+        let rows = empty_rows(16, 3)
+        put_cell(mut rows, 0, 0, single(root_f, 0, 56.0, .None))
+        put_cell(mut rows, 4, 0, single(third, 0, 48.0, .None))
+        put_cell(mut rows, 8, 0, single(fifth, 0, 56.0, .None))
+        put_cell(mut rows, 12, 0, single(root_f, 0, 52.0, .None))
+        put_cell(mut rows, 0, 1, apply_chord(empty_cell(), min_deg, 1, .Some(daruma.chords.note_length_ticks("4", 6) ?? 24)))
+        put_cell(mut rows, 8, 1, apply_chord(empty_cell(), maj_deg, 1, .Some(daruma.chords.note_length_ticks("8", 6) ?? 48)))
+        let step: u64 = 0
+        while step < 8 {
+            let d = melody.get_cloned(step + 4) ?? root_f
+            put_cell(mut rows, step * 2, 2, single(d, 2, 40.0, .Some(daruma.chords.note_length_ticks("1", 6) ?? 6)))
+            step += 1
+        }
+        Pattern { name: "B Blood", lines: 16, rows }
+    }
+    let patterns = Vec.new<Pattern>()
+    patterns.push(pattern_a)
+    patterns.push(pattern_b)
+    Song {
+        title: "Blood Demo",
+        bpm: 120.0,
+        speed: 6,
+        master: 0.85,
+        tuning: t,
+        tracks,
+        instruments,
+        patterns,
+        order: [0, 0, 1, 0],
+        swing: 0.0,
+        tempo_lane: Vec.new<TempoPoint>(),
+    }
+}
+
+priv fn single(degree: f64, inst: u64, vol: f64, len: Option<i64>) -> Cell {
+    Cell {
+        note: .Some(degree),
+        chord: Vec.new<f64>(),
+        inst: .Some(inst),
+        vol: .Some(vol),
+        len,
+        at: .None,
+    }
+}
+
+priv fn cell_at(s: Song, p: u64, row: u64, track: u64) -> Cell {
+    let pat = s.patterns.get_cloned(p) ?? Pattern { name: "", lines: 0, rows: Vec.new<Vec<Cell>>() }
+    let line = pat.rows.get_cloned(row) ?? Vec.new<Cell>()
+    line.get_cloned(track) ?? empty_cell()
+}
+
+const SAMPLE_DRMI: str = r#"{
+  "title": "Sample",
+  "bpm": 132,
+  "speed": 6,
+  "masterGain": 0.9,
+  "tuning": { "name": "31-EDO", "type": "edo", "divisions": 31, "periodCents": 1200, "rootHz": 16.351597831287414, "steps": null },
+  "tracks": [
+    { "name": "Bass", "voices": 4, "gain": 0.8, "pan": 0.5, "mute": false, "solo": false },
+    { "name": "Pad", "voices": 4, "gain": 0.5, "pan": 0.6, "mute": false, "solo": false, "inst": 1 }
+  ],
+  "instruments": [
+    { "name": "Saw", "wave": "saw", "attack": 0.004, "decay": 0.18, "sustain": 0.45, "release": 0.1, "gain": 0.55, "pan": 0.5 },
+    { "name": "Sine", "wave": "sine", "attack": 0.01, "decay": 0.1, "sustain": 0.7, "release": 0.2, "gain": 0.45, "pan": 0.6 }
+  ],
+  "patterns": [
+    { "name": "A", "lines": 2, "rows": [
+      [ { "note": 124, "inst": 0, "vol": 56, "fx": null }, { "note": null, "inst": null, "vol": null }, { "note": 124, "inst": 1, "vol": 48, "chord": [134, 142], "len": 12 } ],
+      [ { "note": null, "inst": null, "vol": null }, { "note": -1, "inst": null, "vol": null }, { "note": null, "inst": null, "vol": null } ]
+    ] }
+  ],
+  "order": [0]
+}"#
+
+test "parse a drmi project" {
+    let s = from_drmi(SAMPLE_DRMI)?
+    assert s.title == "Sample"
+    assert s.bpm == 132.0
+    assert s.speed == 6
+    assert s.master == 0.9
+    assert s.tuning.name == "31-EDO"
+    assert s.tuning.divisions == 31
+    assert daruma.tuning.is_edo(s.tuning)
+    assert s.tracks.len() == 2
+    assert s.tracks[0].name == "Bass"
+    assert s.tracks[0].inst.is_none()
+    assert s.tracks[1].inst == .Some(1)
+    assert s.instruments.len() == 2
+    assert s.instruments[0].wave == "saw"
+    assert s.patterns.len() == 1
+    assert s.patterns[0].lines == 2
+    assert s.patterns[0].rows.len() == 2
+    let cell = cell_at(s, 0, 0, 2)
+    assert cell.note == .Some(124.0)
+    assert cell.chord == [134.0, 142.0]
+    assert cell.len == .Some(12)
+    let off = cell_at(s, 0, 1, 1)
+    assert off.note == .Some(-1.0)
+    assert cell_notes(off).len() == 0
+    assert s.order == [0]
+}
+
+test "row timing and order length" {
+    let s = from_drmi(SAMPLE_DRMI)?
+    // 2.5 / 132 * 6 = 0.113636...
+    let rs = row_seconds(s)
+    assert rs > 0.1136 && rs < 0.1137
+    assert order_rows(s) == 2
+    assert order_seconds(s) > 0.22 && order_seconds(s) < 0.23
+}
+
+test "stale lines value cannot add rows" {
+    let json = "{\"title\":\"Stale\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[],\"patterns\":[{\"name\":\"P\",\"lines\":10,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64}],[]]}],\"order\":[0]}"
+    let s = from_drmi(json)?
+    assert s.patterns[0].lines == 2
+    assert s.patterns[0].rows.len() == 2
+    assert order_rows(s) == 2
+    assert std.f64.abs(order_seconds(s) - 0.25) < 0.000001
+    let times = row_times(s)
+    assert times.len() == 3
+    assert std.f64.abs((times.get_cloned(2) ?? 0.0) - 0.25) < 0.000001
+}
+
+test "swing, tempo lane and micro offsets" {
+    let json = "{\"title\":\"Timing\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"swing\":0.5,\"tempoLane\":[{\"row\":4,\"bpm\":60},{\"row\":2,\"bpm\":240},{\"row\":0,\"bpm\":120}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false},{\"name\":\"B\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"swing\":0.75}],\"instruments\":[],\"patterns\":[{\"name\":\"P\",\"lines\":6,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"at\":2},{}],[],[],[],[],[]]}],\"order\":[0]}"
+    let s = from_drmi(json)?
+    assert s.swing == 0.5
+    assert s.tempo_lane.len() == 3
+    assert s.tracks[1].swing == .Some(0.75)
+    // The lane is read by largest row at or before the query.
+    assert tempo_at_row(s, 0.0) == 120.0
+    assert tempo_at_row(s, 1.0) == 120.0
+    assert tempo_at_row(s, 2.0) == 240.0
+    assert tempo_at_row(s, 3.5) == 240.0
+    assert tempo_at_row(s, 4.0) == 60.0
+    // Rows 0, 1 at 120 bpm: 0.125 s. Rows 2, 3 at 240: 0.0625 s. Rows 4, 5 at 60: 0.25 s.
+    assert row_seconds_at(s, 0) == 0.125
+    assert row_seconds_at(s, 2) == 0.0625
+    assert row_seconds_at(s, 4) == 0.25
+    // Total: 0.25 + 0.125 + 0.5 = 0.875 s.
+    assert std.f64.abs(rows_seconds(s, 0, 6) - 0.875) < 0.000001
+    assert std.f64.abs(order_seconds(s) - 0.875) < 0.000001
+    // Swing moves odd rows only; a track's own swing overrides the song's.
+    assert swing_ticks(s, 0, 0) == 0.0
+    assert swing_ticks(s, 0, 1) == 1.5
+    assert swing_ticks(s, 1, 1) == 2.25
+    let c = cell_at(s, 0, 0, 0)
+    assert c.at == .Some(2.0)
+    assert cell_at_ticks(s, c) == 2.0
+    // Round trip keeps swing, the lane, track swing and the micro offset.
+    let back = from_drmi(to_drmi(s)?)?
+    assert back.swing == 0.5
+    assert back.tempo_lane.len() == 3
+    assert back.tracks[1].swing == .Some(0.75)
+    assert cell_at(back, 0, 0, 0).at == .Some(2.0)
+}
+
+test "chord cells keep their instrument and take the writer's when empty" {
+    let cell = empty_cell()
+    cell.inst = .Some(7)
+    let kept = apply_chord(cell, [52.0, 48.0, 55.0, 60.0, 64.0], 2, .Some(12))
+    assert kept.note == .Some(48.0)
+    assert kept.chord == [52.0, 55.0, 60.0]
+    assert kept.inst == .Some(7)
+    assert kept.len == .Some(12)
+    let fresh = apply_chord(empty_cell(), [48.0, 52.0, 55.0], 3, .None)
+    assert fresh.note == .Some(48.0)
+    assert fresh.chord == [52.0, 55.0]
+    assert fresh.inst == .Some(3)
+    assert fresh.len.is_none()
+    // Duplicates and negative markers are dropped.
+    let dedup = apply_chord(empty_cell(), [55.0, -1.0, 48.0, 55.0, 52.0], 1, .None)
+    assert dedup.note == .Some(48.0)
+    assert dedup.chord == [52.0, 55.0]
+}
+
+test "chord patch keeps unknown drmi fields" {
+    let text = "{\"title\":\"T\",\"swing\":0.25,\"tempoLane\":[{\"row\":0,\"bpm\":130}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0.1]}],\"instruments\":[],\"patterns\":[{\"name\":\"P\",\"lines\":1,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"fx\":{\"cmd\":1,\"val\":2}}]]}],\"order\":[0]}"
+    let out_opt = patch_chord_drmi(text, 0, 0, 0, [60.0, 64.0, 67.0], 2, .Some(6))?
+    if out_opt is .Some(patched) {
+        assert patched.contains("\"swing\":0.25")
+        assert patched.contains("\"tempoLane\":[{\"row\":0,\"bpm\":130}]")
+        assert patched.contains("\"sends\":[0.1]")
+        assert patched.contains("\"fx\":{\"cmd\":1,\"val\":2}")
+        let back = from_drmi(patched)?
+        let c = cell_at(back, 0, 0, 0)
+        assert c.note == .Some(60.0)
+        assert c.chord == [64.0, 67.0]
+        assert c.inst == .Some(2)
+        assert c.len == .Some(6)
+    } else {
+        assert false
+    }
+    // Out-of-range edits refuse and leave no output.
+    let bad_pat = patch_chord_drmi(text, 5, 0, 0, [60.0], 0, .None)?
+    let bad_row = patch_chord_drmi(text, 0, 9, 0, [60.0], 0, .None)?
+    let bad_track = patch_chord_drmi(text, 0, 0, 9, [60.0], 0, .None)?
+    assert bad_pat.is_none()
+    assert bad_row.is_none()
+    assert bad_track.is_none()
+}
+
+test "demo song round trips through drmi" {
+    let s = demo(31)
+    assert s.title == "Blood Demo"
+    assert s.tracks.len() == 3
+    assert s.instruments.len() == 3
+    assert s.patterns.len() == 2
+    assert s.order == [0, 0, 1, 0]
+    assert s.tuning.divisions == 31
+    // Root 124 with a 31-EDO major triad spelled on its nearest degrees.
+    let chord = cell_at(s, 0, 0, 1)
+    assert chord.note == .Some(124.0)
+    assert chord.chord == [134.0, 142.0]
+    assert chord.inst == .Some(1)
+    assert chord.len == .Some(24)
+    let text = to_drmi(s)?
+    let back = from_drmi(text)?
+    assert back.title == s.title
+    assert back.bpm == s.bpm
+    assert back.speed == s.speed
+    assert back.master == s.master
+    assert back.tuning.name == "31-EDO"
+    assert back.tracks.len() == 3
+    assert back.tracks[2].pan == 0.62
+    assert back.instruments.len() == 3
+    assert back.instruments[0].wave == "saw"
+    assert back.patterns.len() == 2
+    assert back.order == [0, 0, 1, 0]
+    let cell = cell_at(back, 0, 0, 1)
+    assert cell.note == .Some(124.0)
+    assert cell.chord == [134.0, 142.0]
+    assert cell.len == .Some(24)
+    assert order_rows(back) == 64
+}
+
+test "12-EDO demo keeps chord roots on the octave" {
+    let s = demo(12)
+    let chord = cell_at(s, 0, 0, 1)
+    assert chord.note == .Some(48.0)
+    assert chord.chord == [52.0, 55.0]
+    assert cell_at(s, 0, 0, 0).note == .Some(48.0)
+}

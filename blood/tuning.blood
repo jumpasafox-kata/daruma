@@ -1,0 +1,375 @@
+/// Tuning engine in Blood: any equal division of any period, plus unequal
+/// scales given as cents steps. Ported from `src/tuning.ts`.
+///
+/// A degree is a step index (a whole number in the sequencer, a fraction while
+/// a chord voice is placed). Pitch is resolved from the degree at play time, so
+/// one song re-pitches when the tuning changes.
+namespace daruma.tuning
+
+/// C0 = 16.351597831287414 Hz: A4 = 440 Hz with degree 57 = A4 in 12-EDO.
+pub const C0_HZ: f64 = 16.351597831287414
+
+/// Highest equal division Daruma offers.
+pub const MAX_EDO: u64 = 64
+
+pub struct Tuning {
+    pub name: str
+    /// Cents of each step of an unequal scale; empty for an EDO.
+    pub scale_steps: Vec<f64>
+    pub divisions: u64
+    pub period_cents: f64
+    pub root_hz: f64
+}
+
+/// An equal division of the octave, clamped to 1..=64 like the app.
+pub fn edo(divisions: u64) -> Tuning {
+    let n = if divisions < 1 {
+        1
+    } else if divisions > MAX_EDO {
+        MAX_EDO
+    } else {
+        divisions
+    }
+    Tuning {
+        name: "${n}-EDO",
+        scale_steps: Vec.new<f64>(),
+        divisions: n,
+        period_cents: 1200.0,
+        root_hz: C0_HZ,
+    }
+}
+
+/// An unequal scale: `steps` are cents above the period start, one per period.
+pub fn scale(name: str, period_cents: f64, root_hz: f64, steps: Vec<f64>) -> Tuning {
+    let n = if steps.len() < 1 { 1 } else { steps.len() }
+    Tuning {
+        name: name.clone(),
+        scale_steps: steps.clone(),
+        divisions: n,
+        period_cents,
+        root_hz,
+    }
+}
+
+pub fn is_edo(t: Tuning) -> bool {
+    t.scale_steps.is_empty()
+}
+
+/// Cents above degree 0 for a (possibly fractional) degree.
+pub fn cents_of(t: Tuning, degree: f64) -> f64 {
+    if t.scale_steps.is_empty() {
+        return degree * t.period_cents / t.divisions.to_f64()
+    }
+    let n = t.scale_steps.len()
+    if n == 0 {
+        return 0.0
+    }
+    let nf = n.to_f64()
+    let oct = std.f64.floor(degree / nf)
+    let rel = degree - oct * nf
+    let i = std.f64.floor(rel)
+    let frac = rel - i
+    let base = oct * t.period_cents
+    let ii = i.to_u64()
+    let a = t.scale_steps.get_cloned(ii) ?? 0.0
+    let b = if ii + 1 < n {
+        t.scale_steps.get_cloned(ii + 1) ?? t.period_cents
+    } else {
+        t.period_cents
+    }
+    base + a + (b - a) * frac
+}
+
+/// The frequency of a (possibly fractional) degree in hertz.
+pub fn hz_of(t: Tuning, degree: f64) -> f64 {
+    t.root_hz * std.f64.pow(2.0, cents_of(t, degree) / 1200.0)
+}
+
+/// The whole degree whose pitch is closest to `hz` (bisection, like the app).
+pub fn degree_near_hz(t: Tuning, hz: f64) -> i64 {
+    if !(hz > 0.0) {
+        return 0
+    }
+    let divs = if t.divisions < 1 { 1 } else { t.divisions }.to_i64()
+    let lo: i64 = -8 * divs
+    let hi: i64 = 16 * divs
+    while hi - lo > 1 {
+        let mid = std.f64.floor(((lo + hi).to_f64()) / 2.0).to_i64()
+        if hz_of(t, mid.to_f64()) < hz {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    let dlo = std.f64.abs(hz_of(t, lo.to_f64()) - hz)
+    let dhi = std.f64.abs(hz_of(t, hi.to_f64()) - hz)
+    if dlo <= dhi {
+        lo
+    } else {
+        hi
+    }
+}
+
+/// Average size of one step in cents.
+pub fn step_cents(t: Tuning) -> f64 {
+    t.period_cents / t.divisions.to_f64()
+}
+
+pub fn degree_to_octave(t: Tuning, degree: i64) -> i64 {
+    std.f64.floor(degree.to_f64() / t.divisions.to_f64()).to_i64()
+}
+
+pub fn octave_to_degree(t: Tuning, octave: i64) -> i64 {
+    octave * t.divisions.to_i64()
+}
+
+/// Human label for a degree: `C-4` in 12-EDO, `07.2` elsewhere, OFF and CUT
+/// for the two negative markers. Same rules as `noteName` in `src/tuning.ts`.
+pub fn note_name(t: Tuning, degree: i64) -> str {
+    if degree == -1 {
+        return "OFF"
+    }
+    if degree == -2 {
+        return "CUT"
+    }
+    if t.scale_steps.is_empty() && t.divisions == 12 {
+        let d = ((degree % 12) + 12) % 12
+        let oct = std.f64.floor(degree.to_f64() / 12.0).to_i64()
+        let letter = match d {
+            0 => "C",
+            1 => "C#",
+            2 => "D",
+            3 => "D#",
+            4 => "E",
+            5 => "F",
+            6 => "F#",
+            7 => "G",
+            8 => "G#",
+            9 => "A",
+            10 => "A#",
+            _ => "B",
+        }
+        return "$letter-$oct"
+    }
+    let divs = if t.divisions < 1 { 1 } else { t.divisions }.to_i64()
+    let step = ((degree % divs) + divs) % divs
+    let oct = std.f64.floor(degree.to_f64() / divs.to_f64()).to_i64()
+    let w = if t.divisions > 0 {
+        std.text.show(t.divisions - 1).len()
+    } else {
+        1
+    }
+    let digits = std.text.show(step)
+    let out = ""
+    let pad = digits.len()
+    if pad < w {
+        let z = w - pad
+        let i: u64 = 0
+        while i < z {
+            out.push("0")
+            i += 1
+        }
+    }
+    out.push(digits)
+    "$out.$oct"
+}
+
+/// Parse a typed degree: a whole number, or a 12-EDO name such as `C-4` or
+/// `C#-4`. None when the text is neither.
+priv fn try_i64(s: str) -> Option<i64> {
+    let n = std.num.parse_i64(s) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(n)
+}
+
+pub fn parse_degree(t: Tuning, text: str) -> Option<i64> {
+    let s = text.trim()
+    if s.is_empty() {
+        return .None
+    }
+    if try_i64(s) is .Some(n) {
+        return .Some(n)
+    }
+    if t.scale_steps.is_empty() && t.divisions == 12 {
+        let up = s.upper()
+        if up.len() < 3 {
+            return .None
+        }
+        let base: i64 = match up[0..1] {
+            "C" => 0,
+            "D" => 2,
+            "E" => 4,
+            "F" => 5,
+            "G" => 7,
+            "A" => 9,
+            "B" => 11,
+            _ => -1,
+        }
+        if base < 0 {
+            return .None
+        }
+        let rest = up[1..up.len()]
+        let sharp: i64 = if rest.starts_with("#") || rest.starts_with("♯") {
+            1
+        } else {
+            0
+        }
+        let tail = if rest.starts_with("#") {
+            rest[1..rest.len()]
+        } else if rest.starts_with("♯") {
+            rest[3..rest.len()]
+        } else {
+            rest
+        }
+        if tail.starts_with("-") {
+            let oct_text = tail[1..tail.len()]
+            if try_i64(oct_text) is .Some(oct) {
+                return .Some(oct * 12 + base + sharp)
+            }
+        }
+        return .None
+    }
+    // Plain notation for other tunings: `step.octave`, as `note_name` prints.
+    let parts = s.split(".")
+    if parts.len() != 2 {
+        return .None
+    }
+    let step_text = parts.get_cloned(0) ?? ""
+    let oct_text = parts.get_cloned(1) ?? ""
+    if step_text.is_empty() || oct_text.is_empty() {
+        return .None
+    }
+    let step_opt = std.num.parse_u64(step_text) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    if step_opt >= t.divisions {
+        return .None
+    }
+    let divs = if t.divisions < 1 { 1 } else { t.divisions }.to_i64()
+    if try_i64(oct_text) is .Some(oct) {
+        return .Some(oct * divs + step_opt.to_i64())
+    }
+    .None
+}
+
+/// A float without trailing noise: `places` digits after the point, rounded.
+pub fn fixed(x: f64, places: u64) -> str {
+    let neg = x < 0.0
+    let ax = std.f64.abs(x)
+    let mul: f64 = 1.0
+    let i: u64 = 0
+    while i < places {
+        mul *= 10.0
+        i += 1
+    }
+    let scaled = std.f64.round(ax * mul)
+    let whole = std.f64.floor(scaled / mul)
+    let frac = (scaled - whole * mul).to_u64()
+    let out = ""
+    if neg && scaled > 0.0 {
+        out.push("-")
+    }
+    out.push_u64(whole.to_u64())
+    if places > 0 {
+        out.push(".")
+        let digits = std.text.show(frac)
+        let z = digits.len()
+        while z < places {
+            out.push("0")
+            z += 1
+        }
+        out.push(digits)
+    }
+    out
+}
+
+test "12-EDO cents, hertz and names" {
+    let t = edo(12)
+    assert cents_of(t, 0.0) == 0.0
+    assert cents_of(t, 4.0) == 400.0
+    assert cents_of(t, 57.0) == 5700.0
+    let a4 = hz_of(t, 57.0)
+    assert a4 > 439.99 && a4 < 440.01
+    assert hz_of(t, 0.0) == C0_HZ
+    assert note_name(t, 60) == "C-5"
+    assert note_name(t, 61) == "C#-5"
+    assert note_name(t, 57) == "A-4"
+    assert note_name(t, 71) == "B-5"
+    assert note_name(t, -1) == "OFF"
+    assert note_name(t, -2) == "CUT"
+    assert degree_to_octave(t, 60) == 5
+    assert octave_to_degree(t, 4) == 48
+    assert step_cents(t) == 100.0
+}
+
+test "31-EDO names and nearest degree" {
+    let t = edo(31)
+    assert t.name == "31-EDO"
+    assert note_name(t, 0) == "00.0"
+    assert note_name(t, 9) == "09.0"
+    assert note_name(t, 31) == "00.1"
+    assert note_name(t, 31 + 10) == "10.1"
+    assert note_name(t, -1) == "OFF"
+    // 31 steps is one octave up: twice the frequency of degree 0.
+    assert (hz_of(t, 31.0) - 2.0 * hz_of(t, 0.0)).abs() < 1.0e-9
+}
+
+test "degree near a frequency" {
+    let t = edo(12)
+    assert degree_near_hz(t, 440.0) == 57
+    assert degree_near_hz(t, 0.0) == 0
+    let t31 = edo(31)
+    let d = degree_near_hz(t31, 440.0)
+    let c = cents_of(t31, d.to_f64())
+    assert c > 5700.0 - 40.0 && c < 5700.0 + 40.0
+}
+
+test "edo clamps to 1..=64" {
+    assert edo(0).divisions == 1
+    assert edo(999).divisions == 64
+    assert edo(64).name == "64-EDO"
+}
+
+test "scale steps interpolate" {
+    let t = scale("7-note just", 1200.0, C0_HZ, [0.0, 200.0, 400.0, 500.0, 700.0, 900.0, 1100.0])
+    assert !is_edo(t)
+    assert t.divisions == 7
+    assert cents_of(t, 0.0) == 0.0
+    assert cents_of(t, 2.0) == 400.0
+    assert cents_of(t, 7.0) == 1200.0
+    assert cents_of(t, 0.5) == 100.0
+    assert note_name(t, 2) == "2.0"
+}
+
+test "parse typed degrees" {
+    let t = edo(12)
+    assert parse_degree(t, "60") == .Some(60)
+    assert parse_degree(t, "-1") == .Some(-1)
+    assert parse_degree(t, "C-4") == .Some(48)
+    assert parse_degree(t, "C#-4") == .Some(49)
+    assert parse_degree(t, "A-4") == .Some(57)
+    assert parse_degree(t, "H-4") == .None
+    assert parse_degree(t, "") == .None
+    assert parse_degree(t, "xyz") == .None
+    assert parse_degree(t, "c-4") == .Some(48)
+    assert parse_degree(t, "C♯-4") == .Some(49)
+    assert parse_degree(t, "C--1") == .Some(-12)
+    assert parse_degree(t, "07.2") == .None
+    let t31 = edo(31)
+    assert parse_degree(t31, "124") == .Some(124)
+    assert parse_degree(t31, "10.1") == .Some(41)
+    assert parse_degree(t31, "10.-1") == .Some(-21)
+    assert parse_degree(t31, "31.0") == .None
+    assert note_name(t31, 41) == "10.1"
+}
+
+test "fixed decimals" {
+    assert fixed(386.314, 1) == "386.3"
+    assert fixed(386.0, 2) == "386.00"
+    assert fixed(-12.9, 1) == "-12.9"
+    assert fixed(0.0, 2) == "0.00"
+    assert fixed(440.0, 0) == "440"
+}

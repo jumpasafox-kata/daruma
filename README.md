@@ -64,4 +64,38 @@ Release assets add `daruma-native-<version>-{macos-arm64,linux-x86_64}.tar.gz`,
 `daruma-native-<version>-windows-x86_64.zip` and `daruma-web-<version>.tar.gz`
 next to the Tauri packages.
 
+## Daruma in Blood
+
+Version 0.4.0 adds `blood/`, Daruma's core written in the Blood language:
+the tuning engine (EDO and loaded scales), Chordomat (17 chord shapes,
+spelling, inversions, open spread, readouts, note lengths), Snail Keys (black
+keys and the three-lap spiral), the `.drmi` song model, tracker timing
+(swing, cell micro offsets, tempo lane), a 16-bit stereo WAV renderer and a
+command-line tool. It reads the `.drmi` projects the web and native apps
+write; `chord` patches one cell in the project JSON in place, keeping every
+field the song model does not track (effects, sends, samples). The renderer is a simplified
+synth: saw, square, pulse, triangle and sine voices with ADSR and pan, without
+the app's filters, effects, sends or other wave types (those fall back to
+sine). The GUIs and the audio host stay in TypeScript and
+Rust.
+
+The Blood 0.0.27 toolchain is needed, with `blood` on `PATH`.
+
+```
+cd blood
+blood test                                             # 40 tests
+blood check && blood lint
+blood build daruma.main -o ../daruma-blood
+./daruma-blood tune 31                                 # one octave of 31-EDO
+./daruma-blood chords --edo 31 --root 124              # Chordomat readouts
+./daruma-blood spiral 12 --keys                        # Snail Keys
+./daruma-blood demo song.drmi --edo 31                 # demo project
+./daruma-blood chord song.drmi out.drmi --shape maj7 --pattern 0 --row 2 --track 1 --length 2
+./daruma-blood inspect song.drmi                      # project summary
+./daruma-blood render song.drmi song.wav --seconds 0   # 0 renders the whole order
+```
+
+From the repository root, `bun run blood:test`, `bun run blood:check`,
+`bun run blood:run -- version` and `bun run blood:build` call the same tool.
+
 More detail is in `HANDOFF.md` and `docs/`.

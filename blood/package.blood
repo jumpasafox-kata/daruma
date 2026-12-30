@@ -1,0 +1,5 @@
+Package {
+    name: "daruma"
+    version: "0.4.0"
+    entry: "daruma.main"
+}

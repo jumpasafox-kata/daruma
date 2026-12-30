@@ -1,6 +1,6 @@
 [package]
 name = "daruma"
-version = "0.3.1"
+version = "0.4.0"
 description = "Daruma — microtonal tracker with native plugin hosting"
 edition = "2021"
 

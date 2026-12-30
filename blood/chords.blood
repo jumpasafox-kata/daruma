@@ -1,0 +1,546 @@
+/// Chord shapes, voicing and the Snail Keys spiral in Blood. Ported from
+/// `src/chords.ts` and `src/spiral.ts`.
+///
+/// A shape is a list of intervals as fractions of one period (`steps`), so a
+/// major third is 4/12 of an octave in 12-EDO and lands on degree 10 in 31-EDO.
+/// Shapes written as absolute `cents` (a neutral third, a just fifth) speak in
+/// any tuning the same way.
+namespace daruma.chords
+
+/// Voices one chord cell can hold, same as the app.
+pub const MAX_VOICES: u64 = 4
+
+/// How far a voice may sit from the interval its shape asks for before the
+/// shape counts as unspellable in this tuning.
+pub const SPELL_TOLERANCE_CENTS: f64 = 25.0
+
+pub struct Shape {
+    pub id: str
+    pub name: str
+    /// Fractions of one period from the root; empty when `cents` is used.
+    pub steps: Vec<f64>
+    /// Absolute cents from the root; empty when `steps` is used.
+    pub cents: Vec<f64>
+    pub mood: str
+    pub mood_text: str
+}
+
+/// The seventeen shapes the Chordomat wheel offers, in wheel order.
+pub fn shapes() -> Vec<Shape> {
+    let out = Vec.new<Shape>()
+    out.push(Shape { id: "maj", name: "maj", steps: [0.0, 0.3333333333333333, 0.5833333333333334], cents: Vec.new<f64>(), mood: "Open", mood_text: "Bright and settled: the fifth holds the third up, and nothing in it wants to move." })
+    out.push(Shape { id: "min", name: "min", steps: [0.0, 0.25, 0.5833333333333334], cents: Vec.new<f64>(), mood: "Wistful", mood_text: "The same frame as major with the third lowered a step: tender rather than sad." })
+    out.push(Shape { id: "5", name: "5", steps: [0.0, 0.5833333333333334], cents: Vec.new<f64>(), mood: "Hollow", mood_text: "Root and fifth with no third: open enough to lean either way, so it feels like space." })
+    out.push(Shape { id: "sus2", name: "sus2", steps: [0.0, 0.16666666666666666, 0.5833333333333334], cents: Vec.new<f64>(), mood: "Floating", mood_text: "A second stands where the third would be, so the chord hangs without landing." })
+    out.push(Shape { id: "sus4", name: "sus4", steps: [0.0, 0.4166666666666667, 0.5833333333333334], cents: Vec.new<f64>(), mood: "Poised", mood_text: "The fourth leans forward over the fifth, waiting to fall to the third." })
+    out.push(Shape { id: "maj6", name: "6", steps: [0.0, 0.3333333333333333, 0.5833333333333334, 0.75], cents: Vec.new<f64>(), mood: "Sunny", mood_text: "A major triad with a sixth on top: warm, a little nostalgic, never heavy." })
+    out.push(Shape { id: "min6", name: "m6", steps: [0.0, 0.25, 0.5833333333333334, 0.75], cents: Vec.new<f64>(), mood: "Smoky", mood_text: "The major sixth over a minor third: cool and cinematic, sad without complaining." })
+    out.push(Shape { id: "maj7", name: "maj7", steps: [0.0, 0.3333333333333333, 0.5833333333333334, 0.9166666666666666], cents: Vec.new<f64>(), mood: "Dreamy", mood_text: "The seventh sits a step under the octave, close enough to ache: sweet and unresolved." })
+    out.push(Shape { id: "dom7", name: "7", steps: [0.0, 0.3333333333333333, 0.5833333333333334, 0.8333333333333334], cents: Vec.new<f64>(), mood: "Restless", mood_text: "The flat seventh makes a hinge of it: the chord is already on its way somewhere." })
+    out.push(Shape { id: "min7", name: "m7", steps: [0.0, 0.25, 0.5833333333333334, 0.8333333333333334], cents: Vec.new<f64>(), mood: "Mellow", mood_text: "Minor with the edge taken off: soft, inward, in no hurry to resolve." })
+    out.push(Shape { id: "add9", name: "add9", steps: [0.0, 0.3333333333333333, 0.5833333333333334, 1.1666666666666667], cents: Vec.new<f64>(), mood: "Wide-eyed", mood_text: "A ninth dropped into a major triad, opening the top of it out like a held breath." })
+    out.push(Shape { id: "dim", name: "dim", steps: [0.0, 0.25, 0.5], cents: Vec.new<f64>(), mood: "Uneasy", mood_text: "Two minor thirds, a tritone between the outer voices: a knot that never sits still." })
+    out.push(Shape { id: "aug", name: "aug", steps: [0.0, 0.3333333333333333, 0.6666666666666666], cents: Vec.new<f64>(), mood: "Suspended", mood_text: "Two major thirds widen past the octave, so the chord tilts and the floor goes soft." })
+    out.push(Shape { id: "n3", name: "n3", steps: Vec.new<f64>(), cents: [0.0, 350.0, 700.0], mood: "Between", mood_text: "A third halfway between minor and major: the chord leans neither way, which is where Rast and Bayati live." })
+    out.push(Shape { id: "justmaj", name: "JM", steps: Vec.new<f64>(), cents: [0.0, 386.314, 701.955], mood: "Pure", mood_text: "5/4 over 3/2 with no beating in it: the chord most tunings are measured against." })
+    out.push(Shape { id: "justmin", name: "Jm", steps: Vec.new<f64>(), cents: [0.0, 315.641, 701.955], mood: "Velvet", mood_text: "6/5 under a pure fifth: darker than a 12-EDO minor triad and smoother than any of them." })
+    out.push(Shape { id: "harm7", name: "h7", steps: Vec.new<f64>(), cents: [0.0, 386.314, 701.955, 968.826], mood: "Bluesy", mood_text: "The seventh is 7/4, a septimal interval: flat enough to growl, and the chord blues and barbershop share." })
+    out
+}
+
+/// The id of the shape built from a loaded scale rather than from the list.
+pub const SCALE_CHORD_ID: str = "scale"
+
+/// Wheel slot ids in ring order: the empty slot, the 17 shapes, then `scl`.
+pub fn wheel_ids() -> Vec<str> {
+    ["-", "maj", "min", "5", "sus2", "sus4", "maj6", "min6", "maj7", "dom7", "min7", "add9", "dim", "aug", "n3", "justmaj", "justmin", "harm7", "scl"]
+}
+
+/// Wheel slot labels in ring order, as the ring prints them.
+pub fn wheel_labels() -> Vec<str> {
+    ["-", "maj", "min", "5", "sus2", "sus4", "6", "m6", "maj7", "7", "m7", "add9", "dim", "aug", "n3", "JM", "Jm", "h7", "scl"]
+}
+
+pub fn chord_by_id(id: str) -> Option<Shape> {
+    let list = shapes()
+    let i: u64 = 0
+    while i < list.len() {
+        let s = list.get_cloned(i) ?? list[0].clone()
+        if s.id == id {
+            return .Some(s)
+        }
+        i += 1
+    }
+    .None
+}
+
+/// The shape for a wheel slot id: `scl`/`scale` builds the scale's own chord,
+/// anything else looks the id up in the list.
+pub fn shape_for(id: str, t: daruma.tuning.Tuning, root: i64) -> Option<Shape> {
+    if id == "scl" || id == SCALE_CHORD_ID {
+        return scale_chord(t, root)
+    }
+    chord_by_id(id)
+}
+
+/// Cents from the root for each voice of a shape in this tuning.
+pub fn shape_cents(s: Shape, t: daruma.tuning.Tuning) -> Vec<f64> {
+    if !s.cents.is_empty() {
+        return s.cents.clone()
+    }
+    let out = Vec.new<f64>()
+    let i: u64 = 0
+    while i < s.steps.len() {
+        let f = s.steps.get_cloned(i) ?? 0.0
+        out.push(f * t.period_cents)
+        i += 1
+    }
+    out
+}
+
+/// The degree nearest an interval above `root`, and how far off it is. On a
+/// tie the higher degree wins, as it does in the app.
+pub fn nearest_degree(t: daruma.tuning.Tuning, root: i64, offset: f64) -> (i64, f64) {
+    let target = daruma.tuning.cents_of(t, root.to_f64()) + offset
+    let reach = std.f64.ceil(std.f64.abs(offset) / t.period_cents).to_i64() + 1
+    let best: i64 = root
+    let best_delta: f64 = std.f64.INFINITY
+    let count = reach * t.divisions.to_i64()
+    let i: i64 = 0
+    while i <= count {
+        let degree = root + i
+        let delta = std.f64.abs(daruma.tuning.cents_of(t, degree.to_f64()) - target)
+        if delta <= best_delta {
+            best_delta = delta
+            best = degree
+        }
+        i += 1
+    }
+    let delta = daruma.tuning.cents_of(t, best.to_f64()) - target
+    (best, delta)
+}
+
+/// One voice of a shape on the degree this tuning actually plays for it.
+@derive(Copy)
+pub struct Voice {
+    pub degree: i64
+    /// Cents above the root, as the tuning plays it.
+    pub cents: f64
+    /// Cents above the root the shape asks for.
+    pub want: f64
+    /// `cents - want`; negative is flat of the interval the shape names.
+    pub delta: f64
+    pub exact: bool
+}
+
+/// Each voice of a shape on the degrees of this tuning. A shape with no
+/// interval on an equal division still writes its nearest degree; `exact`
+/// says whether that degree is within a quarter tone of what was asked.
+pub fn chord_spelling(t: daruma.tuning.Tuning, root: i64, s: Shape) -> Vec<Voice> {
+    let base = daruma.tuning.cents_of(t, root.to_f64())
+    let wants = shape_cents(s, t)
+    let out = Vec.new<Voice>()
+    let i: u64 = 0
+    while i < wants.len() {
+        let want = wants.get_cloned(i) ?? 0.0
+        let pair = nearest_degree(t, root, want)
+        let degree = pair.0
+        let delta = pair.1
+        let seen = false
+        let j: u64 = 0
+        while j < out.len() {
+            if (out.get_cloned(j) ?? out[0]).degree == degree {
+                seen = true
+            }
+            j += 1
+        }
+        if !seen {
+            let cents = daruma.tuning.cents_of(t, degree.to_f64()) - base
+            out.push(Voice {
+                degree,
+                cents,
+                want,
+                delta,
+                exact: std.f64.abs(delta) <= SPELL_TOLERANCE_CENTS,
+            })
+        }
+        i += 1
+    }
+    out
+}
+
+/// A chord built on `root` from a scale's own steps: the note two degrees up,
+/// four up and (when it lands in a seventh's band) six up. None when the scale
+/// does not stack into a triad.
+pub fn scale_chord(t: daruma.tuning.Tuning, root: i64) -> Option<Shape> {
+    let base = daruma.tuning.cents_of(t, root.to_f64())
+    let third = daruma.tuning.cents_of(t, (root + 2).to_f64()) - base
+    let fifth = daruma.tuning.cents_of(t, (root + 4).to_f64()) - base
+    let seventh = daruma.tuning.cents_of(t, (root + 6).to_f64()) - base
+    if third < 250.0 || third > 500.0 {
+        return .None
+    }
+    if fifth < 600.0 || fifth > 800.0 {
+        return .None
+    }
+    let cents = Vec.new<f64>()
+    cents.push(0.0)
+    cents.push(third)
+    cents.push(fifth)
+    if seventh >= 850.0 && seventh <= 1250.0 {
+        cents.push(seventh)
+    }
+    .Some(Shape {
+        id: "scale",
+        name: "in-scale",
+        steps: Vec.new<f64>(),
+        cents,
+        mood: "Native",
+        mood_text: "Built from the scale's own steps instead of a 12-tone grid: the third is whatever the scale calls a third, so the chord belongs to the tuning.",
+    })
+}
+
+priv fn sort_f64(mut v: Vec<f64>) {
+    let n = v.len()
+    let i: u64 = 1
+    while i < n {
+        let key = v.get_cloned(i) ?? 0.0
+        let j: i64 = i.to_i64() - 1
+        while j >= 0 {
+            let prev = v.get_cloned(j.to_u64()) ?? 0.0
+            if prev > key {
+                v[(j + 1).to_u64()] = prev
+                j -= 1
+            } else {
+                break
+            }
+        }
+        v[(j + 1).to_u64()] = key
+        i += 1
+    }
+}
+
+/// The shape's voices in cents with the inversion and spread applied,
+/// ascending. An inversion lifts the voices below the new bass by a period,
+/// an open spread lifts the second voice by a period, and an inversion past
+/// the last voice is the same chord a period up.
+pub fn voice_shape(cents: Vec<f64>, period: f64, inversion: i64, open_spread: bool) -> Vec<f64> {
+    let n = cents.len()
+    if n == 0 {
+        return Vec.new<f64>()
+    }
+    let ni = n.to_i64()
+    let turn = ((inversion % ni) + ni) % ni
+    let octave = std.f64.floor(inversion.to_f64() / ni.to_f64()) * period
+    let turned = Vec.new<f64>()
+    let i: i64 = 0
+    while i < ni {
+        let c = cents.get_cloned(i.to_u64()) ?? 0.0
+        turned.push(if i < turn { c + period } else { c })
+        i += 1
+    }
+    let out = Vec.new<f64>()
+    let j = turn
+    while j < ni {
+        out.push(turned.get_cloned(j.to_u64()) ?? 0.0)
+        j += 1
+    }
+    let k: i64 = 0
+    while k < turn {
+        out.push(turned.get_cloned(k.to_u64()) ?? 0.0)
+        k += 1
+    }
+    sort_f64(mut out)
+    if open_spread && n > 1 {
+        let second = out.get_cloned(1) ?? 0.0
+        out[1] = second + period
+        sort_f64(mut out)
+    }
+    let m: u64 = 0
+    while m < out.len() {
+        out[m] = (out.get_cloned(m) ?? 0.0) + octave
+        m += 1
+    }
+    out
+}
+
+/// The voices of a shape in cents with the inversion and spread applied, on
+/// the intervals the tuning actually plays for the shape.
+pub fn voiced_cents(t: daruma.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<f64> {
+    let spelled = chord_spelling(t, root, s)
+    let wants = Vec.new<f64>()
+    let i: u64 = 0
+    while i < spelled.len() {
+        wants.push((spelled.get_cloned(i) ?? spelled[0]).want)
+        i += 1
+    }
+    voice_shape(wants, t.period_cents, inversion, open_spread)
+}
+
+/// The degrees that put voiced cents back on the tuning's nearest steps, one
+/// degree per voice.
+pub fn voice_degrees(t: daruma.tuning.Tuning, root: i64, intervals: Vec<f64>) -> Vec<i64> {
+    let out = Vec.new<i64>()
+    let i: u64 = 0
+    while i < intervals.len() {
+        let cents = intervals.get_cloned(i) ?? 0.0
+        out.push(nearest_degree(t, root, cents).0)
+        i += 1
+    }
+    out
+}
+
+/// The voiced chord on this tuning's degrees: what a click writes.
+pub fn voiced_degrees(t: daruma.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<i64> {
+    voice_degrees(t, root, voiced_cents(t, root, s, inversion, open_spread))
+}
+
+/// Explicit gate in ticks for a Length choice: `auto` is None (the tracker
+/// rule lets the note run to the next event on its track). Rows are
+/// 0.5 / 1 / 2 / 4 / 8 / 16, multiplied by the song speed in ticks per row.
+pub fn note_length_ticks(length: str, speed: u64) -> Option<i64> {
+    let rows: f64 = match length {
+        "half" => 0.5,
+        "1" => 1.0,
+        "2" => 2.0,
+        "4" => 4.0,
+        "8" => 8.0,
+        "16" => 16.0,
+        _ => return .None,
+    }
+    let sp = if speed < 1 { 1 } else { speed }.to_f64()
+    let ticks = std.f64.round(rows * sp)
+    if ticks < 1.0 {
+        .Some(1)
+    } else {
+        .Some(ticks.to_i64())
+    }
+}
+
+/// Everything Chordomat says about a shape: its name, how the tuning plays its
+/// intervals, whether it spells them cleanly, and its mood.
+pub struct Readout {
+    pub name: str
+    pub cents: Vec<f64>
+    pub intervals: str
+    pub exact: bool
+    pub worst: f64
+    pub mood: str
+    pub mood_text: str
+}
+
+pub fn readout(t: daruma.tuning.Tuning, s: Shape, root: i64) -> Readout {
+    let voices = chord_spelling(t, root, s)
+    let cents = Vec.new<f64>()
+    let text = ""
+    let worst: f64 = 0.0
+    let exact = true
+    let i: u64 = 0
+    while i < voices.len() {
+        let v = voices.get_cloned(i) ?? voices[0]
+        cents.push(v.cents)
+        if !v.exact {
+            exact = false
+        }
+        let gap = std.f64.abs(v.delta)
+        if gap > worst {
+            worst = gap
+        }
+        // Like the wheel, the readout lists the voices above the root.
+        if i > 0 {
+            if !text.is_empty() {
+                text.push(" ")
+            }
+            text.push("+")
+            text.push_u64(std.f64.round(v.cents).to_u64())
+            text.push("c")
+            if !v.exact {
+                text.push(" (")
+                text.push(if v.delta < 0.0 { "-" } else { "+" })
+                text.push_u64(std.f64.round(std.f64.abs(v.delta)).to_u64())
+                text.push("c)")
+            }
+        }
+        i += 1
+    }
+    Readout {
+        name: s.name.clone(),
+        cents,
+        intervals: text,
+        exact,
+        worst,
+        mood: s.mood.clone(),
+        mood_text: s.mood_text.clone(),
+    }
+}
+
+/// Piano's five black-key positions in cents above the octave root.
+pub const BLACK_CENTS: [f64; 5] = [100.0, 300.0, 600.0, 800.0, 1000.0]
+
+/// The degrees of one period that Snail Keys draws as black keys: the nearest
+/// degree to each piano black key, when one is within a quarter tone.
+pub fn black_steps(t: daruma.tuning.Tuning) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let d = t.divisions
+    let k: u64 = 0
+    while k < 5 {
+        let target = BLACK_CENTS[k]
+        let best: i64 = -1
+        let best_gap: f64 = 50.0
+        let off: u64 = 0
+        while off < d {
+            let gap = std.f64.abs(daruma.tuning.cents_of(t, off.to_f64()) - target)
+            if gap < best_gap {
+                best_gap = gap
+                best = off.to_i64()
+            }
+            off += 1
+        }
+        if best >= 0 {
+            let step = best.to_u64()
+            if !out.contains(step) {
+                out.push(step)
+            }
+        }
+        k += 1
+    }
+    out
+}
+
+/// One key of the Snail Keys spiral.
+@derive(Copy)
+pub struct SpiralKey {
+    pub degree: i64
+    pub black: bool
+    /// First degree of a lap (an octave): marks where the laps count.
+    pub turn: bool
+}
+
+/// The keys Snail Keys draws for a tuning from `origin`: three laps, at most
+/// 96 keys, one per degree. The degree set and dark keys match `spiral.ts`.
+pub fn spiral_keys(t: daruma.tuning.Tuning, origin: i64) -> Vec<SpiralKey> {
+    let d = if t.divisions < 1 { 1 } else { t.divisions }
+    let n = 3 * d + 1
+    if n > 96 {
+        n = 96
+    }
+    if n < 2 {
+        n = 2
+    }
+    let darks = black_steps(t)
+    let out = Vec.new<SpiralKey>()
+    let i: u64 = 0
+    while i < n {
+        let degree = origin + i.to_i64()
+        let di = d.to_i64()
+        let step = (((degree % di) + di) % di).to_u64()
+        out.push(SpiralKey {
+            degree,
+            black: darks.contains(step),
+            turn: step == 0,
+        })
+        i += 1
+    }
+    out
+}
+
+test "12-EDO major and minor spelling" {
+    let t = daruma.tuning.edo(12)
+    let .Some(maj) = chord_by_id("maj") else { assert false; return }
+    assert voiced_degrees(t, 48, maj, 0, false) == [48, 52, 55]
+    let voiced = chord_spelling(t, 48, maj)
+    assert voiced.len() == 3
+    assert voiced[0].cents == 0.0 && voiced[1].cents == 400.0 && voiced[2].cents == 700.0
+    assert voiced[0].exact && voiced[1].exact && voiced[2].exact
+    let .Some(min) = chord_by_id("min") else { assert false; return }
+    assert voiced_degrees(t, 48, min, 0, false) == [48, 51, 55]
+}
+
+test "31-EDO spells a major triad on its own degrees" {
+    let t = daruma.tuning.edo(31)
+    let .Some(maj) = chord_by_id("maj") else { assert false; return }
+    assert voiced_degrees(t, 0, maj, 0, false) == [0, 10, 18]
+    let voiced = chord_spelling(t, 124, maj)
+    // 31-EDO's major third is 387.1c, 12.9c flat of 5/4; still within 25c.
+    assert voiced[1].delta > -13.0 && voiced[1].delta < -12.0
+    assert voiced[1].exact
+}
+
+test "a neutral third does not spell cleanly in 12-EDO" {
+    let t = daruma.tuning.edo(12)
+    let .Some(n3) = chord_by_id("n3") else { assert false; return }
+    let voiced = chord_spelling(t, 48, n3)
+    assert voiced[1].degree == 52
+    assert !voiced[1].exact
+    assert std.f64.abs(voiced[1].delta) == 50.0
+}
+
+test "inversions and open spread" {
+    let t = daruma.tuning.edo(12)
+    let .Some(maj) = chord_by_id("maj") else { assert false; return }
+    assert voiced_degrees(t, 48, maj, 0, false) == [48, 52, 55]
+    assert voiced_degrees(t, 48, maj, 1, false) == [52, 55, 60]
+    assert voiced_degrees(t, 48, maj, 2, false) == [55, 60, 64]
+    assert voiced_degrees(t, 48, maj, 3, false) == [60, 64, 67]
+    assert voiced_degrees(t, 48, maj, 0, true) == [48, 55, 64]
+    // An add9 spans past a period and still comes out ascending.
+    let .Some(add9) = chord_by_id("add9") else { assert false; return }
+    assert voiced_degrees(t, 48, add9, 1, false) == [52, 55, 60, 62]
+}
+
+test "scale chord stacks the scale's own steps" {
+    let t = daruma.tuning.scale("major", 1200.0, daruma.tuning.C0_HZ, [0.0, 200.0, 400.0, 500.0, 700.0, 900.0, 1100.0])
+    let .Some(scl) = scale_chord(t, 0) else { assert false; return }
+    assert scl.name == "in-scale"
+    assert scl.cents == [0.0, 400.0, 700.0, 1100.0]
+    // 12-EDO's every-other-note stack is a cluster, not a chord.
+    assert scale_chord(daruma.tuning.edo(12), 48).is_none()
+    // A tuning's scl slot builds the same shape.
+    assert shape_for("scl", t, 0).is_some()
+}
+
+test "chord readout and lengths" {
+    let t = daruma.tuning.edo(12)
+    let .Some(maj) = chord_by_id("maj") else { assert false; return }
+    let r = readout(t, maj, 48)
+    assert r.name == "maj"
+    assert r.exact
+    assert r.intervals == "+400c +700c"
+    assert r.mood == "Open"
+    assert r.worst == 0.0
+    assert note_length_ticks("auto", 6).is_none()
+    assert note_length_ticks("half", 6) == .Some(3)
+    assert note_length_ticks("2", 6) == .Some(12)
+    assert note_length_ticks("16", 6) == .Some(96)
+}
+
+test "wheel slots cover the 17 shapes and scl" {
+    assert wheel_ids().len() == 19
+    assert wheel_ids()[0] == "-"
+    assert wheel_ids()[18] == "scl"
+    assert wheel_labels()[6] == "6"
+    assert wheel_labels()[17] == "h7"
+    if chord_by_id("dom7") is .Some(dom7) {
+        assert dom7.name == "7"
+    } else {
+        assert false
+    }
+    assert chord_by_id("nope").is_none()
+}
+
+test "snail keys spiral and black keys" {
+    let t = daruma.tuning.edo(12)
+    assert black_steps(t) == [1, 3, 6, 8, 10]
+    let keys = spiral_keys(t, 0)
+    assert keys.len() == 37
+    assert keys[0].degree == 0 && keys[0].turn && !keys[0].black
+    assert keys[1].degree == 1 && keys[1].black
+    assert keys[12].turn && !keys[12].black
+    // 31-EDO has its own five dark keys, and three laps stop at 94 keys.
+    let t31 = daruma.tuning.edo(31)
+    let darks = black_steps(t31)
+    assert darks.len() == 5
+    assert spiral_keys(t31, 62).len() == 94
+    // 64-EDO would give 193 keys in three laps; the spiral caps at 96.
+    assert spiral_keys(daruma.tuning.edo(64), 0).len() == 96
+}

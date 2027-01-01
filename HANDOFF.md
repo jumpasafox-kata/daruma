@@ -1141,15 +1141,24 @@ has no PDF guide asset. The live page links the hosted web app at
 updated with the 0.5.0 labels and disclaimer.
 
 The web app is deployed in Vercel project `strange-loops/daruma-web-app` at
-<https://daruma-web-app.vercel.app/> (deployment
-`daruma-web-1dtokhrvm-strange-loops.vercel.app` from 2027-01-01). The project
-is Git-connected to `jumpasafox-kata/daruma` on production branch `main`, with
-Root Directory `.`, framework Vite, install command `bun install`, build
-command `bun run build` and Output Directory `dist`. The existing
+<https://daruma-web-app.vercel.app/>. The first CLI deployment was
+`daruma-web-1dtokhrvm-strange-loops.vercel.app`; the Git deployment from commit
+`006cc87` is `daruma-web-of06yiw5l-strange-loops.vercel.app` (both 2027-01-01).
+The project is Git-connected to `jumpasafox-kata/daruma` on production branch
+`main`, with Root Directory `.`, framework Vite, install command `bun install`,
+build command `bun run build` and Output Directory `dist`. The existing
 `strange-loops/daruma-releases` project stays Git-connected with Root Directory
-`brand/site`. Pushing the site update to `main` deploys both projects. The
-hosted web app is the static HTML interface; audio needs a local `edo-host` on
-port 8766 or 8767. See `brand/site/README.md` for deploy and check commands.
+`brand/site`; the site update was pushed to `main` at `006cc87` and Vercel
+deployed `daruma-releases-3qwfd1wk9-strange-loops.vercel.app` as the current
+production deployment (6s). Pushing to `main` deploys both projects. The hosted
+web app is the static HTML interface; audio needs a local `edo-host` on port
+8766 or 8767 (the live page connected to the local host and loaded the UI,
+assets, fonts and 214 plugins; plugins found on 2027-01-01). Live checks on
+2027-01-01: the page has 12 `v0.5.0` download links, no 0.3.1 text, no Catbox
+links and no PDF guide link; all 12 assets answered anonymous range requests
+(HTTP 206); all six live `i18n/*.json` catalogs matched local byte for byte;
+`/README.md`, `/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` returned 404. See
+`brand/site/README.md` for deploy and check commands.
 
 ### itch.io page (0.1.0)
 

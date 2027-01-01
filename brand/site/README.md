@@ -85,11 +85,20 @@ Vercel deployed this folder automatically. On 2026-12-27 `main` was pushed to
 2026-12-28 `main` was pushed to `d27ccf3` with the 0.3.1 guide and Gumroad
 labels and Vercel deployed this folder automatically.
 
-On 2027-01-01 the page was updated from 0.3.1 to Daruma Trifecta 0.5.0. The
-`brand/site` changes were committed and pushed to `main`; Vercel deployed both
-`daruma-releases` and `daruma-web-app`. The web app was first deployed on
-2027-01-01 from the repo root with Vercel CLI 69.8.0 and aliased
-<https://daruma-web-app.vercel.app/>.
+On 2027-01-01 the page was updated from 0.3.1 to Daruma Trifecta 0.5.0. Commit
+`006cc87` was pushed to `main`; Vercel deployed
+`daruma-releases-3qwfd1wk9-strange-loops.vercel.app` (6s) and
+`daruma-web-of06yiw5l-strange-loops.vercel.app` (17s), both Ready and aliased to
+<https://daruma-releases.vercel.app/> and
+<https://daruma-web-app.vercel.app/>. The web app was first deployed on
+2027-01-01 from the repo root with Vercel CLI 69.8.0
+(`daruma-web-1dtokhrvm-strange-loops.vercel.app`). Live checks that day: 12
+`v0.5.0` download links, no 0.3.1 mentions, no Catbox links, no PDF guide link;
+all 12 assets answered anonymous range requests (HTTP 206); all six live
+`i18n/*.json` catalogs matched the local files byte for byte; `/README.md`,
+`/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` returned 404; the hosted web
+app loaded its HTML, JS, CSS, fonts and images and connected to the local
+`edo-host` (214 plugins found).
 
 To redeploy the latest production deployment without a new push:
 

@@ -74,7 +74,7 @@ Best fit when "the mirror is in Africa" must be true.
   storage zones exist yet; account sign-up, email confirmation and the browser
   login are the next step. Planned names: storage zone and Pull Zone
   `darumareleases` (`darumareleases.b-cdn.net`); if that name is taken, use
-  `darumareleasesza` and record the real hostname here. No 0.3.1 mirror files are
+  `darumareleasesza` and record the real hostname here. No 0.5.0 mirror files are
   staged yet.
 - **Why it fits:** no new domain is required, the files are stored in Africa,
   and the African delivery list is strong.
@@ -116,7 +116,7 @@ first; see `brand/dist/itch/README.md`.
   checking `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`).
 - Upload `SHA256SUMS` with the files. For earlier 0.1.0 builds, label them
   clearly as 0.1.0 and keep their own checksum file; do not mix them with the
-  current 0.3.1 GitHub files.
+  current 0.5.0 GitHub files.
 - Do not use anonymous paste sites or Catbox. Do not link Gitee until it is
   public and tested without login.
 - Add the URL to root `README.md`, `brand/site/index.html`,
@@ -132,6 +132,6 @@ no payment card) and confirm the email. Then reply "account ready"; the next
 step is a fresh `bunny login`, then create the storage zone and Pull Zone,
 upload the eight staged 0.1.0 files, verify every Pull Zone download against
 `SHA256SUMS`, and record the URL here and in the public copy. Option B
-(Cloudflare R2) stays the fallback. No new mirror is live yet; the 0.3.1 release
-is on GitHub Releases, and the optional Gumroad listing also carries the 0.3.1
-macOS DMG and 0.3.1 source archive.
+(Cloudflare R2) stays the fallback. No Africa-local mirror is live yet; the
+0.5.0 release is on GitHub Releases, and the optional Gumroad listing also
+carries the 0.5.0 macOS DMG and 0.5.0 source archive.

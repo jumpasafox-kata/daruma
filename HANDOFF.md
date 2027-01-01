@@ -1149,8 +1149,10 @@ The project is Git-connected to `jumpasafox-kata/daruma` on production branch
 build command `bun run build` and Output Directory `dist`. The existing
 `strange-loops/daruma-releases` project stays Git-connected with Root Directory
 `brand/site`; the site update was pushed to `main` at `006cc87` and Vercel
-deployed `daruma-releases-3qwfd1wk9-strange-loops.vercel.app` as the current
-production deployment (6s). Pushing to `main` deploys both projects. The hosted
+deployed `daruma-releases-3qwfd1wk9-strange-loops.vercel.app` (6s); a later
+docs-only commit redeployed the unchanged page as
+`daruma-releases-9e5k7h0cl-strange-loops.vercel.app`. Pushing to `main` deploys
+both projects. The hosted
 web app is the static HTML interface; audio needs a local `edo-host` on port
 8766 or 8767 (the live page connected to the local host and loaded the UI,
 assets, fonts and 214 plugins; plugins found on 2027-01-01). Live checks on

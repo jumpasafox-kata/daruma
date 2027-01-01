@@ -17,7 +17,7 @@ from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
 
 OUT = ROOT / "brand" / "dist" / "gumroad"
 VERSION = "0.5.0"
-DMG_LABEL = "16 MB"
+DMG_LABEL = "15 MB"
 
 
 def main() -> None:

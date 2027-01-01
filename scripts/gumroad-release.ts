@@ -383,8 +383,8 @@ async function main(): Promise<void> {
     `daruma-${VERSION}-source.tar.gz`,
     sha,
     sourceSha,
-    String(dmg.length),
-    String(source.length),
+    dmg.length.toLocaleString("en-US"),
+    source.length.toLocaleString("en-US"),
   ]) {
     if (!description.includes(needle)) {
       fail(`brand/dist/gumroad/description.html does not mention ${needle}. Update the listing copy for ${VERSION} first.`);

@@ -49,11 +49,14 @@ def main() -> None:
         )
         if not suffix_ok:
             continue
-        dest = out / path.name
+        # GitHub replaces spaces in uploaded asset names with dots. Match that
+        # here so SHA256SUMS names every file exactly as the release serves it.
+        asset_name = path.name.replace(" ", ".")
+        dest = out / asset_name
         if dest.exists():
-            raise SystemExit(f"duplicate release file: {path.name}")
+            raise SystemExit(f"duplicate release file: {asset_name}")
         shutil.copy2(path, dest)
-        copied[path.name] = path
+        copied[asset_name] = path
 
     guide = ROOT / "brand" / "dist" / "github" / f"Daruma-Keyboard-Map-{version}.pdf"
     if guide.is_file():

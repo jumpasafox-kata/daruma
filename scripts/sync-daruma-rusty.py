@@ -112,6 +112,8 @@ def ignored_mirror_path(rel: str) -> bool:
         return True
     if len(parts) >= 2 and parts[0] in {"native", "native-app"} and parts[1] == "target":
         return True
+    if len(parts) >= 3 and parts[:3] == ("brand", "dist", "native"):
+        return True
     if rel.endswith(".wav"):
         return True
     return False

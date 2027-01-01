@@ -29,9 +29,9 @@ Each app's source has its own home on GitHub:
 | File | App | Platform | Notes |
 | --- | --- | --- | --- |
 | `Daruma-0.5.0.dmg` | Daruma Tauri (complete) | macOS 12+ (Apple silicon and Intel) | Universal build. Unsigned and not notarized. Read the install steps below. |
-| `Daruma_0.5.0_x64-setup.exe` | Daruma Tauri (complete) | Windows x86_64 | NSIS installer. Unsigned; Windows may show a SmartScreen warning. |
-| `Daruma_0.5.0_amd64.deb` | Daruma Tauri (complete) | Debian / Ubuntu x86_64 | Intel or AMD. |
-| `Daruma_0.5.0_arm64.deb` | Daruma Tauri (complete) | Debian / Ubuntu arm64 | ARM (aarch64). |
+| `Daruma.Tauri_0.5.0_x64-setup.exe` | Daruma Tauri (complete) | Windows x86_64 | NSIS installer. Unsigned; Windows may show a SmartScreen warning. |
+| `Daruma.Tauri_0.5.0_amd64.deb` | Daruma Tauri (complete) | Debian / Ubuntu x86_64 | Intel or AMD. |
+| `Daruma.Tauri_0.5.0_arm64.deb` | Daruma Tauri (complete) | Debian / Ubuntu arm64 | ARM (aarch64). |
 | `Daruma-0.5.0-x86_64.flatpak` | Daruma Tauri (complete) | Linux x86_64 | Flatpak bundle. Not on Flathub. |
 | `Daruma-0.5.0-aarch64.flatpak` | Daruma Tauri (complete) | Linux arm64 | Flatpak bundle. Not on Flathub. |
 | `daruma-native-0.5.0-macos-arm64.tar.gz` | Daruma Rusty (experimental) | macOS arm64 | `daruma-native` and `edo-host`. Unpack, start `./edo-host --serve`, then run `./daruma-native`. |
@@ -42,7 +42,7 @@ Each app's source has its own home on GitHub:
 | `Daruma-Keyboard-Map-0.5.0.pdf` | Guide (PDF) | Any | Visual guide to the keyboard map, when packed by the release workflow. |
 | `SHA256SUMS` | Checksums | Any | SHA-256 for every file in this release. |
 
-The Linux, macOS and Windows files are built from tag `v0.5.0` by the release workflow, which also packs the keyboard map visual guide PDF from the repository into the release and `SHA256SUMS`. Daruma B-type is not in the release workflow binaries; build its native app and CLI from its source repository. The earlier releases stay online with their own files and `SHA256SUMS`.
+The Linux, macOS and Windows files are built from tag `v0.5.0` by the release workflow. `SHA256SUMS` uses the same file names as the release assets. Daruma B-type is not in the release workflow binaries; build its native app and CLI from its source repository. The earlier releases stay online with their own files and `SHA256SUMS`.
 
 ## Mirrors
 
@@ -69,11 +69,11 @@ The helper is also unsigned. It removes the download flag from the copied app an
 
 ### Windows
 
-Run `Daruma_0.5.0_x64-setup.exe`. It is unsigned, so Windows SmartScreen may ask you to confirm.
+Run `Daruma.Tauri_0.5.0_x64-setup.exe`. It is unsigned, so Windows SmartScreen may ask you to confirm.
 
 ### Linux
 
-Install `Daruma_0.5.0_amd64.deb` with `sudo apt install ./Daruma_0.5.0_amd64.deb`, or run the Flatpak bundle with `flatpak install --bundle Daruma-0.5.0-x86_64.flatpak`.
+Install `Daruma.Tauri_0.5.0_amd64.deb` with `sudo apt install ./Daruma.Tauri_0.5.0_amd64.deb`, or run the Flatpak bundle with `flatpak install --bundle Daruma-0.5.0-x86_64.flatpak`.
 
 ### Daruma Rusty (experimental)
 

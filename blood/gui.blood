@@ -5092,7 +5092,7 @@ fn pattern_follow_cursor(mut s: App) {
     s.pat_wheel_acc = 0.0
 }
 
-/// When the playhead moves outside the visible rows, centre it in the view.
+/// Keep the playing row centred so each row change scrolls the grid by one row.
 fn pattern_follow_playhead(mut s: App) {
     if s.play_row < 0 {
         return
@@ -5102,11 +5102,27 @@ fn pattern_follow_playhead(mut s: App) {
     let max_s = pattern_max_scroll(lines, vis)
     let pr = s.play_row.to_u64()
     let target = if pr >= lines { lines - 1 } else { pr }
-    if target < s.pat_scroll || target >= s.pat_scroll + vis {
-        let want = target.to_i64() - vis.to_i64() / 2
-        let cl = if want < 0 { 0i64 } else if want > max_s.to_i64() { max_s.to_i64() } else { want }
-        s.pat_scroll = cl.to_u64()
-        s.pat_wheel_acc = 0.0
+    let want = target.to_i64() - vis.to_i64() / 2
+    let cl = if want < 0 { 0i64 } else if want > max_s.to_i64() { max_s.to_i64() } else { want }
+    s.pat_scroll = cl.to_u64()
+    s.pat_wheel_acc = 0.0
+}
+
+/// Switch to the pattern sounding at `secs` in the order and set its playhead row.
+fn pattern_sync_playhead(mut s: App, secs: f64) {
+    match darumaz.song.playhead_at(s.song.clone(), secs) {
+        .Some((_slot, p, row)) => {
+            if s.pattern != p {
+                s.pattern = p
+                let lines = pattern_lines(s)
+                if s.row >= lines { s.row = lines - 1 }
+                if s.anchor_row >= lines { s.anchor_row = lines - 1 }
+            }
+            s.play_row = row.to_i64()
+        }
+        .None => {
+            s.play_row = -1
+        }
     }
 }
 
@@ -5292,6 +5308,8 @@ fn draw_tracker(s: App, mut v: ui.View<Msg>) {
                 })
             }
         })
+        })
+            })
         v.on_input(|move ev| -> ui.Reply<Msg> {
             match ev.kind {
                 .Wheel { dx: _, dy, precise } => {
@@ -5303,8 +5321,6 @@ fn draw_tracker(s: App, mut v: ui.View<Msg>) {
                 _ => .Pass,
             }
         })
-        })
-            })
         })
     })
 }
@@ -11805,11 +11821,7 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
                     s.status = "Playback finished."
                 } else {
                     let secs = elapsed_ms.to_f64() / 1000.0
-                    let row_opt = darumaz.song.pattern_playhead_at(s.song.clone(), s.pattern, secs)
-                    s.play_row = match row_opt {
-                        .Some(row) => row.to_i64()
-                        .None => -1
-                    }
+                    pattern_sync_playhead(mut s, secs)
                     if s.tab == 1 && s.play_row >= 0 && s.scroll_drag_kind == 0 {
                         let pr = s.play_row.to_u64()
                         let vis = scroll_visible_count(s.scroll_zoom, scroll_dims().5)
@@ -15199,6 +15211,7 @@ fn handle(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std.sy
     let pre_more = s.pattern_more_open
     let pre_win_h = s.pat_win_h
     let pre_play = s.play_row
+    let edge_cursor = msg is .CursorEdge { last: _, extend: _ }
     match move msg {
         .SplashTick => {
             apply_msg(mut s, .SplashTick)
@@ -15360,12 +15373,13 @@ fn handle(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std.sy
     }
     if s.tab == 0 {
         let layout_changed = s.tab != pre_tab || s.pattern_more_open != pre_more || s.pat_win_h != pre_win_h
-        let cursor_changed = s.row != pre_row || s.pattern != pre_pattern || pattern_lines(s) != pre_lines
+        let pattern_changed = s.pattern != pre_pattern
+        let cursor_changed = s.row != pre_row || pattern_changed || pattern_lines(s) != pre_lines
         let playhead_ended = s.play_row < 0 && pre_play >= 0
-        if cursor_changed || layout_changed || playhead_ended {
+        if cursor_changed || layout_changed || playhead_ended || edge_cursor {
             pattern_follow_cursor(mut s)
         }
-        if s.playing && s.play_row >= 0 && (layout_changed || s.play_row != pre_play) {
+        if s.playing && s.play_row >= 0 && (layout_changed || pattern_changed || s.play_row != pre_play) {
             pattern_follow_playhead(mut s)
         }
     }
@@ -15485,16 +15499,38 @@ test "pattern follow scroll tracks cursor, playhead and wheel" {
         s.row = 63
         pattern_follow_cursor(mut s)
         assert s.pat_scroll == 64 - vis
-        s.play_row = vis.to_i64() - 1
+        s.play_row = vis.to_i64() / 2
         s.pat_scroll = 0
         pattern_follow_playhead(mut s)
         assert s.pat_scroll == 0
+        s.play_row = vis.to_i64() / 2 + 1
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == 1
+        s.play_row = vis.to_i64() / 2 + 2
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == 2
+        s.play_row = vis.to_i64() - 1
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == vis - vis / 2 - 1
         s.play_row = vis.to_i64()
         pattern_follow_playhead(mut s)
         assert s.pat_scroll == vis - vis / 2
         s.play_row = 63
         pattern_follow_playhead(mut s)
         assert s.pat_scroll == 64 - vis
+
+        // Playback follows the sounding order slot across pattern changes.
+        s.pattern = 0
+        s.row = 30
+        s.anchor_row = 40
+        pattern_sync_playhead(mut s, 16.0)
+        assert s.pattern == 1
+        assert s.play_row == 0
+        assert s.row == 15 && s.anchor_row == 15
+        pattern_sync_playhead(mut s, 17.25)
+        assert s.pattern == 1 && s.play_row == 10
+        pattern_sync_playhead(mut s, 18.0)
+        assert s.pattern == 0 && s.play_row == 0
         s.pat_scroll = 0
         s.pat_wheel_acc = 0.0
         s.play_row = -1
@@ -15509,6 +15545,13 @@ test "pattern follow scroll tracks cursor, playhead and wheel" {
         handle(mut s, .CursorMove { dr: vis.to_i64() + 5, dt: 0, extend: false })
         assert s.row == vis + 5
         assert s.pat_scroll == 6
+        s.row = 0
+        s.pat_scroll = 3
+        handle(mut s, .CursorEdge { last: false, extend: false })
+        assert s.row == 0
+        assert s.pat_scroll == 0
+        s.row = vis + 5
+        s.pat_scroll = 6
 
         // More drawer and window height changes keep the cursor visible.
         handle(mut s, .TogglePatternMore)

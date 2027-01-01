@@ -1,32 +1,36 @@
 # Daruma mirrors and download hosts
 
-Canonical download and checksums for the current 0.3.1 release: GitHub Releases
-at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>. Every 0.3.1
-mirror must hold files whose SHA-256 matches the 0.3.1 release `SHA256SUMS`.
-Earlier releases are 0.3.0, 0.2.0 and 0.1.0 copies with their own `SHA256SUMS`;
-do not mix them with the 0.3.1 files or call them 0.3.1.
+Canonical download and checksums for the current 0.5.0 release: GitHub Releases
+at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0>. Every 0.5.0
+mirror must hold files whose SHA-256 matches the 0.5.0 release `SHA256SUMS`.
+Earlier releases are 0.3.1, 0.3.0, 0.2.0 and 0.1.0 copies with their own
+`SHA256SUMS`; do not mix them with the 0.5.0 files or call them 0.5.0.
 
-## Live now (2026-12-28)
+## Live now (2027-01-01)
 
 | Host | Contents | Status | Notes |
 | --- | --- | --- | --- |
-| GitHub Releases | 0.3.1: 13 files (10 builds + source + keyboard map guide PDF + `SHA256SUMS`), published 2026-12-27 and rebuilt 2026-12-28 on `v0.3.1` from commit `8d0c8bd` (native-style UI redesign + PolyMetatron seed scrollbar; tag object `b5c22cf`). 0.3.0, 0.2.0 and 0.1.0: 12, 12 and 8 files on the earlier `v0.3.0`, `v0.2.0` and `v0.1.0` releases | Live, canonical | Public, no login. The v0.3.1 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.3.1>; the 0.3.0, 0.2.0 and 0.1.0 releases stay online. All 13 rebuilt assets answered anonymous range requests (HTTP 206) and every GitHub API SHA-256 digest matches `SHA256SUMS` (12 files; `SHA256SUMS` self digest `b27ab9cd0fa111e860e58d0a573519f56fda5778bd2320f7f645236097e5557f`; checked 2026-12-28); all 0.1.0 assets were checked 2026-12-22. Global CDN. |
-| Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.3.1. |
-| Gumroad | 0.3.1: rebuild macOS DMG (15,010,206 bytes) and 0.3.1 source archive (64,523,597 bytes); 0.3.1 copy, cover and thumbnail; checksums on the listing | Live (0.3.1) | Optional listing; macOS-only storefront copy. Updated to 0.3.1 on 2026-12-28, then re-uploaded three times on 2026-12-28; the latest files are the PolyMetatron seed-scrollbar rebuild (tag `v0.3.1` at `8d0c8bd`). Both Gumroad downloads matched the new SHA-256 values (`2aa5f050…29ffb` and `f13ee813…39f8f`), and the public page shows only the new sizes and checksums. The public page lists `Daruma-0.3.1.dmg` and `daruma-0.3.1-source.tar.gz`; the only cover (`5d9579080f23d9fa9110128f32779ad8`) says "0.3.1 · 14 MB" (the new DMG is 14.31 MiB) and the thumbnail says "FREE · 0.3.1" (checked 2026-12-28). |
-| Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.3.1. |
-| Project page (Vercel) | Links only, no binaries | Live | <https://daruma-releases.vercel.app/> shows Daruma 0.3.1 and links the 0.3.1 downloads, including `Daruma-Keyboard-Map-0.3.1.pdf` (9 download links checked 2026-12-28); labels the Gumroad mirror as 0.3.1 and the Yandex Disk mirror as earlier 0.1.0; no Catbox links. |
-| itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.3.1. |
+| GitHub Releases | 0.5.0: 12 files (10 builds + source + `SHA256SUMS`), published 2027-01-01 on `v0.5.0` from commit `e4a0253` (tag object `7edbeba`). The 0.5.0 release holds the complete Daruma Tauri build, the experimental Daruma Rusty archives and the web archive; Daruma B-type's source is in its own repository. 0.3.1, 0.3.0, 0.2.0 and 0.1.0: older releases with their own files | Live, canonical | Public, no login. The v0.5.0 release is at <https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0>. All 12 assets answered anonymous downloads and every GitHub API SHA-256 digest matches `SHA256SUMS` (11 files + `SHA256SUMS` self digest `1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684`; checked 2027-01-01). Global CDN. |
+| Yandex Disk | Earlier 0.1.0 builds: macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS` | Live (0.1.0) | Public folder; can show a captcha; different builds from GitHub. Still 0.1.0; not updated to 0.5.0. |
+| Gumroad | 0.5.0: macOS DMG (15,980,405 bytes) and 0.5.0 source archive (74,450,799 bytes); Daruma Trifecta 0.5.0 copy, cover and thumbnail; checksums on the listing | Live (0.5.0) | Optional listing; macOS-only storefront copy (Daruma Tauri). Updated to 0.5.0 on 2027-01-01; both Gumroad downloads matched the 0.5.0 SHA-256 values (`dda8077d…a05e546e` and `5c8e8c15…9835b822`), and the public page shows the Daruma Trifecta name, the Tauri-is-most-complete note, the experimental disclaimer, the three source links and the new sizes and checksums. The only cover (`05fd53a7fcdeb02f0b06d3146d24315c`) says "0.5.0 · 15 MB" and the thumbnail says "TRIFECTA · FREE · 0.5.0" (`https://public-files.gumroad.com/sjdzcnoxnq4vecg081yqh4i1qh6q`; checked 2027-01-01). |
+| Gitee | China mirror; earlier 0.1.0 files; no Windows installer | Private (0.1.0) | Public switch blocked until a phone number is bound; do not link. Not updated to 0.5.0. |
+| Project page (Vercel) | Links only, no binaries | Live (0.3.1 labels) | <https://daruma-releases.vercel.app/> still shows Daruma 0.3.1 and links the 0.3.1 downloads; not updated to 0.5.0 yet. |
+| itch.io | Planned page + 0.1.0 release files (8 files) | Not created | Copy and cover are ready in `brand/dist/itch/` for the earlier 0.1.0 builds; not 0.5.0. |
 
-The 0.3.1 native update is published on GitHub Releases (`v0.3.1`, published
-2026-12-27 and rebuilt 2026-12-28 from commit `8d0c8bd` with the native-style
-UI redesign and the PolyMetatron seed scrollbar, 13 assets including `daruma-0.3.1-source.tar.gz`,
-`Daruma-Keyboard-Map-0.3.1.pdf` and `SHA256SUMS`). The optional Gumroad listing
-also carries the rebuilt 0.3.1 macOS DMG and the rebuilt 0.3.1 source archive
-with their own checksums on the listing page (checked 2026-12-28). The 0.3.0, 0.2.0 and 0.1.0
-releases stay online with their own files and `SHA256SUMS`. Yandex Disk and
-Gitee still hold earlier 0.1.0 builds with their own checksums, and the planned
-itch.io page is also for the 0.1.0 files. They stay labelled as 0.1.0 until new
-files are uploaded, checked against a matching `SHA256SUMS`, and recorded here.
+Daruma Trifecta 0.5.0 is published on GitHub Releases (`v0.5.0`, published
+2027-01-01 from tag commit `e4a0253`, 12 assets including `daruma-0.5.0-source.tar.gz`
+and `SHA256SUMS`). It ships the complete Daruma Tauri app, the experimental
+Daruma Rusty (Rust) archives and the web archive. The experimental Daruma
+B-type (Blood) source is at <https://github.com/jumpasafox-kata/darumaz>;
+Daruma Rusty source is at <https://github.com/jumpasafox-kata/daruma-rusty>;
+Daruma Tauri and the shared source are at
+<https://github.com/jumpasafox-kata/daruma> (tag `v0.5.0`). The optional Gumroad
+listing also carries the 0.5.0 macOS DMG and the 0.5.0 source archive with
+their own checksums on the listing page (checked 2027-01-01). Earlier releases
+stay online with their own files and `SHA256SUMS`. Yandex Disk and Gitee still
+hold earlier 0.1.0 builds with their own checksums, and the planned itch.io
+page is also for the 0.1.0 files. They stay labelled as 0.1.0 until new files
+are uploaded, checked against a matching `SHA256SUMS`, and recorded here.
 
 No live mirror is hosted or operated for Africa. GitHub Releases uses a global
 CDN, but it is not an Africa-local mirror.

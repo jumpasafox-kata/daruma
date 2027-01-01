@@ -1075,6 +1075,57 @@ correct. The script does not upload the cover or thumbnail through its own flow.
 
 After the PolyMetatron seed-scrollbar rebuild on 2026-12-28, `bun scripts/gumroad-release.ts --replace-files` replaced the listing files again with the new `Daruma-0.3.1.dmg` (15,010,206 bytes, SHA-256 `2aa5f050f1bfd69ecc95b9c8fd753aa35d90b6a0cf7a8b0b67b183342af29ffb`) and `daruma-0.3.1-source.tar.gz` (64,523,597 bytes, SHA-256 `f13ee8136bbe5150b0c65defe0de52905bc2f9175979a30e716b4413cc739f8f`), and synced the updated copy with the "PolyMetatron seed scrollbar" bullet. Both live Gumroad downloads matched the new SHA-256 values, the API description has the new sizes and checksums with no old ones, and the public page <https://strangeloops.gumroad.com/l/daruma> shows only the new sizes and checksums (checked 2026-12-28). The cover (`5d9579080f23d9fa9110128f32779ad8`, "0.3.1 · 14 MB") and thumbnail ("FREE · 0.3.1") did not change; the new DMG is 14.31 MiB, so "14 MB" stays correct. The script does not upload the cover or thumbnail through its own flow.
 
+### Daruma Trifecta 0.5.0 (2027-01-01)
+
+Daruma Trifecta 0.5.0 is published on GitHub Releases at
+<https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0> (tag `v0.5.0`
+at commit `e4a0253`, tag object `7edbeba`, release run `53066265450`). The 12
+assets cover the complete Daruma Tauri app (macOS DMG, Windows installer, two
+debs, two Flatpaks), the experimental Daruma Rusty archives for macOS arm64,
+Linux x86_64 and Windows x86_64, the web archive, the source archive
+(`daruma-0.5.0-source.tar.gz`, 74,450,799 bytes, SHA-256
+`5c8e8c15a4180d5a7a035e482de27ccb15a737eb749aff71aea7d6cd9835b822`) and
+`SHA256SUMS` (self digest
+`1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684`). The first
+run failed both Linux smoke jobs because the window title changed to "Daruma
+Tauri" while `scripts/plugin-editor-smoke.sh` searched for `^Daruma$`; the
+selector now accepts `^Daruma( Tauri)?$`. `scripts/assemble-github-release.py`
+now converts spaces in uploaded names to dots so `SHA256SUMS` matches the
+GitHub asset names (`Daruma.Tauri_0.5.0_*`). All 12 GitHub asset digests match
+`SHA256SUMS` (checked 2027-01-01).
+
+The public source repositories are now:
+
+- Daruma Tauri and shared source: <https://github.com/jumpasafox-kata/daruma>
+  (main at `e8604d6`, tag `v0.5.0` at `e4a0253`)
+- Experimental Daruma Rusty (Rust): <https://github.com/jumpasafox-kata/daruma-rusty>
+  (synced at `3ead165`; `scripts/sync-daruma-rusty.py`, templates in
+  `packaging/daruma-rusty/`; standalone `sh scripts/build-native-app.sh`
+  verified in a fresh clone, producing `daruma-native-0.5.0-macos-arm64.tar.gz`)
+- Experimental Daruma B-type (Blood): <https://github.com/jumpasafox-kata/darumaz>
+  (synced at `0a0bca3`; `scripts/sync-darumaz.py`, templates in
+  `packaging/darumaz/`)
+
+The live Gumroad listing <https://strangeloops.gumroad.com/l/daruma> was
+renamed "Daruma Trifecta — Microtonal Tracker" and updated with
+`bun scripts/gumroad-release.ts --replace-files` and
+`--sync-art --art-base=https://raw.githubusercontent.com/jumpasafox-kata/daruma/e8604d6709b5fd8fa73b6dc7dddc9cd05a26149e/brand/dist/gumroad`.
+It carries the 0.5.0 macOS DMG (15,980,405 bytes, SHA-256
+`dda8077de6e94d752fec77ee9f4cc626d4f3504f34f89074a58605b9a05e546e`) and
+`daruma-0.5.0-source.tar.gz` (74,450,799 bytes, SHA-256
+`5c8e8c15a4180d5a7a035e482de27ccb15a737eb749aff71aea7d6cd9835b822`); both
+Gumroad downloads matched those hashes. The live cover
+`05fd53a7fcdeb02f0b06d3146d24315c` says "0.5.0 · 15 MB" and the thumbnail
+(`https://public-files.gumroad.com/sjdzcnoxnq4vecg081yqh4i1qh6q`) says
+"TRIFECTA · FREE · 0.5.0" (checked 2027-01-01). The copy names Daruma Tauri as
+the most complete app, includes the disclaimer that Daruma Rusty (Rust) and
+Daruma B-type (Blood) are experimental experiments, and links all three source
+repositories. `scripts/gumroad-release.ts` now reads the expected file sizes and
+hashes from the local release files and checks that the listing copy repeats
+them, and `--sync-art --art-base=URL` updates the cover and thumbnail from
+public URLs. The project page (Vercel) is still labelled 0.3.1; it was not part
+of this change.
+
 ### itch.io page (0.1.0)
 
 The itch.io page is not created yet. The page copy, upload checksums and upload

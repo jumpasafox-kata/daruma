@@ -105,6 +105,53 @@ local archive URLs returned 404). The mirror inventory and the Africa-friendly
 mirror plan (Bunny.net Johannesburg or Cloudflare R2, neither live yet) are in
 `brand/dist/MIRRORS.md`.
 
+## 0.5.0 release record (published 2027-01-01)
+
+Status: `v0.5.0` ("Daruma Trifecta 0.5.0") is published on GitHub Releases from
+tag commit `e4a0253` (tag object `7edbeba`). The release workflow run
+`53066265450` passed preflight, Linux packages and smokes, Windows, native
+archives and the universal macOS DMG after the earlier run failed the Linux
+smoke selector for the new "Daruma Tauri" window title. The release has 12
+assets: `Daruma-0.5.0.dmg` (15,980,405 bytes, SHA-256
+`dda8077de6e94d752fec77ee9f4cc626d4f3504f34f89074a58605b9a05e546e`),
+`Daruma.Tauri_0.5.0_x64-setup.exe` (5,855,190 bytes),
+`Daruma.Tauri_0.5.0_amd64.deb` (8,455,760 bytes),
+`Daruma.Tauri_0.5.0_arm64.deb` (8,342,392 bytes),
+`Daruma-0.5.0-x86_64.flatpak` (6,152,224 bytes),
+`Daruma-0.5.0-aarch64.flatpak` (5,949,424 bytes),
+`daruma-native-0.5.0-macos-arm64.tar.gz` (7,468,442 bytes),
+`daruma-native-0.5.0-linux-x86_64.tar.gz` (11,789,619 bytes),
+`daruma-native-0.5.0-windows-x86_64.zip` (6,027,161 bytes),
+`daruma-web-0.5.0.tar.gz` (977,857 bytes),
+`daruma-0.5.0-source.tar.gz` (74,450,799 bytes, SHA-256
+`5c8e8c15a4180d5a7a035e482de27ccb15a737eb749aff71aea7d6cd9835b822`) and
+`SHA256SUMS` (normalized to the release asset names, self digest
+`1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684`).
+The release body is `brand/dist/github/RELEASE_NOTES.md`; the release title is
+"Daruma Trifecta 0.5.0".
+
+The source homes are separate public repositories: Daruma Tauri and shared code
+at <https://github.com/jumpasafox-kata/daruma> (main at `e8604d6` and tag
+`v0.5.0` at `e4a0253`), experimental Daruma Rusty at
+<https://github.com/jumpasafox-kata/daruma-rusty> (synced to `3ead165`), and
+experimental Daruma B-type at <https://github.com/jumpasafox-kata/darumaz>
+(synced to `0a0bca3`). The Rusty mirror builds standalone with
+`sh scripts/build-native-app.sh`; the B-type mirror syncs `blood/` and `native/`
+with `scripts/sync-darumaz.py`.
+
+The live Gumroad listing <https://strangeloops.gumroad.com/l/daruma> is
+renamed "Daruma Trifecta — Microtonal Tracker" and carries the 0.5.0 macOS DMG
+(15,980,405 bytes, SHA-256
+`dda8077de6e94d752fec77ee9f4cc626d4f3504f34f89074a58605b9a05e546e`) and
+`daruma-0.5.0-source.tar.gz` (74,450,799 bytes, SHA-256
+`5c8e8c15a4180d5a7a035e482de27ccb15a737eb749aff71aea7d6cd9835b822`).
+Both Gumroad downloads matched those hashes. The live cover
+`05fd53a7fcdeb02f0b06d3146d24315c` says "0.5.0 · 15 MB" and the thumbnail
+(`https://public-files.gumroad.com/sjdzcnoxnq4vecg081yqh4i1qh6q`) says
+"TRIFECTA · FREE · 0.5.0" (checked 2027-01-01). The copy names Daruma Tauri as
+the most complete app, labels Daruma Rusty (Rust) and Daruma B-type (Blood) as
+experimental experiments, and links all three source repositories.
+
 ## 0.3.1 release record (published 2026-12-27, rebuilt 2026-12-28)
 
 Status: `v0.3.1` is published on GitHub Releases with the 13 files listed above.

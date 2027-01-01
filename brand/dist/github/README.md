@@ -1,5 +1,8 @@
 # GitHub Releases runbook
 
+Current release: **0.5.0** (see the 0.5.0 release record below). The 0.3.1
+sections later in this file are kept as history.
+
 `.github/workflows/release.yml` publishes one GitHub Release when a version tag
 such as `v0.3.1` is pushed. The repository must be public so anyone can download
 the assets without signing in. The canonical URL, used in the launch copy, is
@@ -131,8 +134,8 @@ The release body is `brand/dist/github/RELEASE_NOTES.md`; the release title is
 "Daruma Trifecta 0.5.0".
 
 The source homes are separate public repositories: Daruma Tauri and shared code
-at <https://github.com/jumpasafox-kata/daruma> (main at `e8604d6` and tag
-`v0.5.0` at `e4a0253`), experimental Daruma Rusty at
+at <https://github.com/jumpasafox-kata/daruma> (tag `v0.5.0` at `e4a0253`;
+main carries the release and post-release records), experimental Daruma Rusty at
 <https://github.com/jumpasafox-kata/daruma-rusty> (synced to `3ead165`), and
 experimental Daruma B-type at <https://github.com/jumpasafox-kata/darumaz>
 (synced to `0a0bca3`). The Rusty mirror builds standalone with

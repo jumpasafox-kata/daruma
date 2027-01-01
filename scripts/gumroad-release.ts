@@ -215,7 +215,9 @@ async function request(endpoint: string, fields: Fields = {}, method = "POST"): 
     fail(`Gumroad returned a non-JSON response (${res.status}): ${text.slice(0, 200)}`);
   }
   if (!res.ok || data.success === false) {
-    fail(`Gumroad ${endpoint}: ${data.message ?? data.error ?? text.slice(0, 300)}`);
+    // Throw instead of exiting so callers such as --replace-files can catch
+    // Gumroad's known post-apply validation error and verify the file list.
+    throw new Error(`Gumroad ${endpoint}: ${data.message ?? data.error ?? text.slice(0, 300)}`);
   }
   return data;
 }
@@ -669,4 +671,6 @@ async function main(): Promise<void> {
   console.log("Publish after the cover and thumbnail are added:\n  bun scripts/gumroad-release.ts --publish");
 }
 
-await main();
+await main().catch((error) => {
+  fail(error instanceof Error ? error.message : String(error));
+});

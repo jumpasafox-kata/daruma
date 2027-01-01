@@ -39,7 +39,6 @@ Each app's source has its own home on GitHub:
 | `daruma-native-0.5.0-windows-x86_64.zip` | Daruma Rusty (experimental) | Windows x86_64 | `daruma-native` and `edo-host.exe`. Unzip, start `edo-host.exe --serve`, then run `daruma-native.exe`. |
 | `daruma-web-0.5.0.tar.gz` | Web app | Browser | Static HTML web app. Unpack and serve the folder with any web server. |
 | `daruma-0.5.0-source.tar.gz` | Source (all three apps) | Any | Source code for Daruma Tauri, Daruma Rusty and Daruma B-type, with `LICENSE`, `CREDITS.md`, and the `mi-plaits-dsp` submodule source. |
-| `Daruma-Keyboard-Map-0.5.0.pdf` | Guide (PDF) | Any | Visual guide to the keyboard map, when packed by the release workflow. |
 | `SHA256SUMS` | Checksums | Any | SHA-256 for every file in this release. |
 
 The Linux, macOS and Windows files are built from tag `v0.5.0` by the release workflow. `SHA256SUMS` uses the same file names as the release assets. Daruma B-type is not in the release workflow binaries; build its native app and CLI from its source repository. The earlier releases stay online with their own files and `SHA256SUMS`.

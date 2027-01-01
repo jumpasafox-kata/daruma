@@ -1097,7 +1097,7 @@ GitHub asset names (`Daruma.Tauri_0.5.0_*`). All 12 GitHub asset digests match
 The public source repositories are now:
 
 - Daruma Tauri and shared source: <https://github.com/jumpasafox-kata/daruma>
-  (main at `e8604d6`, tag `v0.5.0` at `e4a0253`)
+  (tag `v0.5.0` at `e4a0253`; main carries the release and post-release records)
 - Experimental Daruma Rusty (Rust): <https://github.com/jumpasafox-kata/daruma-rusty>
   (synced at `3ead165`; `scripts/sync-daruma-rusty.py`, templates in
   `packaging/daruma-rusty/`; standalone `sh scripts/build-native-app.sh`

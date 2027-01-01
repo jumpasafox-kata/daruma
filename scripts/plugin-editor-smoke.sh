@@ -18,9 +18,10 @@
 
 # The largest visible window named Daruma: the Tauri webview. xdotool's search
 # also matches the 10x10 group leader and short-lived helpers, so a name match
-# alone does not prove the app window exists.
+# alone does not prove the app window exists. The Tauri window title is
+# "Daruma Tauri"; accept the older bare "Daruma" title as well.
 plugin_editor_window() {
-  for w in $(xdotool search --onlyvisible --name '^Daruma$' 2>/dev/null || true); do
+  for w in $(xdotool search --onlyvisible --name '^Daruma( Tauri)?$' 2>/dev/null || true); do
     geometry=$(xdotool getwindowgeometry --shell "$w" 2>/dev/null || true)
     [ -n "$geometry" ] || continue
     eval "$geometry"

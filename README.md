@@ -26,10 +26,11 @@ The `com.roseaudio.daruma` app ID is a legacy identifier kept for compatibility.
 
 ## Releases and source
 
-- **All builds (0.5.0 published):** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the 0.5.0 macOS, Windows and Linux builds, the 0.5.0 source archive, the keyboard map visual guide when present, and the 0.5.0 `SHA256SUMS`. Earlier releases stay online with their own files and `SHA256SUMS`.
+- **All builds (0.5.0 published):** [GitHub Releases](https://github.com/jumpasafox-kata/daruma/releases) has the 0.5.0 Daruma Tauri builds for macOS, Windows and Linux, the experimental Daruma Rusty archives, the web app archive, the 0.5.0 source archive and the 0.5.0 `SHA256SUMS`. Earlier releases stay online with their own files and `SHA256SUMS`.
 - **Three apps:** Daruma Tauri is the most complete app. Daruma Rusty (Rust) and Daruma B-type (Blood) are experimental experiments; see their notes below.
 - **Source of each app:** Daruma Tauri and the shared code: <https://github.com/jumpasafox-kata/daruma>; Daruma Rusty: <https://github.com/jumpasafox-kata/daruma-rusty>; Daruma B-type: <https://github.com/jumpasafox-kata/darumaz>.
-- Downloads and project page: <https://daruma-releases.vercel.app/>
+- Web app (hosted): <https://daruma-web-app.vercel.app/>
+- Project page and downloads: <https://daruma-releases.vercel.app/>
 - **Mirror builds with their own checksums:** The [Yandex Disk mirror](https://disk.yandex.ru/d/FoTy6WKyVnLP1A) carries earlier 0.1.0 macOS, Linux and source files (no Windows installer), with its own `SHA256SUMS`. The optional [Gumroad listing](https://strangeloops.gumroad.com/l/daruma) carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page.
 - Source archive: `daruma-0.5.0-source.tar.gz` is on GitHub Releases and the Gumroad listing; earlier source archives stay on their GitHub Releases. The Yandex Disk mirror carries an earlier 0.1.0 source archive with its own `SHA256SUMS`.
 
@@ -64,9 +65,11 @@ Daruma ships these apps:
   executable, settings IDs, and release archive names keep `daruma-native` for
   compatibility. See `docs/NATIVE_APP.md` for limits and keys, and the mirror
   note below.
-- **Web app** (`dist/`): the HTML interface, still built and shipped as
-  `daruma-web-<version>.tar.gz` (`bun run web:package`). The project page keeps
-  working as a website.
+- **Web app** (`dist/`): the HTML interface, hosted at
+  <https://daruma-web-app.vercel.app/> and still built and shipped as
+  `daruma-web-<version>.tar.gz` (`bun run web:package`). The hosted browser app
+  edits projects; sound needs a local `edo-host` on port 8766 or 8767. The
+  project page keeps working as a website.
 
 All three native icons (Daruma Tauri, Daruma B-type and Daruma Rusty) use the larger
 `ICON_BOX` (20, 20, 1004, 1004) and drop the loose ground shadow, so their

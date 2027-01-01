@@ -377,6 +377,23 @@ h2 {
   font-size: 0.94rem;
 }
 
+.feature-card p a {
+  color: var(--red);
+  overflow-wrap: anywhere;
+  text-underline-offset: 2px;
+}
+
+.disclaimer {
+  margin: 18px 0 0;
+  padding: 20px 24px;
+  border: 1px solid rgba(207, 59, 46, 0.3);
+  border-inline-start: 4px solid var(--red);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+
 .language-strip {
   display: flex;
   flex-wrap: wrap;

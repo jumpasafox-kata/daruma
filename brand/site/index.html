@@ -6,7 +6,7 @@
     <title>Daruma — free and open-source microtonal tracker</title>
     <meta
       name="description"
-      content="Daruma is a free and open-source microtonal tracker sequencer with any-EDO tuning, Chordomat, Piano Scroll, a spiral keyboard, native CLAP plugin hosting and an interface in six languages. Download for macOS, Windows and Linux on GitHub Releases. Made by Rose and Buffy (AI)."
+      content="Daruma is a free and open-source microtonal tracker sequencer with any-EDO tuning, Chordomat, Piano Scroll, a spiral keyboard, native CLAP plugin hosting and an interface in six languages. Daruma Trifecta 0.5.0 includes Daruma Tauri (the most complete app), experimental Daruma Rusty (Rust) and experimental Daruma B-type (Blood). Download builds on GitHub Releases or open the web app. Made by Rose and Buffy (AI)."
     />
     <meta name="theme-color" content="#f16a32" />
     <link rel="canonical" href="https://daruma-releases.vercel.app/" />
@@ -33,12 +33,14 @@
         <nav class="site-nav" aria-label="Main" data-i18n-aria-label="nav.mainLabel">
           <a href="#features" data-i18n="nav.features">Features</a>
           <a href="#screens" data-i18n="nav.screens">Screens</a>
+          <a href="#apps" data-i18n="nav.apps">Apps</a>
           <a href="#archives" data-i18n="nav.downloads">Downloads</a>
           <a
             class="nav-cta"
-            href="https://github.com/jumpasafox-kata/daruma/releases"
-            data-i18n="nav.download"
-          >Download</a>
+            href="https://daruma-web-app.vercel.app/"
+            rel="external"
+            data-i18n="nav.webapp"
+          >Open web app</a>
         </nav>
         <div class="lang-switcher">
           <label for="site-language" data-i18n="nav.language">Language</label>
@@ -57,30 +59,32 @@
     <main id="main">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow" data-i18n="hero.eyebrow">Free and open source · Microtonal tracker</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">Free and open source · Daruma Trifecta 0.5.0</p>
           <h1 id="hero-title" data-i18n-html="hero.title">Write music in <em>any</em> tuning.</h1>
           <p class="lede" data-i18n="hero.lede">
             Daruma is a microtonal tracker sequencer with any-EDO tuning, a pattern
-            grid, Piano Scroll, Chordomat and native CLAP plugin hosting.
+            grid, Piano Scroll, Chordomat and native CLAP plugin hosting. The 0.5.0
+            release brings three apps: Daruma Tauri, the most complete app; Daruma
+            Rusty (Rust); and Daruma B-type (Blood).
           </p>
           <div class="actions">
             <a
               class="button primary"
-              href="https://github.com/jumpasafox-kata/daruma/releases"
+              href="https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0"
               data-i18n="hero.download"
             >
-              Download Daruma 0.3.1
+              Download Daruma 0.5.0
             </a>
             <a
               class="button secondary"
-              href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A"
+              href="https://daruma-web-app.vercel.app/"
               rel="external"
-              data-i18n="hero.mirror"
+              data-i18n="hero.webapp"
             >
-              Earlier 0.1.0 Yandex Disk mirror
+              Open web app
             </a>
           </div>
-          <p class="note" data-i18n="hero.note">Version 0.3.1 · macOS, Windows and Linux · Made by Rose and Buffy (AI)</p>
+          <p class="note" data-i18n="hero.note">Version 0.5.0 · macOS, Windows and Linux · Made by Rose and Buffy (AI)</p>
         </div>
 
         <figure class="hero-shot">
@@ -198,22 +202,73 @@
         </div>
       </section>
 
+      <section id="apps" class="section wrap" aria-labelledby="apps-title">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="apps.eyebrow">Daruma Trifecta 0.5.0</p>
+          <h2 id="apps-title" data-i18n="apps.title">Three apps, one tuning.</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="card-number">01</span>
+            <h3 data-i18n="apps.tauri.title">Daruma Tauri</h3>
+            <p data-i18n-html="apps.tauri.body">
+              The most complete app. Use Daruma Tauri for full songs, plugins,
+              samples and exports. Available for macOS, Windows and Linux.
+              Source: <a href="https://github.com/jumpasafox-kata/daruma">github.com/jumpasafox-kata/daruma</a>.
+            </p>
+          </article>
+          <article class="feature-card">
+            <span class="card-number">02</span>
+            <h3 data-i18n="apps.rusty.title">Daruma Rusty (Rust)</h3>
+            <p data-i18n-html="apps.rusty.body">
+              An experimental experiment: an early prototype with fewer
+              features, rough edges and unfinished parts. Experimental archives
+              for macOS arm64, Linux x86_64 and Windows x86_64 are on GitHub
+              Releases. Source:
+              <a href="https://github.com/jumpasafox-kata/daruma-rusty">github.com/jumpasafox-kata/daruma-rusty</a>.
+            </p>
+          </article>
+          <article class="feature-card">
+            <span class="card-number">03</span>
+            <h3 data-i18n="apps.btype.title">Daruma B-type (Blood)</h3>
+            <p data-i18n-html="apps.btype.body">
+              An experimental experiment: an early prototype with fewer
+              features, rough edges and unfinished parts. Build the native app
+              and CLI from source. Source:
+              <a href="https://github.com/jumpasafox-kata/darumaz">github.com/jumpasafox-kata/darumaz</a>.
+            </p>
+          </article>
+        </div>
+        <p class="disclaimer" data-i18n-html="apps.disclaimer">
+          <strong>Daruma Rusty (Rust) and Daruma B-type (Blood) are experimental experiments.</strong>
+          They are early prototypes with fewer features, rough edges and
+          unfinished parts. They can break, crash or lose work. Keep backups, do
+          not rely on them for important projects, and use Daruma Tauri for
+          complete work. They are provided as-is, with no warranty.
+        </p>
+      </section>
+
       <section id="archives" class="section wrap" aria-labelledby="downloads-title">
         <div class="archive-card">
           <div class="archive-copy">
             <p class="eyebrow" data-i18n="archives.eyebrow">All builds and source</p>
-            <h2 id="downloads-title" data-i18n="archives.title">Download Daruma 0.3.1</h2>
+            <h2 id="downloads-title" data-i18n="archives.title">Download Daruma Trifecta 0.5.0</h2>
             <p data-i18n-html="archives.body">
-              Every build, the source archive, the keyboard map guide and their
-              checksums are on
+              Every 0.5.0 build for Daruma Tauri and Daruma Rusty, the web app
+              archive, the source archive and their checksums are on
               <a href="https://github.com/jumpasafox-kata/daruma/releases">GitHub Releases</a>.
-              The Yandex Disk mirror is an earlier 0.1.0 copy of the macOS, Linux
-              and source files without the Windows installer, with its own
-              <code>SHA256SUMS</code>. The optional Gumroad listing carries the
-              0.3.1 macOS DMG and the 0.3.1 source archive.
+              Daruma B-type (Blood) is built from source at
+              <a href="https://github.com/jumpasafox-kata/darumaz">github.com/jumpasafox-kata/darumaz</a>.
+              The optional
+              <a href="https://strangeloops.gumroad.com/l/daruma">Gumroad listing</a>
+              carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source
+              archive, with checksums on the listing page. The
+              <a href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A">Yandex Disk mirror</a>
+              is an earlier 0.1.0 copy of the macOS, Linux and source files
+              without the Windows installer, with its own <code>SHA256SUMS</code>.
             </p>
             <p class="fine-print" data-i18n-html="archives.fine1">
-              The macOS build is unsigned. Read the install notes in the release
+              The macOS Daruma Tauri build is unsigned. Read the install notes in the release
               before you open it. Daruma is free and open-source software under the
               <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0-or-later</a>.
               Check each GitHub download against <code>SHA256SUMS</code> from
@@ -229,89 +284,119 @@
             </p>
           </div>
           <div>
-            <ul class="archive-list" aria-label="Daruma 0.3.1 downloads" data-i18n-aria-label="archives.listLabel">
+            <ul class="archive-list" aria-label="Daruma Trifecta 0.5.0 downloads" data-i18n-aria-label="archives.listLabel">
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma-0.3.1.dmg">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma-0.5.0.dmg">
                   <span class="archive-arch">macOS</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma-0.3.1.dmg</span>
-                    <span class="archive-desc" data-i18n="archives.mac.desc">macOS 12+, Apple silicon and Intel (unsigned)</span>
+                    <span class="archive-file">Daruma-0.5.0.dmg</span>
+                    <span class="archive-desc" data-i18n="archives.mac.desc">Daruma Tauri (complete), macOS 12+, Apple silicon and Intel (unsigned)</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma_0.3.1_x64-setup.exe">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma.Tauri_0.5.0_x64-setup.exe">
                   <span class="archive-arch">Windows</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma_0.3.1_x64-setup.exe</span>
-                    <span class="archive-desc" data-i18n="archives.win.desc">Windows x86_64 installer</span>
+                    <span class="archive-file">Daruma.Tauri_0.5.0_x64-setup.exe</span>
+                    <span class="archive-desc" data-i18n="archives.win.desc">Daruma Tauri (complete), Windows x86_64 installer</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma_0.3.1_amd64.deb">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma.Tauri_0.5.0_amd64.deb">
                   <span class="archive-arch">amd64</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma_0.3.1_amd64.deb</span>
-                    <span class="archive-desc" data-i18n="archives.debAmd64.desc">Debian or Ubuntu package, x86_64</span>
+                    <span class="archive-file">Daruma.Tauri_0.5.0_amd64.deb</span>
+                    <span class="archive-desc" data-i18n="archives.debAmd64.desc">Daruma Tauri (complete), Debian or Ubuntu package, x86_64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma_0.3.1_arm64.deb">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma.Tauri_0.5.0_arm64.deb">
                   <span class="archive-arch">arm64</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma_0.3.1_arm64.deb</span>
-                    <span class="archive-desc" data-i18n="archives.debArm64.desc">Debian or Ubuntu package, aarch64</span>
+                    <span class="archive-file">Daruma.Tauri_0.5.0_arm64.deb</span>
+                    <span class="archive-desc" data-i18n="archives.debArm64.desc">Daruma Tauri (complete), Debian or Ubuntu package, aarch64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma-0.3.1-x86_64.flatpak">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma-0.5.0-x86_64.flatpak">
                   <span class="archive-arch">Flatpak</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma-0.3.1-x86_64.flatpak</span>
-                    <span class="archive-desc" data-i18n="archives.flatpakAmd64.desc">Linux Flatpak bundle, x86_64</span>
+                    <span class="archive-file">Daruma-0.5.0-x86_64.flatpak</span>
+                    <span class="archive-desc" data-i18n="archives.flatpakAmd64.desc">Daruma Tauri (complete), Linux Flatpak bundle, x86_64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma-0.3.1-aarch64.flatpak">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/Daruma-0.5.0-aarch64.flatpak">
                   <span class="archive-arch">Flatpak</span>
                   <span class="archive-info">
-                    <span class="archive-file">Daruma-0.3.1-aarch64.flatpak</span>
-                    <span class="archive-desc" data-i18n="archives.flatpakArm64.desc">Linux Flatpak bundle, aarch64</span>
+                    <span class="archive-file">Daruma-0.5.0-aarch64.flatpak</span>
+                    <span class="archive-desc" data-i18n="archives.flatpakArm64.desc">Daruma Tauri (complete), Linux Flatpak bundle, aarch64</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/daruma-0.3.1-source.tar.gz">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-native-0.5.0-macos-arm64.tar.gz">
+                  <span class="archive-arch" data-i18n="archives.rusty.arch">Rusty</span>
+                  <span class="archive-info">
+                    <span class="archive-file">daruma-native-0.5.0-macos-arm64.tar.gz</span>
+                    <span class="archive-desc" data-i18n="archives.rustyMac.desc">Daruma Rusty (experimental), macOS arm64 archive</span>
+                  </span>
+                  <span class="archive-arrow" aria-hidden="true">&darr;</span>
+                </a>
+              </li>
+              <li>
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-native-0.5.0-linux-x86_64.tar.gz">
+                  <span class="archive-arch" data-i18n="archives.rusty.arch">Rusty</span>
+                  <span class="archive-info">
+                    <span class="archive-file">daruma-native-0.5.0-linux-x86_64.tar.gz</span>
+                    <span class="archive-desc" data-i18n="archives.rustyLinux.desc">Daruma Rusty (experimental), Linux x86_64 archive</span>
+                  </span>
+                  <span class="archive-arrow" aria-hidden="true">&darr;</span>
+                </a>
+              </li>
+              <li>
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-native-0.5.0-windows-x86_64.zip">
+                  <span class="archive-arch" data-i18n="archives.rusty.arch">Rusty</span>
+                  <span class="archive-info">
+                    <span class="archive-file">daruma-native-0.5.0-windows-x86_64.zip</span>
+                    <span class="archive-desc" data-i18n="archives.rustyWin.desc">Daruma Rusty (experimental), Windows x86_64 archive</span>
+                  </span>
+                  <span class="archive-arrow" aria-hidden="true">&darr;</span>
+                </a>
+              </li>
+              <li>
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-web-0.5.0.tar.gz">
+                  <span class="archive-arch" data-i18n="archives.web.arch">Web</span>
+                  <span class="archive-info">
+                    <span class="archive-file">daruma-web-0.5.0.tar.gz</span>
+                    <span class="archive-desc" data-i18n="archives.web.desc">Daruma web app, static HTML archive (also hosted online)</span>
+                  </span>
+                  <span class="archive-arrow" aria-hidden="true">&darr;</span>
+                </a>
+              </li>
+              <li>
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-0.5.0-source.tar.gz">
                   <span class="archive-arch" data-i18n="archives.source.arch">Source</span>
                   <span class="archive-info">
-                    <span class="archive-file">daruma-0.3.1-source.tar.gz</span>
-                    <span class="archive-desc" data-i18n="archives.source.desc">Source code, LICENSE and CREDITS.md</span>
+                    <span class="archive-file">daruma-0.5.0-source.tar.gz</span>
+                    <span class="archive-desc" data-i18n="archives.source.desc">Source code for all three apps, LICENSE and CREDITS.md</span>
                   </span>
                   <span class="archive-arrow" aria-hidden="true">&darr;</span>
                 </a>
               </li>
               <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/Daruma-Keyboard-Map-0.3.1.pdf">
-                  <span class="archive-arch" data-i18n="archives.guide.arch">Guide</span>
-                  <span class="archive-info">
-                    <span class="archive-file">Daruma-Keyboard-Map-0.3.1.pdf</span>
-                    <span class="archive-desc" data-i18n="archives.guide.desc">Keyboard map visual guide: Mac and PC layouts, native Guide map and block transforms</span>
-                  </span>
-                  <span class="archive-arrow" aria-hidden="true">&darr;</span>
-                </a>
-              </li>
-              <li>
-                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.3.1/SHA256SUMS">
+                <a class="archive-download" href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/SHA256SUMS">
                   <span class="archive-arch">SHA-256</span>
                   <span class="archive-info">
                     <span class="archive-file">SHA256SUMS</span>
@@ -322,17 +407,24 @@
               </li>
             </ul>
             <div class="mirror-links">
-              <a class="mirror-link" href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A" rel="external">
+              <a class="mirror-link" href="https://daruma-web-app.vercel.app/" rel="external">
                 <span class="mirror-text">
-                  <strong data-i18n="archives.yandex.title">Yandex Disk mirror</strong>
-                  <span data-i18n="archives.yandex.desc">Earlier 0.1.0 builds: macOS, Linux and source; no Windows; own SHA256SUMS</span>
+                  <strong data-i18n="archives.vercel.title">Web app (Vercel)</strong>
+                  <span data-i18n="archives.vercel.desc">Open the 0.5.0 web app in your browser</span>
                 </span>
                 <span class="archive-arrow" aria-hidden="true">&rarr;</span>
               </a>
               <a class="mirror-link" href="https://strangeloops.gumroad.com/l/daruma" rel="external">
                 <span class="mirror-text">
                   <strong data-i18n="archives.gumroad.title">Gumroad listing</strong>
-                  <span data-i18n="archives.gumroad.desc">Optional: 0.3.1 macOS DMG and 0.3.1 source archive</span>
+                  <span data-i18n="archives.gumroad.desc">Optional: 0.5.0 macOS DMG (Daruma Tauri) and 0.5.0 source archive</span>
+                </span>
+                <span class="archive-arrow" aria-hidden="true">&rarr;</span>
+              </a>
+              <a class="mirror-link" href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A" rel="external">
+                <span class="mirror-text">
+                  <strong data-i18n="archives.yandex.title">Yandex Disk mirror</strong>
+                  <span data-i18n="archives.yandex.desc">Earlier 0.1.0 builds: macOS, Linux and source; no Windows; own SHA256SUMS</span>
                 </span>
                 <span class="archive-arrow" aria-hidden="true">&rarr;</span>
               </a>

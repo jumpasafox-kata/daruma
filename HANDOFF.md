@@ -1123,8 +1123,33 @@ Daruma B-type (Blood) are experimental experiments, and links all three source
 repositories. `scripts/gumroad-release.ts` now reads the expected file sizes and
 hashes from the local release files and checks that the listing copy repeats
 them, and `--sync-art --art-base=URL` updates the cover and thumbnail from
-public URLs. The project page (Vercel) is still labelled 0.3.1; it was not part
-of this change.
+public URLs. The project page was still labelled 0.3.1 at release time; it was
+updated to Daruma Trifecta 0.5.0 and the web app was hosted on Vercel on
+2027-01-01 (see "Project page and web app (Vercel, 0.5.0)" below).
+
+### Project page and web app (Vercel, 0.5.0)
+
+On 2027-01-01 the project page at <https://daruma-releases.vercel.app/> was
+updated from Daruma 0.3.1 to Daruma Trifecta 0.5.0. The page now shows the
+Tauri-is-most-complete note, the experimental Rusty/B-type disclaimer, the
+three source repositories (`daruma`, `daruma-rusty`, `darumaz`), the optional
+Gumroad listing with the 0.5.0 macOS DMG (Daruma Tauri) and 0.5.0 source
+archive, the earlier 0.1.0 Yandex Disk mirror, and links all 12 `v0.5.0` GitHub
+Release assets. It no longer links the 0.3.1 keyboard map PDF, because 0.5.0
+has no PDF guide asset. The live page links the hosted web app at
+<https://daruma-web-app.vercel.app/>. All six site language catalogs were
+updated with the 0.5.0 labels and disclaimer.
+
+The web app is deployed in Vercel project `strange-loops/daruma-web-app` at
+<https://daruma-web-app.vercel.app/> (deployment
+`daruma-web-1dtokhrvm-strange-loops.vercel.app` from 2027-01-01). The project
+is Git-connected to `jumpasafox-kata/daruma` on production branch `main`, with
+Root Directory `.`, framework Vite, install command `bun install`, build
+command `bun run build` and Output Directory `dist`. The existing
+`strange-loops/daruma-releases` project stays Git-connected with Root Directory
+`brand/site`. Pushing the site update to `main` deploys both projects. The
+hosted web app is the static HTML interface; audio needs a local `edo-host` on
+port 8766 or 8767. See `brand/site/README.md` for deploy and check commands.
 
 ### itch.io page (0.1.0)
 

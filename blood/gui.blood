@@ -12,6 +12,7 @@ namespace darumaz.gui
 @derive(Eq)
 pub enum Msg {
     Tab { i: u64 },
+    WindowResize { hq: i64 },
     TogglePlay,
     SetTitle { v: str },
     SetPatternName { v: str },
@@ -60,6 +61,7 @@ pub enum Msg {
     Play,
     Stop,
     SelectCell { row: u64, track: u64 },
+    PatternWheel { dyq: i64, precise: bool },
     ScrollZoom { dir: i64 },
     ScrollRows { delta: i64 },
     ScrollWheel { dyq: i64, precise: bool },
@@ -479,6 +481,9 @@ pub struct App {
     edit_step: u64 = 1
     edit_armed: bool = true
     pattern_more_open: bool = false
+    pat_scroll: u64 = 0
+    pat_wheel_acc: f32 = 0.0
+    pat_win_h: f32 = 830.0
     tracker_focus: bool = false
     anchor_row: u64 = 0
     anchor_track: u64 = 0
@@ -5028,6 +5033,83 @@ fn draw_status(s: App, mut v: ui.View<Msg>) {
     })
 }
 
+// ---- Pattern follow-scroll ------------------------------------------------
+
+const PATTERN_ROW_H: f32 = 30.0
+const PATTERN_ROW_GAP: f32 = 3.0
+const PATTERN_ROW_PITCH: f32 = 33.0
+/// Fixed tracker chrome above/below the grid at the default layout (tabs,
+/// pattern action rows, header, status bar and shell padding), measured on Mac.
+const PATTERN_VIEW_CHROME_H: f32 = 416.63
+/// The More drawer adds two rows plus two gaps: 2 * (26 + 6).
+const PATTERN_MORE_EXTRA_H: f32 = 64.0
+/// Keep a small margin so a followed row never clips at a height threshold.
+const PATTERN_VIEW_SAFETY_H: f32 = 4.0
+const PATTERN_OVERSCAN_ROWS: u64 = 2
+
+/// Full pattern rows that fit in the grid viewport for a window height.
+fn pattern_visible_count(window_h: f32, more_open: bool) -> u64 {
+    let extra = if more_open { PATTERN_MORE_EXTRA_H } else { 0.0 }
+    let h = window_h - PATTERN_VIEW_CHROME_H - extra - PATTERN_VIEW_SAFETY_H
+    if h <= PATTERN_ROW_H {
+        return 1u64
+    }
+    let n = std.f64.floor(((h + PATTERN_ROW_GAP) / PATTERN_ROW_PITCH).to_f64()).to_i64()
+    if n < 1 { 1u64 } else { n.to_u64() }
+}
+
+fn pattern_render_end(first: u64, vis: u64, lines: u64) -> u64 {
+    let count = vis + PATTERN_OVERSCAN_ROWS
+    if first + count < lines { first + count } else { lines }
+}
+
+fn pattern_lines(s: App) -> u64 {
+    if s.pattern >= s.song.patterns.len() {
+        return 1u64
+    }
+    let pat = s.song.patterns.get_cloned(s.pattern) ?? s.song.patterns[0].clone()
+    if pat.lines == 0 { 1u64 } else { pat.lines }
+}
+
+fn pattern_max_scroll(lines: u64, vis: u64) -> u64 {
+    if lines > vis { lines - vis } else { 0u64 }
+}
+
+/// Keep the cursor row fully visible, moving the view as little as possible.
+fn pattern_follow_cursor(mut s: App) {
+    let lines = pattern_lines(s)
+    let vis = pattern_visible_count(s.pat_win_h, s.pattern_more_open)
+    let max_s = pattern_max_scroll(lines, vis)
+    let target = if s.row >= lines { lines - 1 } else { s.row }
+    if target < s.pat_scroll {
+        s.pat_scroll = target
+    } else if target >= s.pat_scroll + vis {
+        s.pat_scroll = target - vis + 1
+    }
+    if s.pat_scroll > max_s {
+        s.pat_scroll = max_s
+    }
+    s.pat_wheel_acc = 0.0
+}
+
+/// When the playhead moves outside the visible rows, centre it in the view.
+fn pattern_follow_playhead(mut s: App) {
+    if s.play_row < 0 {
+        return
+    }
+    let lines = pattern_lines(s)
+    let vis = pattern_visible_count(s.pat_win_h, s.pattern_more_open)
+    let max_s = pattern_max_scroll(lines, vis)
+    let pr = s.play_row.to_u64()
+    let target = if pr >= lines { lines - 1 } else { pr }
+    if target < s.pat_scroll || target >= s.pat_scroll + vis {
+        let want = target.to_i64() - vis.to_i64() / 2
+        let cl = if want < 0 { 0i64 } else if want > max_s.to_i64() { max_s.to_i64() } else { want }
+        s.pat_scroll = cl.to_u64()
+        s.pat_wheel_acc = 0.0
+    }
+}
+
 fn draw_tracker(s: App, mut v: ui.View<Msg>) {
     if s.song.patterns.len() == 0 {
         return
@@ -5172,8 +5254,12 @@ fn draw_tracker(s: App, mut v: ui.View<Msg>) {
                 })
             }
         })
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }, |mut v| {
-            for r in 0..pat.lines {
+        let grid_vis = pattern_visible_count(s.pat_win_h, s.pattern_more_open)
+        let grid_first = if s.pat_scroll < pat.lines { s.pat_scroll } else { pat.lines.saturating_sub(1) }
+        let grid_end = pattern_render_end(grid_first, grid_vis, pat.lines)
+        let viewport_st = v.style(ui.Style { clip_children: true })
+        v.col("grid_viewport", ui.Box { w: .Fill, h: .Fill, gap: PATTERN_ROW_GAP, style: viewport_st }, |mut v| {
+            for r in grid_first..grid_end {
                 let cells = if r < pat.rows.len() {
                     pat.rows.get_cloned(r) ?? Vec.new<darumaz.song.Cell>()
                 } else {
@@ -5201,9 +5287,20 @@ fn draw_tracker(s: App, mut v: ui.View<Msg>) {
                         } else {
                             if has { note_st } else { empty_st }
                         }
-                        v.button_box("c$c", lbl, .Fill, .Fixed { pt: 30.0 }, st, .SelectCell { row: r, track: c })
+                        v.button_box("c$c", lbl, .Fill, .Fixed { pt: PATTERN_ROW_H }, st, .SelectCell { row: r, track: c })
                     }
                 })
+            }
+        })
+        v.on_input(|move ev| -> ui.Reply<Msg> {
+            match ev.kind {
+                .Wheel { dx: _, dy, precise } => {
+                    if dy == 0.0 {
+                        return .Take
+                    }
+                    return .Send(.PatternWheel { dyq: (dy * 100.0).round().to_i64(), precise: precise })
+                }
+                _ => .Pass,
             }
         })
         })
@@ -11082,6 +11179,7 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
                 s.tab = i
                 s.hover_key = -1
                 s.scroll_drag_kind = 0
+                s.pat_wheel_acc = 0.0
                 if i == 1 {
                     scroll_ensure_cursor(mut s)
                 }
@@ -11177,6 +11275,39 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
         .TogglePatternMore => {
             s.pattern_more_open = !s.pattern_more_open
             s.status = if s.pattern_more_open { "More block tools shown: transpose, shape, row insert and delete." } else { "More block tools hidden." }
+        }
+        .PatternWheel { dyq, precise } => {
+            let lines = pattern_lines(s)
+            let vis = pattern_visible_count(s.pat_win_h, s.pattern_more_open)
+            let max_s = pattern_max_scroll(lines, vis)
+            let mut_steps: i64 = 0
+            let steps = mut_steps
+            if precise {
+                s.pat_wheel_acc += dyq.to_f32() / 100.0
+                let rh = PATTERN_ROW_PITCH
+                let n = if s.pat_wheel_acc >= rh {
+                    std.f64.floor((s.pat_wheel_acc / rh).to_f64()).to_i64()
+                } else if s.pat_wheel_acc <= -rh {
+                    std.f64.ceil((s.pat_wheel_acc / rh).to_f64()).to_i64()
+                } else {
+                    0i64
+                }
+                if n != 0 {
+                    s.pat_wheel_acc -= n.to_f32() * rh
+                    steps = n
+                }
+            } else {
+                s.pat_wheel_acc = 0.0
+                if dyq > 0 { steps = 3 } else if dyq < 0 { steps = -3 }
+            }
+            if steps != 0 {
+                let raw = s.pat_scroll.to_i64() + steps
+                let cl = if raw < 0 { 0i64 } else if raw > max_s.to_i64() { max_s.to_i64() } else { raw }
+                s.pat_scroll = cl.to_u64()
+            }
+        }
+        .WindowResize { hq } => {
+            s.pat_win_h = hq.to_f32() / 100.0
         }
         .ToggleFocus => {
             s.tracker_focus = !s.tracker_focus
@@ -11494,6 +11625,8 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
             s.undo = Vec.new<Snapshot>()
             s.redo = Vec.new<Snapshot>()
             s.tab = 0
+            s.pat_scroll = 0
+            s.pat_wheel_acc = 0.0
             s.scroll_low = -1
             s.scroll_row = 0
             s.scroll_zoom = 15.0
@@ -11539,6 +11672,8 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
             s.undo = Vec.new<Snapshot>()
             s.redo = Vec.new<Snapshot>()
             s.tab = 0
+            s.pat_scroll = 0
+            s.pat_wheel_acc = 0.0
             s.scroll_low = -1
             s.scroll_row = 0
             s.scroll_zoom = 15.0
@@ -11570,6 +11705,8 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
                 s.save_name_idx = 0
                 s.pattern = 0
                 s.row = 0
+                s.pat_scroll = 0
+                s.pat_wheel_acc = 0.0
                 s.track = 0
                 s.shape = 0
                 s.inversion = 0
@@ -12236,6 +12373,8 @@ fn apply_msg(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std
                 s.scroll_sel = Vec.new<darumaz.scroll.Sel>()
                 s.scroll_drag_kind = 0
                 s.scroll_wheel_acc = 0.0
+                s.pat_scroll = 0
+                s.pat_wheel_acc = 0.0
                 s.status = "Pattern ${s.pattern + 1} of ${n}"
             }
         }
@@ -14814,6 +14953,8 @@ fn msg_touches_song(msg: Msg) -> bool {
         .TransposeOct { dir: _ } => true,
         .WriteKey { ch: _ } => true,
         .SelectCell { row: _, track: _ } => false,
+        .PatternWheel { dyq: _, precise: _ } => false,
+        .WindowResize { hq: _ } => false,
         .ScrollZoom { dir: _ } => false,
         .ScrollRows { delta: _ } => false,
         .ScrollWheel { dyq: _, precise: _ } => false,
@@ -15051,6 +15192,13 @@ fn apply_recording_tick(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.P
 }
 
 fn handle(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let pre_row = s.row
+    let pre_pattern = s.pattern
+    let pre_lines = pattern_lines(s)
+    let pre_tab = s.tab
+    let pre_more = s.pattern_more_open
+    let pre_win_h = s.pat_win_h
+    let pre_play = s.play_row
     match move msg {
         .SplashTick => {
             apply_msg(mut s, .SplashTick)
@@ -15210,6 +15358,17 @@ fn handle(mut s: App, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std.sy
             }
         }
     }
+    if s.tab == 0 {
+        let layout_changed = s.tab != pre_tab || s.pattern_more_open != pre_more || s.pat_win_h != pre_win_h
+        let cursor_changed = s.row != pre_row || s.pattern != pre_pattern || pattern_lines(s) != pre_lines
+        let playhead_ended = s.play_row < 0 && pre_play >= 0
+        if cursor_changed || layout_changed || playhead_ended {
+            pattern_follow_cursor(mut s)
+        }
+        if s.playing && s.play_row >= 0 && (layout_changed || s.play_row != pre_play) {
+            pattern_follow_playhead(mut s)
+        }
+    }
     if s.tab == 2 && !s.splash_on {
         video_preview_refresh(mut s)
     }
@@ -15266,6 +15425,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         while running {
             let again = runner.next(mut state, |s, mut sh| {
                 sh.window(ui.app.MAIN, "Daruma B-type", 1400.0, 830.0)
+                sh.on_change(|info| .WindowResize { hq: (info.h * 100.0).round().to_i64() })
                 if s.splash_on {
                     sh.every("splash_tick", std.time.millis(33), .SplashTick)
                 }
@@ -15290,6 +15450,129 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
 }
 
 // ---- tests -----------------------------------------------------------------
+
+test "pattern follow scroll tracks cursor, playhead and wheel" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.sys.SystemProcess } {
+        let s = new_app()
+        let grow = 64i64 - pattern_lines(s).to_i64()
+        s.song = darumaz.song.pattern_resize(s.song, 0, grow)
+        assert pattern_lines(s) == 64
+        let vis = pattern_visible_count(830.0, false)
+        assert vis == 12
+        assert pattern_visible_count(830.0, true) == 10
+        assert pattern_visible_count(720.0, false) <= vis
+        assert pattern_max_scroll(64, vis) == 64 - vis
+        assert pattern_render_end(0, 12, 64) == 14
+        assert pattern_render_end(60, 12, 64) == 64
+        assert pattern_render_end(0, 12, 5) == 5
+        s.pat_win_h = 830.0
+        s.pattern_more_open = false
+        s.row = 0
+        s.pat_scroll = 0
+        pattern_follow_cursor(mut s)
+        assert s.pat_scroll == 0
+        s.row = vis
+        pattern_follow_cursor(mut s)
+        assert s.pat_scroll == 1
+        s.row = vis - 1
+        pattern_follow_cursor(mut s)
+        assert s.pat_scroll == 1
+        s.pat_scroll = 20
+        s.row = 10
+        pattern_follow_cursor(mut s)
+        assert s.pat_scroll == 10
+        s.pat_scroll = 0
+        s.row = 63
+        pattern_follow_cursor(mut s)
+        assert s.pat_scroll == 64 - vis
+        s.play_row = vis.to_i64() - 1
+        s.pat_scroll = 0
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == 0
+        s.play_row = vis.to_i64()
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == vis - vis / 2
+        s.play_row = 63
+        pattern_follow_playhead(mut s)
+        assert s.pat_scroll == 64 - vis
+        s.pat_scroll = 0
+        s.pat_wheel_acc = 0.0
+        s.play_row = -1
+        handle(mut s, .PatternWheel { dyq: 100, precise: false })
+        assert s.pat_scroll == 3
+        handle(mut s, .PatternWheel { dyq: -100, precise: false })
+        assert s.pat_scroll == 0
+        handle(mut s, .PatternWheel { dyq: 3300, precise: true })
+        assert s.pat_scroll == 1
+        s.row = 0
+        s.pat_scroll = 0
+        handle(mut s, .CursorMove { dr: vis.to_i64() + 5, dt: 0, extend: false })
+        assert s.row == vis + 5
+        assert s.pat_scroll == 6
+
+        // More drawer and window height changes keep the cursor visible.
+        handle(mut s, .TogglePatternMore)
+        assert s.pattern_more_open
+        assert pattern_visible_count(s.pat_win_h, true) == 10
+        assert s.pat_scroll == 8
+        handle(mut s, .WindowResize { hq: 60400 })
+        let small_vis = pattern_visible_count(604.0, true)
+        assert small_vis == 3
+        assert s.pat_scroll == s.row - small_vis + 1
+        handle(mut s, .WindowResize { hq: 83000 })
+        handle(mut s, .TogglePatternMore)
+        assert !s.pattern_more_open
+
+        // Tab switches, mouse selection and pattern steps follow the cursor.
+        handle(mut s, .Tab { i: 1 })
+        s.row = 20
+        s.pat_scroll = 0
+        s.pat_wheel_acc = 9.0
+        handle(mut s, .Tab { i: 0 })
+        assert s.pat_scroll == 20 - vis + 1
+        assert s.pat_wheel_acc == 0.0
+        handle(mut s, .SelectCell { row: 30, track: 0 })
+        assert s.row == 30
+        assert s.pat_scroll == 30 - vis + 1
+
+        // Precise wheel accumulates symmetrically and clears on snap/wheel.
+        s.pat_scroll = 5
+        s.pat_wheel_acc = 0.0
+        handle(mut s, .PatternWheel { dyq: -1700, precise: true })
+        assert s.pat_scroll == 5
+        handle(mut s, .PatternWheel { dyq: -1700, precise: true })
+        assert s.pat_scroll == 4
+        s.row = 10
+        handle(mut s, .CursorMove { dr: 1, dt: 0, extend: false })
+        assert s.pat_wheel_acc == 0.0
+        s.pat_wheel_acc = -17.0
+        s.pat_scroll = 0
+        handle(mut s, .PatternWheel { dyq: 100, precise: false })
+        assert s.pat_scroll == 3
+        assert s.pat_wheel_acc == 0.0
+
+        // Stopping playback returns the view to the cursor row.
+        s.playing = true
+        s.play_row = 30
+        s.row = 3
+        s.pat_scroll = 20
+        s.pat_wheel_acc = 7.5
+        handle(mut s, .Stop)
+        assert s.play_row == -1
+        assert s.pat_scroll == 3
+        assert s.pat_wheel_acc == 0.0
+
+        s.pattern = 0
+        s.row = 5
+        s.pat_scroll = 10
+        s.pat_wheel_acc = 4.0
+        handle(mut s, .PatternStep { dir: 1 })
+        assert s.pattern == 1
+        assert s.row == 0
+        assert s.pat_scroll == 0
+        assert s.pat_wheel_acc == 0.0
+    }
+}
 
 test "splash paints the first eye then settles" {
     assert splash_paint_progress(0) == 0.0

@@ -45,13 +45,14 @@ The Linux, macOS and Windows files are built from tag `v0.5.0` by the release wo
 
 ## Mirrors
 
-GitHub Releases has the current 0.5.0 builds, the web app archive, the 0.5.0 source archive and the 0.5.0 `SHA256SUMS`. The hosted web app is at <https://daruma-web-app.vercel.app/>. The optional Gumroad listing carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page. The other mirrors still carry earlier 0.1.0 builds with their own checksums, and they are not interchangeable with the files in this release:
+GitHub Releases has the current 0.5.0 builds, the web app archive, the 0.5.0 source archive and the 0.5.0 `SHA256SUMS`. The hosted web app is at <https://daruma-web-app.vercel.app/>. The optional Gumroad listing carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page. The live [itch.io page](https://catattakprotonme.itch.io/daruma) carries 10 0.5.0 files: the six Daruma Tauri desktop builds, the three Daruma Rusty archives and `SHA256SUMS`; the web and source archives link to GitHub Releases. Yandex Disk and Gitee still carry earlier 0.1.0 builds with their own checksums, and they are not interchangeable with the files in this release:
 
 - Gumroad listing (optional; the 0.5.0 macOS DMG and the 0.5.0 source archive; checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
+- itch.io (10 files: the six Daruma Tauri desktop builds, the three Daruma Rusty archives and `SHA256SUMS`; the web and source archives link to GitHub Releases): <https://catattakprotonme.itch.io/daruma>
 - Yandex Disk (earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS`): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
 - Gitee (China mirror; no Windows installer): private; do not link it.
 
-The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, the hosted web app, source and checksums.
+The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, the hosted web app, the [itch.io page](https://catattakprotonme.itch.io/daruma), source and checksums.
 
 ## Install
 
@@ -84,7 +85,7 @@ Build from source in <https://github.com/jumpasafox-kata/darumaz> with the Blood
 
 ## Checksums
 
-Use `SHA256SUMS` from this release to verify every download. The Gumroad listing carries the macOS DMG and the source archive with their own checksums on the listing page.
+Use `SHA256SUMS` from this release to verify every download. The itch.io uploads are the same 0.5.0 files, so the same `SHA256SUMS` values apply. The Gumroad listing carries the macOS DMG and the source archive with their own checksums on the listing page.
 
 ## License
 

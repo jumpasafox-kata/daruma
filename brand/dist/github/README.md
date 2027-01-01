@@ -153,7 +153,18 @@ Both Gumroad downloads matched those hashes. The live cover
 (`https://public-files.gumroad.com/sjdzcnoxnq4vecg081yqh4i1qh6q`) says
 "TRIFECTA · FREE · 0.5.0" (checked 2027-01-01). The copy names Daruma Tauri as
 the most complete app, labels Daruma Rusty (Rust) and Daruma B-type (Blood) as
-experimental experiments, and links all three source repositories.
+experimental experiments, and links all three source repositories. The listing
+copy also links the live itch.io page (synced 2027-01-01).
+
+The live itch.io page <https://catattakprotonme.itch.io/daruma> carries 10
+0.5.0 files: the six Daruma Tauri desktop builds, the three Daruma Rusty
+archives and `SHA256SUMS`. `daruma-web-0.5.0.tar.gz` and
+`daruma-0.5.0-source.tar.gz` link to this GitHub Release. On 2027-01-01 all 10
+uploads were downloaded anonymously and matched `SHA256SUMS`; the SHA-256 of
+`SHA256SUMS` itself matches the value above. The page is linked from the live
+project page, the 0.5.0 release notes (which match local `RELEASE_NOTES.md` at
+7,429 bytes local; 7,430 bytes live with GitHub's trailing newline), the
+Gumroad listing copy and the root README (README edit is local only). See `brand/dist/itch/README.md`.
 
 ## 0.3.1 release record (published 2026-12-27, rebuilt 2026-12-28)
 

@@ -1,6 +1,6 @@
 {
   "meta.title": "داروما — متتبع موسيقى دقيق النغمات مجاني ومفتوح المصدر",
-  "meta.description": "داروما هو متتبع تسلسلي للموسيقى دقيقة النغمات مجاني ومفتوح المصدر، يدعم أي تقسيم متساوٍ للأوكتاف (EDO)، وChordomat، وPiano Scroll، ولوحة مفاتيح حلزونية، واستضافة أصلية لإضافات CLAP، وواجهة بست لغات. يتضمن Daruma Trifecta 0.5.0 تطبيق Daruma Tauri (الأكثر اكتمالًا)، وDaruma Rusty (Rust) التجريبي، وDaruma B-type (Blood) التجريبي. نزّل الإصدارات من GitHub Releases أو افتح تطبيق الويب. من صنع Rose وBuffy (ذكاء اصطناعي).",
+  "meta.description": "داروما هو متتبع تسلسلي للموسيقى دقيقة النغمات مجاني ومفتوح المصدر، يدعم أي تقسيم متساوٍ للأوكتاف (EDO)، وChordomat، وPiano Scroll، ولوحة مفاتيح حلزونية، واستضافة أصلية لإضافات CLAP، وواجهة بست لغات. يتضمن Daruma Trifecta 0.5.0 تطبيق Daruma Tauri (الأكثر اكتمالًا)، وDaruma Rusty (Rust) التجريبي، وDaruma B-type (Blood) التجريبي. نزّل الإصدارات من GitHub Releases أو itch.io، أو افتح تطبيق الويب. من صنع Rose وBuffy (ذكاء اصطناعي).",
   "skip": "انتقل إلى المحتوى",
   "brand.aria": "داروما، متتبع موسيقى دقيقة النغمات مجاني ومفتوح المصدر، الصفحة الرئيسية",
   "brand.tagline": "مجاني ومفتوح المصدر",
@@ -51,7 +51,7 @@
   "apps.disclaimer": "<strong>Daruma Rusty (Rust) وDaruma B-type (Blood) تجارب تجريبية.</strong> إنهما نموذجان أوليان مبكران بميزات أقل وحواف خشنة وأجزاء غير مكتملة. قد يتعطلان أو ينهاران أو يفقدان العمل. احتفظ بنسخ احتياطية، ولا تعتمد عليهما في المشاريع المهمة، واستخدم Daruma Tauri للعمل الكامل. يُقدَّمان كما هما، دون أي ضمان.",
   "archives.eyebrow": "كل الإصدارات والشيفرة المصدرية",
   "archives.title": "تنزيل Daruma Trifecta 0.5.0",
-  "archives.body": "كل إصدارات 0.5.0 لـ Daruma Tauri وDaruma Rusty، وأرشيف تطبيق الويب، وأرشيف الشيفرة المصدرية، ومجاميع التحقق الخاصة بها على <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. يُبنى Daruma B-type (Blood) من الشيفرة المصدرية على <a href=\"https://github.com/jumpasafox-kata/darumaz\">github.com/jumpasafox-kata/darumaz</a>. تحتوي <a href=\"https://strangeloops.gumroad.com/l/daruma\">صفحة Gumroad الاختيارية</a> على DMG لنظام macOS للإصدار 0.5.0 (Daruma Tauri) وأرشيف الشيفرة المصدرية 0.5.0، مع مجاميع التحقق في الصفحة. <a href=\"https://disk.yandex.ru/d/FoTy6WKyVnLP1A\">مرآة Yandex Disk</a> نسخة أقدم من ملفات macOS وLinux والشيفرة المصدرية للإصدار 0.1.0، بدون مثبّت Windows، مع ملف <code>SHA256SUMS</code> خاص بها.",
+  "archives.body": "كل إصدارات 0.5.0 لـ Daruma Tauri وDaruma Rusty، وأرشيف تطبيق الويب، وأرشيف الشيفرة المصدرية، ومجاميع التحقق الخاصة بها على <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. يُبنى Daruma B-type (Blood) من الشيفرة المصدرية على <a href=\"https://github.com/jumpasafox-kata/darumaz\">github.com/jumpasafox-kata/darumaz</a>. تحتوي <a href=\"https://strangeloops.gumroad.com/l/daruma\">صفحة Gumroad الاختيارية</a> على DMG لنظام macOS للإصدار 0.5.0 (Daruma Tauri) وأرشيف الشيفرة المصدرية 0.5.0، مع مجاميع التحقق في الصفحة. <a href=\"https://disk.yandex.ru/d/FoTy6WKyVnLP1A\">مرآة Yandex Disk</a> نسخة أقدم من ملفات macOS وLinux والشيفرة المصدرية للإصدار 0.1.0، بدون مثبّت Windows، مع ملف <code>SHA256SUMS</code> خاص بها. تحتوي <a href=\"https://catattakprotonme.itch.io/daruma\">صفحة itch.io</a> على 10 ملفات للإصدار 0.5.0: ستة إصدارات سطح المكتب لـ Daruma Tauri وثلاثة أرشيفات Daruma Rusty و<code>SHA256SUMS</code>؛ ويرتبط أرشيف تطبيق الويب وأرشيف الشيفرة المصدرية بـ GitHub Releases.",
   "archives.fine1": "إصدار Daruma Tauri لنظام macOS غير موقّع. اقرأ ملاحظات التثبيت في صفحة الإصدار قبل فتحه. داروما برنامج مجاني ومفتوح المصدر تحت رخصة <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. تحقق من كل تنزيل من GitHub مقابل <code>SHA256SUMS</code> من GitHub Releases. لملفات Yandex Disk استخدم <code>SHA256SUMS</code> في ذلك المجلد؛ ولملفات Gumroad استخدم مجاميع التحقق في صفحة العرض. اقرأ <a href=\"/CREDITS.md\">الاعتمادات والإشعارات</a> و<a href=\"/LICENSE\">الرخصة</a>.",
   "archives.fine2": "صنعه فريق من إنسان وآلة: Rose يدير المشروع، وBuffy، وكيل برمجة بالذكاء الاصطناعي، كتب معظم التنفيذ.",
   "archives.listLabel": "تنزيلات Daruma Trifecta 0.5.0",
@@ -76,5 +76,7 @@
   "archives.yandex.desc": "إصدارات أقدم 0.1.0: macOS وLinux والمصدر؛ بدون Windows؛ SHA256SUMS خاص",
   "archives.gumroad.title": "صفحة Gumroad",
   "archives.gumroad.desc": "اختياري: DMG لنظام macOS 0.5.0 (Daruma Tauri) وأرشيف الشيفرة المصدرية 0.5.0",
+  "archives.itch.title": "صفحة itch.io",
+  "archives.itch.desc": "10 ملفات 0.5.0: إصدارات Daruma Tauri وRusty وملف SHA256SUMS؛ تطبيق الويب والشيفرة المصدرية يرتبطان بـ GitHub",
   "footer.legal": "برنامج مجاني ومفتوح المصدر · © 2026 Rose ومساهمو داروما · GPL-3.0-or-later"
 }

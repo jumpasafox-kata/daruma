@@ -1,83 +1,135 @@
-<p><strong>Daruma is a free, open-source microtonal tracker sequencer with any-EDO tuning.</strong> The tuning is the instrument, not an add-on. Use any equal division of the octave (any EDO), a maqam, a Scala <code>.scl</code> file, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same scale degrees.</p>
-<p>Version 0.1.0 is the first public release. It runs on macOS 12 or later (Apple silicon and Intel), Windows x86_64, and Linux x86_64 or aarch64. The app opens on a 31-EDO demo song, so you can hear the tuning before you change anything. Daruma is free under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>).</p>
+<p><strong>Daruma Trifecta 0.5.0 is a free, open-source microtonal tracker family: Daruma Tauri (complete), Daruma Rusty (Rust, experimental) and Daruma B-type (Blood, experimental).</strong> The tuning is the instrument, not an add-on. Use any equal division of the octave, a maqam, a Scala <code>.scl</code> file, or a keyboard map. The pattern grid, piano scroll, Chordomat, Snail Keys and Piano Keys all read the same scale degrees.</p>
+<p><strong>Daruma Tauri is the most complete app.</strong> Use Daruma Tauri for real projects, plugins, samples, exports and the full workflow. It is the recommended app.</p>
+<p><strong>Disclaimer: Daruma Rusty (Rust) and Daruma B-type (Blood) are experimental experiments.</strong> They are early prototypes with fewer features, rough edges and unfinished parts. They can break, crash or lose work. Use them to explore and test, keep backups, and do not rely on them for important projects. They are provided as-is, with no warranty. Use Daruma Tauri for complete work.</p>
+<p><strong>This page carries 10 files:</strong> all six Daruma Tauri desktop builds, the three Daruma Rusty experimental archives and <code>SHA256SUMS</code>. The web app archive, the source archive and every other 0.5.0 file are on <a href="https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0">GitHub Releases v0.5.0</a>. Open the hosted web app online: <a href="https://daruma-web-app.vercel.app/">daruma-web-app.vercel.app</a>. Each app has its own source home on GitHub:</p>
+<ul>
+  <li><strong>Daruma Tauri (complete):</strong> <a href="https://github.com/jumpasafox-kata/daruma">github.com/jumpasafox-kata/daruma</a></li>
+  <li><strong>Daruma Rusty (Rust, experimental):</strong> <a href="https://github.com/jumpasafox-kata/daruma-rusty">github.com/jumpasafox-kata/daruma-rusty</a></li>
+  <li><strong>Daruma B-type (Blood, experimental):</strong> <a href="https://github.com/jumpasafox-kata/darumaz">github.com/jumpasafox-kata/darumaz</a></li>
+</ul>
+<p>Daruma Trifecta 0.5.0 is free under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>).</p>
+<h2>Files on this page</h2>
+<ul>
+  <li><strong>Daruma Tauri (complete):</strong> <code>Daruma-0.5.0.dmg</code> (macOS 12+, Apple silicon and Intel; 15,980,405 bytes), <code>Daruma.Tauri_0.5.0_x64-setup.exe</code> (Windows x86_64; 5,855,190 bytes), <code>Daruma.Tauri_0.5.0_amd64.deb</code> (Debian/Ubuntu x86_64; 8,455,760 bytes), <code>Daruma.Tauri_0.5.0_arm64.deb</code> (Debian/Ubuntu arm64; 8,342,392 bytes), <code>Daruma-0.5.0-x86_64.flatpak</code> (Linux x86_64; 6,152,224 bytes) and <code>Daruma-0.5.0-aarch64.flatpak</code> (Linux arm64; 5,949,424 bytes).</li>
+  <li><strong>Daruma Rusty (experimental):</strong> <code>daruma-native-0.5.0-macos-arm64.tar.gz</code> (7,468,442 bytes), <code>daruma-native-0.5.0-linux-x86_64.tar.gz</code> (11,789,619 bytes) and <code>daruma-native-0.5.0-windows-x86_64.zip</code> (6,027,161 bytes).</li>
+  <li><strong>Checksums:</strong> <code>SHA256SUMS</code> (1,060 bytes; SHA-256 <code>1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684</code>). It lists all 11 release files in the GitHub Release.</li>
+</ul>
+<p><strong>Only on GitHub Releases:</strong> <a href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-web-0.5.0.tar.gz"><code>daruma-web-0.5.0.tar.gz</code></a> (static web app archive, 977,857 bytes) and <a href="https://github.com/jumpasafox-kata/daruma/releases/download/v0.5.0/daruma-0.5.0-source.tar.gz"><code>daruma-0.5.0-source.tar.gz</code></a> (source for all three apps, 74,450,799 bytes). Daruma B-type has no release binary; build it from its source repository.</p>
 <h2>Install (unsigned builds)</h2>
-<p><strong>Important: the 0.1.0 builds are unsigned.</strong> The macOS build is not signed with an Apple Developer ID and is not notarized. macOS blocks the first open. The Windows installer is unsigned, so Windows SmartScreen may warn you. The Linux packages are not signed either. Follow the steps for your system. Compare the SHA-256 checksum before you open a file. Download Daruma only from this page or the official links at the end.</p>
-<p><strong>macOS 12 or later (Apple silicon and Intel)</strong></p>
-<p>The file is <code>Daruma-0.1.0.dmg</code>. It is a universal build and includes <code>Remove Quarantine.app</code> and <code>Read Me (Unsigned).txt</code>.</p>
+<p><strong>Important: the 0.5.0 builds are unsigned.</strong> The macOS build is not signed with an Apple Developer ID and is not notarized. macOS blocks the first open. The Windows installer is unsigned, so Windows SmartScreen may warn you. The Linux packages are not signed either. Follow the steps for your system. Compare the SHA-256 checksum before you open a file. Download Daruma only from this page or the official links at the end.</p>
+<p><strong>macOS 12 or later (Apple silicon and Intel) &mdash; Daruma Tauri</strong></p>
+<p>The file is <code>Daruma-0.5.0.dmg</code>. It is a universal build and includes <code>Remove Quarantine.app</code> and <code>Read Me (Unsigned).txt</code>.</p>
 <ol>
   <li>Open the DMG.</li>
-  <li>Drag <strong>Daruma</strong> to <strong>Applications</strong>. Replace any older copy.</li>
+  <li>Drag <strong>Daruma Tauri</strong> to <strong>Applications</strong>. Replace any older copy.</li>
   <li>Right-click <strong>Remove Quarantine.app</strong> and choose <strong>Open</strong>.</li>
   <li>Choose <strong>Remove and Open</strong>. If macOS asks again, choose <strong>Open</strong>.</li>
 </ol>
-<p>The helper is also unsigned and quarantined, so it needs its own right-click Open. If you do not see <strong>Open</strong> for <strong>Remove Quarantine.app</strong>, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for <strong>Remove Quarantine</strong>. If you installed Daruma in another folder, drag that Daruma.app onto the helper.</p>
-<p>The helper removes the download flag from the stamped Daruma copy only. It does not prove that the app is safe. If you do not want to use the helper, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for Daruma. In Terminal, you can also run:</p>
-<pre><code>xattr -dr com.apple.quarantine /Applications/Daruma.app
-open /Applications/Daruma.app</code></pre>
-<p><strong>Windows x86_64</strong></p>
-<p>The file is <code>Daruma_0.1.0_x64-setup.exe</code>, an NSIS installer.</p>
+<p>The helper is also unsigned and quarantined, so it needs its own right-click Open. If you do not see <strong>Open</strong> for <strong>Remove Quarantine.app</strong>, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for <strong>Remove Quarantine</strong>. If you installed <strong>Daruma Tauri</strong> in another folder, drag that <strong>Daruma Tauri.app</strong> onto the helper.</p>
+<p>The helper removes the download flag from the stamped Daruma Tauri copy only. It does not prove that the app is safe. If you do not want to use the helper, open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> for <strong>Daruma Tauri</strong>. In Terminal, you can also run:</p>
+<pre><code>xattr -dr com.apple.quarantine "/Applications/Daruma Tauri.app"
+open "/Applications/Daruma Tauri.app"</code></pre>
+<p><strong>Windows x86_64 &mdash; Daruma Tauri</strong></p>
+<p>The file is <code>Daruma.Tauri_0.5.0_x64-setup.exe</code>, an NSIS installer.</p>
 <ol>
-  <li>Run <code>Daruma_0.1.0_x64-setup.exe</code>.</li>
+  <li>Run <code>Daruma.Tauri_0.5.0_x64-setup.exe</code>.</li>
   <li>If Windows SmartScreen shows a warning, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-  <li>Follow the installer, then open Daruma.</li>
+  <li>Follow the installer, then open <strong>Daruma Tauri</strong>.</li>
 </ol>
-<p><strong>Debian or Ubuntu (x86_64 or arm64)</strong></p>
-<p>Use <code>Daruma_0.1.0_amd64.deb</code> for Intel or AMD, or <code>Daruma_0.1.0_arm64.deb</code> for ARM.</p>
-<pre><code>sudo apt install ./Daruma_0.1.0_amd64.deb</code></pre>
-<p>Start Daruma from the application menu, or run <code>daruma</code>.</p>
-<p><strong>Linux Flatpak (x86_64 or aarch64)</strong></p>
-<p>Use <code>Daruma-0.1.0-x86_64.flatpak</code> for Intel or AMD, or <code>Daruma-0.1.0-aarch64.flatpak</code> for ARM.</p>
-<pre><code>flatpak install --user ./Daruma-0.1.0-x86_64.flatpak
+<p><strong>Debian or Ubuntu (x86_64 or arm64) &mdash; Daruma Tauri</strong></p>
+<p>Use <code>Daruma.Tauri_0.5.0_amd64.deb</code> for Intel or AMD, or <code>Daruma.Tauri_0.5.0_arm64.deb</code> for ARM.</p>
+<pre><code>sudo apt install ./Daruma.Tauri_0.5.0_amd64.deb</code></pre>
+<p>Start <strong>Daruma Tauri</strong> from the application menu, or run <code>daruma</code>.</p>
+<p><strong>Linux Flatpak (x86_64 or aarch64) &mdash; Daruma Tauri</strong></p>
+<p>Use <code>Daruma-0.5.0-x86_64.flatpak</code> for Intel or AMD, or <code>Daruma-0.5.0-aarch64.flatpak</code> for ARM.</p>
+<pre><code>flatpak install --bundle ./Daruma-0.5.0-x86_64.flatpak
 flatpak run com.roseaudio.daruma</code></pre>
 <p>The Flatpak is a direct file. It is not on Flathub.</p>
-<h2>What's in 0.1.0</h2>
+<p><strong>Daruma Rusty (experimental) &mdash; macOS arm64, Linux x86_64 or Windows x86_64</strong></p>
+<p>These are separate early prototypes. Keep backups and do not rely on them for important projects. Unpack the archive for your platform. It contains <code>daruma-native</code> and <code>edo-host</code>. On macOS or Linux, start the host in one terminal and the app in another:</p>
+<pre><code>./edo-host --serve
+./daruma-native</code></pre>
+<p>On Windows, unzip the archive, start <code>edo-host.exe --serve</code>, then run <code>daruma-native.exe</code>. On macOS, <code>scripts/install-native-app.sh</code> in the <a href="https://github.com/jumpasafox-kata/daruma-rusty">Daruma Rusty source repository</a> builds and installs a <strong>Daruma Rusty.app</strong> bundle. Building from source needs Rust 1.92 or newer.</p>
+<p><strong>Daruma B-type (experimental) &mdash; build from source</strong></p>
+<p>Daruma B-type is not in the release binaries. Build the Blood-language desktop app and CLI from <a href="https://github.com/jumpasafox-kata/darumaz">github.com/jumpasafox-kata/darumaz</a> with the Blood toolchain. See that repository's README and <code>scripts/install-blood-app.sh</code>. It is an early prototype with unfinished parts.</p>
+<p><strong>Web app (archive or hosted)</strong></p>
+<p>The static web app archive is <code>daruma-web-0.5.0.tar.gz</code> on <a href="https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0">GitHub Releases v0.5.0</a>, or open the hosted copy at <a href="https://daruma-web-app.vercel.app/">daruma-web-app.vercel.app</a>. Editing and saving work without audio. Sound needs a local <code>edo-host</code> on port 8766 or 8767.</p>
+<h2>Three apps, one tracker family</h2>
 <ul>
-  <li><strong>Tuning is the instrument.</strong> Any EDO, a maqam, a Scala <code>.scl</code> file, or a keyboard map. The pattern grid, piano roll, chord wheel, and spiral keyboard all read the same degrees.</li>
-  <li><strong>A tracker, not a piano roll with extra steps.</strong> Patterns, order list, automation, clips, and the block editor share one song. Write with the computer keyboard, a MIDI controller, the spiral keyboard, or the chord wheel.</li>
-  <li><strong>Built-in sound and your plugins.</strong> Drums, bass, plucks, pads, bells, sample banks, and effect chains. Host CLAP plugins on macOS, Linux, and Windows. Audio Unit and VST3 hosting are available on macOS.</li>
-  <li><strong>Finish the track.</strong> Export a <code>.drmi</code> project, a Standard MIDI file, a WAV bounce, and stems.</li>
-  <li><strong>Learn by taking one apart.</strong> Four tutorials, including <strong>Techno 01</strong>: a 132 BPM track from a four-bar loop to a 112-bar arrangement. A 31-EDO demo song opens with the app.</li>
+  <li><strong>Daruma Tauri &mdash; complete (recommended).</strong> The full desktop app: Tauri interface with the <code>edo-host</code> audio engine, tracker, Arranger, Mixer, Piano Scroll, Chordomat, Snail Keys, Piano Keys, built-in instruments and samples, CLAP/AU/VST3 plugin hosting (by platform), WAV and stem export, MIDI export, tutorials, 79 themes and six interface languages.</li>
+  <li><strong>Daruma Rusty (Rust) &mdash; experimental.</strong> A native Rust desktop app with the tracker grid, block transforms, tuning editor, Piano Scroll, Chordomat, Snail Keys, Piano Keys, Arranger, Mixer and <code>edo-host</code> playback. It has fewer features than Daruma Tauri and unfinished parts. Its executable keeps the name <code>daruma-native</code>.</li>
+  <li><strong>Daruma B-type (Blood) &mdash; experimental.</strong> A Blood-language port with a native desktop app and a command-line core. It has ten tabs, 79 themes, Chordomat, Snail Keys, Piano Keys, the tuning engine, a WAV renderer and an <code>edo-host</code> bridge, but it is an early prototype. Build it from source.</li>
+</ul>
+<h2>What's new in 0.5.0</h2>
+<ul>
+  <li><strong>Daruma Trifecta 0.5.0.</strong> All three apps now carry version 0.5.0. Daruma Tauri and Daruma Rusty keep their shared <code>.drmi</code> projects and <code>edo-host</code> audio engine; Daruma B-type adds a native desktop app and red icon.</li>
+  <li><strong>Daruma Tauri.</strong> Adds the Piano Keys window with a shared REC switch across Chordomat, Snail Keys and Piano Keys, draggable titlebars for Chordomat and Snail Keys, picker follow-ups, and <strong>File &rarr; New</strong> opens the start screen with a fresh-project flow and an unsaved-changes prompt.</li>
+  <li><strong>Daruma Rusty (experimental).</strong> Gets the Piano Keys window, picker follow-ups, draggable titlebars, <strong>File &rarr; New</strong> start screen, and the new crab-daruma app icon and start-screen splash.</li>
+  <li><strong>Daruma B-type (experimental).</strong> Gets a native Blood desktop app with ten tabs (Pattern, Scroll, Arranger, Mixer, Chords, Snail, Tuning, Sound, Rhythm, Studio), 79 themes, Piano Keys, a start screen and the red Blood app icon. Its renderer adds filters, sends, returns and more waveforms.</li>
+  <li><strong>Docs.</strong> <code>README.md</code>, <code>docs/NATIVE_APP.md</code> and <code>brand/dist/MIRRORS.md</code> describe the three apps and their source homes.</li>
+</ul>
+<h2>What it does</h2>
+<ul>
+  <li><strong>Tuning is the instrument.</strong> Any EDO, a maqam, a Scala scale, or a keyboard map. The pattern grid, Piano Scroll, Chordomat, Snail Keys and Piano Keys all read the same degrees.</li>
+  <li><strong>A tracker, not a piano roll with extra steps.</strong> Patterns, order, automation, clips, and a block editor share one song. Write with the computer keyboard, a MIDI controller, Snail Keys, Chordomat or Piano Keys.</li>
+  <li><strong>Built-in sound and your plugins.</strong> Drums, bass, plucks, pads, bells, and sample banks. Host CLAP plugins on macOS, Linux, and Windows. Audio Unit and VST3 hosting are available on macOS. Full plugin hosting is in Daruma Tauri.</li>
+  <li><strong>Finish the track.</strong> Export a <code>.drmi</code> project, a Standard MIDI file, a WAV bounce, and stems. Full export is in Daruma Tauri.</li>
+  <li><strong>Learn by taking one apart.</strong> Tutorials, including <strong>Techno 01</strong>: a 132 BPM track from a four-bar loop to a 112-bar arrangement. A 31-EDO demo song opens with the app.</li>
 </ul>
 <h2>Requirements</h2>
 <ul>
-  <li>macOS 12 or later, Apple silicon or Intel (universal DMG)</li>
-  <li>Windows x86_64</li>
-  <li>Linux x86_64 or aarch64</li>
+  <li>Daruma Tauri: macOS 12 or later, Apple silicon or Intel (universal DMG); Windows x86_64; Linux x86_64 or aarch64</li>
+  <li>Daruma Rusty (experimental): macOS arm64, Linux x86_64 or Windows x86_64 archives; or build from source with Rust 1.92 or newer</li>
+  <li>Daruma B-type (experimental): build the Blood-language desktop app and CLI from its GitHub source repository</li>
+  <li>To build Daruma Tauri from the source archive: Bun, Rust, and the Tauri and platform packages listed in <code>README.md</code> and <code>HANDOFF.md</code></li>
   <li>An audio output device</li>
   <li>Plugins that match your platform and plugin format</li>
+  <li>The web app needs a modern browser; sound needs a local <code>edo-host</code> on port 8766 or 8767</li>
 </ul>
 <h2>Verify the download</h2>
 <p>Download <code>SHA256SUMS</code> from the download list. Keep it in the same folder as the files you downloaded. On macOS, or on Linux with <code>shasum</code>:</p>
-<pre><code>shasum -a 256 -c SHA256SUMS</code></pre>
+<pre><code>shasum -a 256 -c SHA256SUMS --ignore-missing</code></pre>
 <p>On Linux, you can also use:</p>
-<pre><code>sha256sum -c SHA256SUMS</code></pre>
-<p>Each line must end with <code>OK</code>. If a line fails, do not open the file. Download it again. These SHA-256 values are for the files on this page (the GitHub Release v0.1.0 assets):</p>
-<pre><code>fadbd37ab6a25ab6f83b38445042aa8bac917925775b69f1afdf2cf6906f14b4  Daruma-0.1.0-aarch64.flatpak
-fad596f4fb83abcff53f17a829fed0d3cc5419dc5bf8273214cc67e25c5bba13  Daruma-0.1.0-x86_64.flatpak
-bd1684bf260197bc330bacf1209fb814e9833371d5d30425a8ab58b89fb9b234  Daruma-0.1.0.dmg
-2984ad0dff0eb64710289e7073ba637d3ea55e2f848756d88216016aebce8a78  Daruma_0.1.0_amd64.deb
-16a4037b78540a471fd02ad98dae064a33bd24454acc273038dcac2507b3ec9e  Daruma_0.1.0_arm64.deb
-3d87b89fa6a9f6fd44c7f93ffc343afa14bacaba942f8663262e28b8acaa0874  Daruma_0.1.0_x64-setup.exe
-91ef31b40631d3f9067f08dbcf29725a040f76236a20be7b1b7db62dd6e4329f  daruma-0.1.0-source.tar.gz</code></pre>
-<h2>Known limits in 0.1.0</h2>
+<pre><code>sha256sum -c --ignore-missing SHA256SUMS</code></pre>
+<p>Each line must end with <code>OK</code>. If a line fails, do not open the file. Download it again. <code>SHA256SUMS</code> lists all 11 files in the GitHub Release; the two GitHub-only archives are skipped with <code>--ignore-missing</code>. To check those too, download them from GitHub Releases into the same folder and run the command without <code>--ignore-missing</code>. These SHA-256 values are for the 10 files on this page (from the GitHub Release v0.5.0 assets):</p>
+<pre><code>9c5b984c1e3d974afa8745c251dbe74a09b4289be2d5c253974ea1e649777b71  Daruma-0.5.0-aarch64.flatpak
+9bbcd4c6008cbaede4075a12a63c1fdff03d6e0ce6e0844058ec63bc2c1282aa  Daruma-0.5.0-x86_64.flatpak
+dda8077de6e94d752fec77ee9f4cc626d4f3504f34f89074a58605b9a05e546e  Daruma-0.5.0.dmg
+27322d81dc77f798f5826e21943f42aa49c5aaa8ac4db8707ee8fb2fe8dfeb74  Daruma.Tauri_0.5.0_amd64.deb
+9e9a6b07b3f6df601982b61cc566dd74157a0a40f6a7a24c18726fd59e155acc  Daruma.Tauri_0.5.0_arm64.deb
+1d1c502b870366a7ede1de829a98b4f2e1b6baa4b3fee31118bb875c2c461321  Daruma.Tauri_0.5.0_x64-setup.exe
+4d5bcc0ad906d9e0bec113c709317989ac7fdbee0eca2d398e14d1a3665fc094  daruma-native-0.5.0-linux-x86_64.tar.gz
+d1ca95cf5eafcad7ae43c537b80cd3a8a4b27c8d88c21f404de91530af53ed09  daruma-native-0.5.0-macos-arm64.tar.gz
+da398cf002a14370b473d57aff47a958d5b6ffc19cd322b8b6f63a0d2513e739  daruma-native-0.5.0-windows-x86_64.zip</code></pre>
+<p>The <code>SHA256SUMS</code> file itself is 1,060 bytes with SHA-256 <code>1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684</code>. The GitHub-only files have their own values inside <code>SHA256SUMS</code>.</p>
+<h2>Known limits in 0.5.0</h2>
 <ul>
   <li>The macOS build is unsigned and not notarized. macOS blocks the first open until you use <code>Remove Quarantine.app</code> or approve the app in System Settings.</li>
-  <li>The Windows installer is unsigned.</li>
+  <li>The Windows installer is unsigned, so Windows SmartScreen may warn you.</li>
   <li>The Linux packages are not signed.</li>
-  <li>There is no auto-update. Return to this page or GitHub Releases for new versions.</li>
+  <li>Daruma Rusty and Daruma B-type are experimental experiments. They have fewer features, rough edges and unfinished parts, and can break, crash or lose work. Keep backups and use Daruma Tauri for complete work.</li>
+  <li>Daruma B-type has no release binary. Build it from source.</li>
+  <li>There is no auto-update. Return to this page, the project page or GitHub Releases for new versions.</li>
   <li>Audio Unit and VST3 hosting are macOS-only. Windows and Linux host CLAP.</li>
   <li>Linux has no AppImage package. Plugin windows on Wayland use XWayland. The Flatpak is not on Flathub.</li>
-  <li>Windows is new in this release. If you find a problem, leave a comment or open an issue in the repository.</li>
+  <li>The hosted web app is static HTML. Editing and saving work without audio; sound needs a local <code>edo-host</code> on port 8766 or 8767.</li>
+  <li>Windows and macOS code signing and notarization are not done yet. If you find a problem, leave a comment or open an issue in the repository.</li>
 </ul>
 <h2>Source, license, and credits</h2>
-<p>Daruma 0.1.0 is free and open source under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>). The source archive <code>daruma-0.1.0-source.tar.gz</code> is in the download list. It includes <code>LICENSE</code>, <code>CREDITS.md</code>, and the <code>mi-plaits-dsp</code> submodule source. Third-party components keep their own terms, as listed in <code>CREDITS.md</code>.</p>
+<p>Daruma Trifecta 0.5.0 is free and open source under the GNU General Public License, version 3 or later (<code>GPL-3.0-or-later</code>). The source archive <code>daruma-0.5.0-source.tar.gz</code> is on <a href="https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0">GitHub Releases v0.5.0</a>. It contains the 0.5.0 source code for all three apps (Daruma Tauri, Daruma Rusty and Daruma B-type), the web app and the audio host, <code>LICENSE</code>, <code>CREDITS.md</code> and the <code>mi-plaits-dsp</code> submodule source. Daruma Rusty and Daruma B-type also have their own source repositories, listed at the top. Third-party components keep their own terms, as listed in <code>CREDITS.md</code>.</p>
 <p>Daruma is made by Rose and Buffy (an AI coding agent). Rose directs the project, design, and product decisions. Buffy wrote most of the implementation. AI systems make mistakes, so review the code and test the app before you rely on it.</p>
 <ul>
   <li>Official release page: <a href="https://daruma-releases.vercel.app/">daruma-releases.vercel.app</a></li>
   <li>GitHub Releases (all builds, source, and checksums): <a href="https://github.com/jumpasafox-kata/daruma/releases">github.com/jumpasafox-kata/daruma/releases</a></li>
-  <li>Source code repository: <a href="https://github.com/jumpasafox-kata/daruma">github.com/jumpasafox-kata/daruma</a></li>
-  <li>Yandex Disk mirror (macOS, Linux, and source; no Windows installer; different builds with its own <code>SHA256SUMS</code>): <a href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A">disk.yandex.ru/d/FoTy6WKyVnLP1A</a></li>
+  <li>GitHub Releases v0.5.0: <a href="https://github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0">github.com/jumpasafox-kata/daruma/releases/tag/v0.5.0</a></li>
+  <li>Hosted web app: <a href="https://daruma-web-app.vercel.app/">daruma-web-app.vercel.app</a></li>
+  <li>Source code repository (Daruma Tauri and shared code): <a href="https://github.com/jumpasafox-kata/daruma">github.com/jumpasafox-kata/daruma</a></li>
+  <li>Daruma Rusty source (experimental): <a href="https://github.com/jumpasafox-kata/daruma-rusty">github.com/jumpasafox-kata/daruma-rusty</a></li>
+  <li>Daruma B-type source (experimental): <a href="https://github.com/jumpasafox-kata/darumaz">github.com/jumpasafox-kata/darumaz</a></li>
+  <li>Optional Gumroad listing (0.5.0 macOS DMG for Daruma Tauri and 0.5.0 source archive, with checksums on the listing): <a href="https://strangeloops.gumroad.com/l/daruma">strangeloops.gumroad.com/l/daruma</a></li>
+  <li>Yandex Disk mirror (earlier 0.1.0 macOS, Linux and source builds; no Windows installer; different builds with its own <code>SHA256SUMS</code>): <a href="https://disk.yandex.ru/d/FoTy6WKyVnLP1A">disk.yandex.ru/d/FoTy6WKyVnLP1A</a></li>
   <li>License: <a href="https://daruma-releases.vercel.app/LICENSE">GNU GPL v3 or later</a></li>
   <li>Credits and notices: <a href="https://daruma-releases.vercel.app/CREDITS.md">CREDITS.md</a></li>
 </ul>
+<p>The Yandex Disk mirror still holds earlier 0.1.0 builds with its own checksums. Do not mix those files with the 0.5.0 release. Earlier releases (0.3.1, 0.3.0, 0.2.0 and 0.1.0) stay on GitHub Releases with their own files and <code>SHA256SUMS</code>.</p>
 <p>Questions or a problem opening the app? Leave a comment on this page, or open an issue in the repository. No warranty.</p>

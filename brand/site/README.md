@@ -6,7 +6,8 @@ the live page shows the 0.5.0 downloads, the Daruma Tauri-is-most-complete note,
 the disclaimer that Daruma Rusty (Rust) and Daruma B-type (Blood) are
 experimental experiments, and links to all three source repositories, the
 hosted web app, GitHub Releases, the optional Gumroad listing (0.5.0 macOS DMG
-for Daruma Tauri and 0.5.0 source archive) and the earlier 0.1.0 Yandex Disk
+for Daruma Tauri and 0.5.0 source archive), the itch.io page (10 files: Daruma
+Tauri and Daruma Rusty builds and SHA256SUMS) and the earlier 0.1.0 Yandex Disk
 mirror. It does not link a 0.5.0 keyboard map PDF (that guide is not in the
 0.5.0 release), does not link Catbox, and does not bundle local release
 archives. All six language catalogs are checked with the page checks below.
@@ -100,6 +101,14 @@ all 12 assets answered anonymous range requests (HTTP 206); all six live
 app loaded its HTML, JS, CSS, fonts and images and connected to the local
 `edo-host` (214 plugins found).
 
+On 2027-01-01 the itch.io page link was added to the page copy, metadata and
+mirror cards in all six language catalogs. Vercel CLI deployments
+`daruma-releases-rcmr6fl0q-strange-loops.vercel.app` and
+`daruma-releases-fsyitrc15-strange-loops.vercel.app` were Ready in 7s and
+aliased to <https://daruma-releases.vercel.app/>. Live checks: HTTP 200, two
+itch.io links, 12 `v0.5.0` download links, an itch.io meta description, and all
+six live `i18n/*.json` catalogs matched local byte for byte.
+
 To redeploy the latest production deployment without a new push:
 
 ```
@@ -129,11 +138,12 @@ Check the live page:
 curl -sS https://daruma-releases.vercel.app/ | grep -c 'releases/download/v0.5.0/'
 curl -sS https://daruma-releases.vercel.app/ | grep -ci catbox
 curl -sS https://daruma-web-app.vercel.app/ | grep -c '<title>Daruma Tauri'
+curl -sS https://daruma-releases.vercel.app/ | grep -c 'catattakprotonme.itch.io/daruma'
 ```
 
 The first command must print `12` (the ten build and web archives, the source
 archive and `SHA256SUMS`; the 0.5.0 release has no PDF guide); the second must
-print `0`; the third must print `1`. The page in this folder links `v0.5.0`
+print `0`; the third must print `1`; the fourth must print `2`. The page in this folder links `v0.5.0`
 archives, the `v0.5.0` GitHub Release is live, and Gumroad carries the 0.5.0
 macOS DMG (Daruma Tauri) and 0.5.0 source archive. All six live `i18n/*.json`
 catalogs must match the local files byte for byte. Also check that

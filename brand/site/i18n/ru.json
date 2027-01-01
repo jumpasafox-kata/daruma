@@ -1,6 +1,6 @@
 {
   "meta.title": "Daruma — бесплатный микротональный трекер с открытым кодом",
-  "meta.description": "Daruma — бесплатный микротональный трекер-секвенсор с открытым кодом: любое EDO-деление, Chordomat, Piano Scroll, спиральная клавиатура, встроенная поддержка плагинов CLAP и интерфейс на шести языках. В Daruma Trifecta 0.5.0 входят Daruma Tauri (самое полное приложение), экспериментальный Daruma Rusty (Rust) и экспериментальный Daruma B-type (Blood). Скачайте сборки на GitHub Releases или откройте веб-приложение. Авторы — Rose и Buffy (ИИ).",
+  "meta.description": "Daruma — бесплатный микротональный трекер-секвенсор с открытым кодом: любое EDO-деление, Chordomat, Piano Scroll, спиральная клавиатура, встроенная поддержка плагинов CLAP и интерфейс на шести языках. В Daruma Trifecta 0.5.0 входят Daruma Tauri (самое полное приложение), экспериментальный Daruma Rusty (Rust) и экспериментальный Daruma B-type (Blood). Скачайте сборки на GitHub Releases или itch.io либо откройте веб-приложение. Авторы — Rose и Buffy (ИИ).",
   "skip": "Перейти к содержимому",
   "brand.aria": "Daruma — бесплатный микротональный трекер с открытым кодом, главная",
   "brand.tagline": "бесплатно и с открытым кодом",
@@ -51,7 +51,7 @@
   "apps.disclaimer": "<strong>Daruma Rusty (Rust) и Daruma B-type (Blood) — экспериментальные эксперименты.</strong> Это ранние прототипы с меньшим числом функций, шероховатостями и незаконченными частями. Они могут ломаться, падать или терять работу. Делайте резервные копии, не полагайтесь на них в важных проектах и используйте Daruma Tauri для полной работы. Они предоставляются как есть, без гарантий.",
   "archives.eyebrow": "Все сборки и исходный код",
   "archives.title": "Скачать Daruma Trifecta 0.5.0",
-  "archives.body": "Все сборки 0.5.0 для Daruma Tauri и Daruma Rusty, архив веб-приложения, архив исходников и контрольные суммы — на <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Daruma B-type (Blood) собирается из исходников: <a href=\"https://github.com/jumpasafox-kata/darumaz\">github.com/jumpasafox-kata/darumaz</a>. Необязательная <a href=\"https://strangeloops.gumroad.com/l/daruma\">страница Gumroad</a> содержит DMG macOS 0.5.0 (Daruma Tauri) и архив исходников 0.5.0 с контрольными суммами на странице. <a href=\"https://disk.yandex.ru/d/FoTy6WKyVnLP1A\">Зеркало на Яндекс Диске</a> — более ранняя копия файлов 0.1.0 для macOS, Linux и исходников без установщика Windows, со своим <code>SHA256SUMS</code>.",
+  "archives.body": "Все сборки 0.5.0 для Daruma Tauri и Daruma Rusty, архив веб-приложения, архив исходников и контрольные суммы — на <a href=\"https://github.com/jumpasafox-kata/daruma/releases\">GitHub Releases</a>. Daruma B-type (Blood) собирается из исходников: <a href=\"https://github.com/jumpasafox-kata/darumaz\">github.com/jumpasafox-kata/darumaz</a>. Необязательная <a href=\"https://strangeloops.gumroad.com/l/daruma\">страница Gumroad</a> содержит DMG macOS 0.5.0 (Daruma Tauri) и архив исходников 0.5.0 с контрольными суммами на странице. <a href=\"https://disk.yandex.ru/d/FoTy6WKyVnLP1A\">Зеркало на Яндекс Диске</a> — более ранняя копия файлов 0.1.0 для macOS, Linux и исходников без установщика Windows, со своим <code>SHA256SUMS</code>. На <a href=\"https://catattakprotonme.itch.io/daruma\">странице itch.io</a> — 10 файлов 0.5.0: шесть настольных сборок Daruma Tauri, три архива Daruma Rusty и <code>SHA256SUMS</code>; архивы веб-приложения и исходников ведут на GitHub Releases.",
   "archives.fine1": "Сборка Daruma Tauri для macOS не подписана. Прочитайте примечания по установке в описании релиза, прежде чем её открыть. Daruma — бесплатное ПО с открытым кодом под лицензией <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPL-3.0-or-later</a>. Сверяйте каждую загрузку с GitHub с <code>SHA256SUMS</code> из GitHub Releases. Для файлов с Яндекс Диска используйте <code>SHA256SUMS</code> в той же папке; для файлов с Gumroad — контрольные суммы на странице. Прочитайте <a href=\"/CREDITS.md\">благодарности и уведомления</a> и <a href=\"/LICENSE\">лицензию</a>.",
   "archives.fine2": "Сделано командой человека и машины: Rose руководит проектом, а Buffy, ИИ-агент по программированию, написал большую часть кода.",
   "archives.listLabel": "Загрузки Daruma Trifecta 0.5.0",
@@ -76,5 +76,7 @@
   "archives.yandex.desc": "Ранние сборки 0.1.0: macOS, Linux и исходники; без Windows; свой SHA256SUMS",
   "archives.gumroad.title": "Страница на Gumroad",
   "archives.gumroad.desc": "Необязательно: DMG 0.5.0 для macOS (Daruma Tauri) и архив исходников 0.5.0",
+  "archives.itch.title": "Страница itch.io",
+  "archives.itch.desc": "10 файлов 0.5.0: сборки Daruma Tauri и Rusty и SHA256SUMS; веб-архив и исходники ведут на GitHub",
   "footer.legal": "Бесплатное ПО с открытым кодом · © 2026 Rose и участники Daruma · GPL-3.0-or-later"
 }

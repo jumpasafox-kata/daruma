@@ -1120,7 +1120,8 @@ Gumroad downloads matched those hashes. The live cover
 "TRIFECTA · FREE · 0.5.0" (checked 2027-01-01). The copy names Daruma Tauri as
 the most complete app, includes the disclaimer that Daruma Rusty (Rust) and
 Daruma B-type (Blood) are experimental experiments, and links all three source
-repositories. `scripts/gumroad-release.ts` now reads the expected file sizes and
+repositories. On 2027-01-01 the listing copy also gained the live itch.io page
+link. `scripts/gumroad-release.ts` now reads the expected file sizes and
 hashes from the local release files and checks that the listing copy repeats
 them, and `--sync-art --art-base=URL` updates the cover and thumbnail from
 public URLs. The project page was still labelled 0.3.1 at release time; it was
@@ -1134,7 +1135,9 @@ updated from Daruma 0.3.1 to Daruma Trifecta 0.5.0. The page now shows the
 Tauri-is-most-complete note, the experimental Rusty/B-type disclaimer, the
 three source repositories (`daruma`, `daruma-rusty`, `darumaz`), the optional
 Gumroad listing with the 0.5.0 macOS DMG (Daruma Tauri) and 0.5.0 source
-archive, the earlier 0.1.0 Yandex Disk mirror, and links all 12 `v0.5.0` GitHub
+archive, the itch.io page (10 files: the six Daruma Tauri desktop builds, the
+three Daruma Rusty archives and `SHA256SUMS`; web and source link to GitHub
+Releases), the earlier 0.1.0 Yandex Disk mirror, and links all 12 `v0.5.0` GitHub
 Release assets. It no longer links the 0.3.1 keyboard map PDF, because 0.5.0
 has no PDF guide asset. The live page links the hosted web app at
 <https://daruma-web-app.vercel.app/>. All six site language catalogs were
@@ -1162,25 +1165,65 @@ links and no PDF guide link; all 12 assets answered anonymous range requests
 `/README.md`, `/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` returned 404. See
 `brand/site/README.md` for deploy and check commands.
 
+On 2027-01-01 the itch.io page link was added to the project page copy and
+mirror cards in all six language catalogs. Vercel CLI deployments
+`daruma-releases-rcmr6fl0q-strange-loops.vercel.app` and
+`daruma-releases-fsyitrc15-strange-loops.vercel.app` (the latter also adds
+itch.io to the page metadata; both Ready in 7s) aliased
+<https://daruma-releases.vercel.app/>. Live checks: the page returned HTTP 200
+with two itch.io links, 12 `v0.5.0` download links, an itch.io meta
+description, and all six live `i18n/*.json` catalogs matched local byte for
+byte.
+
 On 2027-01-01 the hosted web app link (<https://daruma-web-app.vercel.app/>)
 was added to the Gumroad listing copy and the 0.5.0 GitHub release notes so
 they match the project page. The stale keyboard map guide reference was
 removed from both. `bun scripts/gumroad-release.ts --sync` synced the live
 Gumroad description; the public listing shows the hosted web app link and
 still shows both checksums. `gh release edit v0.5.0 --notes-file
-brand/dist/github/RELEASE_NOTES.md` updated the live release body (6,846
-bytes); it matches the local file and has two hosted web app links. Both the
-hosted web app and project page returned HTTP 200 (checked 2027-01-01).
+brand/dist/github/RELEASE_NOTES.md` updated the live release body; the body was
+later expanded with the itch.io link to 7,429 bytes local (7,430 bytes live
+with GitHub's trailing newline) and matches the local file. Both the hosted web
+app and project page returned HTTP 200 (checked 2027-01-01).
 
-### itch.io page (0.1.0)
+### itch.io page (0.5.0, live 2027-01-01)
 
-The itch.io page is not created yet. The page copy, upload checksums and upload
-checklist are in `brand/dist/itch/README.md` and
-`brand/dist/itch/description.html`. The cover is
-`brand/dist/itch/cover-630x500.png` (630×500, 315:250). It uses the one-eyed
-idle icon and names macOS, Windows and Linux. Rebuild it with
-`python3 brand/tools/itch_art.py` (or `bun run itch:art`). Do not upload the
-16:9 Gumroad cover: it says macOS only.
+The page is live at <https://catattakprotonme.itch.io/daruma> in the existing
+signed-in itch.io account (`catattak@proton.me`, profile
+`catattakprotonme`). It is public, free (`No payments`), `Tools` /
+`Downloadable` / `Released`, comments on, with the generative AI disclosure
+(Code and Text & Dialog; shown publicly as `AI Assisted, Code, Text`) and
+statement. The page has 9 tags: `microtonal`,
+`xenharmonic`, `tracker`, `sequencer`, `music-production`, `midi`,
+`open-source`, `experimental`, `music`.
+
+The page carries 10 files: all six Daruma Tauri desktop builds, the three
+Daruma Rusty experimental archives and `SHA256SUMS` (all 10 file slots;
+Linux 5, macOS 2, Windows 2, checksums none). `daruma-web-0.5.0.tar.gz`
+(977,857 bytes) and `daruma-0.5.0-source.tar.gz` (74,450,799 bytes) link to
+GitHub Releases v0.5.0; both GitHub links and the release page returned HTTP
+200. On 2027-01-01 all 10 uploads were downloaded without login and passed
+`shasum -a 256 -c SHA256SUMS --ignore-missing` (exit 0); the SHA-256 of
+`SHA256SUMS` itself is
+`1411d2476ca95aebc570a65c9b7b1692ecd042ab5498a8a6f6920b13bed33684`. The tagline is
+117 characters (the form limit is 120). The live page has the 630×500 cover
+and five 0.5.0 screenshots, and no mojibake. The 0.1.0 copy was replaced.
+
+The cover is `brand/dist/itch/cover-630x500.png` (630×500, 315:250; 131,532
+bytes), built from the one-eyed idle icon with `python3
+brand/tools/itch_art.py` (or `bun run itch:art`). The 10 upload files, copy and
+checklist are recorded in `brand/dist/itch/README.md` and
+`brand/dist/itch/description.html`. Do not upload the 16:9 Gumroad cover: it
+says macOS only.
+
+On 2027-01-01 the live page link was added to the root README, the project page
+(copy and mirror card, all six languages), the 0.5.0 GitHub release notes and
+the Gumroad listing copy. Live checks: the public project page returned HTTP
+200 with two itch.io links and all six `i18n/*.json` catalogs matched local;
+the public Gumroad page returned HTTP 200 and shows the itch.io URL; the live
+GitHub release notes matched local `RELEASE_NOTES.md` (7,429 bytes local; 7,430
+bytes live with GitHub's trailing newline; three itch.io links). The root
+README edit is local and not committed or pushed.
 
 ### GitHub Releases (0.1.0)
 
@@ -1742,14 +1785,15 @@ social accounts exist yet. `brand/social/calendar-and-posts.md` has draft
 launch captions for the French variants and other locales; native review is
 still needed.
 
-`brand/dist/MIRRORS.md` records the published 0.2.0 GitHub Release, the live
-project page, and the earlier 0.1.0 mirrors (Yandex Disk, Gumroad, Gitee and the
-planned itch.io page). It also lists the Bunny.net Johannesburg upload prep for
-the eight 0.1.0 GitHub Release assets staged and verified in
+`brand/dist/MIRRORS.md` records the published 0.5.0 GitHub Release, the live
+project page, the live 0.5.0 itch.io page, the Gumroad listing, and the earlier
+0.1.0 mirrors (Yandex Disk and Gitee). It also lists the Bunny.net Johannesburg
+upload prep for the eight 0.1.0 GitHub Release assets staged and verified in
 `brand/dist/bunny/` (ignored; Bunny CLI 0.25.0 is at `~/.local/bin/bunny`; no
-Bunny CLI login or zones exist yet), and the Cloudflare R2 fallback. No new
-mirror is live yet, and v0.2.0 is hosted on GitHub Releases only. itch.io
-downloads are planned but no page exists yet.
+Bunny CLI login or zones exist yet), and the Cloudflare R2 fallback. No
+Africa-local mirror is live yet; 0.5.0 is on GitHub Releases, the optional
+Gumroad listing and the itch.io page (10 files; web and source link to GitHub
+Releases).
 
 ### Tutorial videos (0.1.0)
 

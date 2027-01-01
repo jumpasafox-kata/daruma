@@ -9,12 +9,15 @@ desktop platform. The mascot is not redrawn or changed; this only composites
 the existing icon with storefront type.
 """
 
+import json
+
 from PIL import ImageDraw
 
 from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
                      background, font, spaced)
 
 OUT = ROOT / "brand" / "dist" / "itch"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 
 
 def main() -> None:
@@ -30,7 +33,7 @@ def main() -> None:
     cover = add_icon(cover, 330, (-4, 86))
     d = ImageDraw.Draw(cover)
     d.text((278, 172), "DARUMA", font=title, fill=WARM, anchor="ls")
-    spaced(d, (280, 204), "MICROTONAL TRACKER SEQUENCER", kicker, RED, 1.8)
+    spaced(d, (280, 204), "TRIFECTA  \u00b7  MICROTONAL TRACKER", kicker, RED, 1.8)
     d.rectangle((280, 222, 376, 226), fill=RED)
     d.text((278, 294), "Any-EDO tuning.", font=body, fill=WARM, anchor="ls")
     d.text((278, 338), "Every degree.", font=body, fill=WARM, anchor="ls")
@@ -38,7 +41,7 @@ def main() -> None:
            font=platform, fill=WARM, anchor="ls")
     d.rounded_rectangle((280, 421, 382, 461), radius=9, fill=RED)
     d.text((331, 442), "FREE", font=badge, fill=WARM, anchor="mm")
-    d.text((394, 442), "0.1.0  \u00b7  GPL-3.0-or-later",
+    d.text((394, 442), f"{VERSION}  \u00b7  GPL-3.0-or-later",
            font=tiny, fill=MUTED, anchor="lm")
 
     path = OUT / "cover-630x500.png"

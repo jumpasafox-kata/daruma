@@ -31,6 +31,7 @@ The `com.roseaudio.daruma` app ID is a legacy identifier kept for compatibility.
 - **Source of each app:** Daruma Tauri and the shared code: <https://github.com/jumpasafox-kata/daruma>; Daruma Rusty: <https://github.com/jumpasafox-kata/daruma-rusty>; Daruma B-type: <https://github.com/jumpasafox-kata/darumaz>.
 - Web app (hosted): <https://daruma-web-app.vercel.app/>
 - Project page and downloads: <https://daruma-releases.vercel.app/>
+- **New storefront:** The [itch.io page](https://catattakprotonme.itch.io/daruma) carries the six 0.5.0 Daruma Tauri desktop builds, the three Daruma Rusty archives and `SHA256SUMS` (10 files). The web and source archives link to GitHub Releases.
 - **Mirror builds with their own checksums:** The [Yandex Disk mirror](https://disk.yandex.ru/d/FoTy6WKyVnLP1A) carries earlier 0.1.0 macOS, Linux and source files (no Windows installer), with its own `SHA256SUMS`. The optional [Gumroad listing](https://strangeloops.gumroad.com/l/daruma) carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page.
 - Source archive: `daruma-0.5.0-source.tar.gz` is on GitHub Releases and the Gumroad listing; earlier source archives stay on their GitHub Releases. The Yandex Disk mirror carries an earlier 0.1.0 source archive with its own `SHA256SUMS`.
 

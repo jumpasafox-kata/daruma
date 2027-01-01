@@ -1162,6 +1162,16 @@ links and no PDF guide link; all 12 assets answered anonymous range requests
 `/README.md`, `/.env.local` and `/daruma-0.1.0-x86_64.tar.gz` returned 404. See
 `brand/site/README.md` for deploy and check commands.
 
+On 2027-01-01 the hosted web app link (<https://daruma-web-app.vercel.app/>)
+was added to the Gumroad listing copy and the 0.5.0 GitHub release notes so
+they match the project page. The stale keyboard map guide reference was
+removed from both. `bun scripts/gumroad-release.ts --sync` synced the live
+Gumroad description; the public listing shows the hosted web app link and
+still shows both checksums. `gh release edit v0.5.0 --notes-file
+brand/dist/github/RELEASE_NOTES.md` updated the live release body (6,846
+bytes); it matches the local file and has two hosted web app links. Both the
+hosted web app and project page returned HTTP 200 (checked 2027-01-01).
+
 ### itch.io page (0.1.0)
 
 The itch.io page is not created yet. The page copy, upload checksums and upload

@@ -37,7 +37,7 @@ Each app's source has its own home on GitHub:
 | `daruma-native-0.5.0-macos-arm64.tar.gz` | Daruma Rusty (experimental) | macOS arm64 | `daruma-native` and `edo-host`. Unpack, start `./edo-host --serve`, then run `./daruma-native`. |
 | `daruma-native-0.5.0-linux-x86_64.tar.gz` | Daruma Rusty (experimental) | Linux x86_64 | `daruma-native` and `edo-host`. Extract, start `./edo-host --serve`, then run `./daruma-native`. |
 | `daruma-native-0.5.0-windows-x86_64.zip` | Daruma Rusty (experimental) | Windows x86_64 | `daruma-native` and `edo-host.exe`. Unzip, start `edo-host.exe --serve`, then run `daruma-native.exe`. |
-| `daruma-web-0.5.0.tar.gz` | Web app | Browser | Static HTML web app. Unpack and serve the folder with any web server. |
+| `daruma-web-0.5.0.tar.gz` | Web app | Browser | Static HTML web app. Unpack and serve the folder with any web server, or open the hosted copy at <https://daruma-web-app.vercel.app/>. |
 | `daruma-0.5.0-source.tar.gz` | Source (all three apps) | Any | Source code for Daruma Tauri, Daruma Rusty and Daruma B-type, with `LICENSE`, `CREDITS.md`, and the `mi-plaits-dsp` submodule source. |
 | `SHA256SUMS` | Checksums | Any | SHA-256 for every file in this release. |
 
@@ -45,13 +45,13 @@ The Linux, macOS and Windows files are built from tag `v0.5.0` by the release wo
 
 ## Mirrors
 
-GitHub Releases has the current 0.5.0 builds, the keyboard map guide, the 0.5.0 source archive and the 0.5.0 `SHA256SUMS`. The optional Gumroad listing carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page. The other mirrors still carry earlier 0.1.0 builds with their own checksums, and they are not interchangeable with the files in this release:
+GitHub Releases has the current 0.5.0 builds, the web app archive, the 0.5.0 source archive and the 0.5.0 `SHA256SUMS`. The hosted web app is at <https://daruma-web-app.vercel.app/>. The optional Gumroad listing carries the 0.5.0 macOS DMG (Daruma Tauri) and the 0.5.0 source archive, with their own checksums on the listing page. The other mirrors still carry earlier 0.1.0 builds with their own checksums, and they are not interchangeable with the files in this release:
 
 - Gumroad listing (optional; the 0.5.0 macOS DMG and the 0.5.0 source archive; checksums on the listing page): <https://strangeloops.gumroad.com/l/daruma>
 - Yandex Disk (earlier macOS, Linux and source files from the 0.1.0 cycle; no Windows installer; own `SHA256SUMS`): <https://disk.yandex.ru/d/FoTy6WKyVnLP1A>
 - Gitee (China mirror; no Windows installer): private; do not link it.
 
-The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, the keyboard map guide, source and checksums.
+The project page at <https://daruma-releases.vercel.app/> links GitHub Releases for all builds, the hosted web app, source and checksums.
 
 ## Install
 

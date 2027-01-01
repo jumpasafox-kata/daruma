@@ -1,9 +1,9 @@
 [package]
 name = "daruma-native"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Native Rust desktop app for Daruma, forked from the HTML interface"
+description = "Daruma Rusty, the native Rust desktop app for Daruma, forked from the HTML interface"
 
 [[bin]]
 name = "daruma-native"

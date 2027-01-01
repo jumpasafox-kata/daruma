@@ -62,9 +62,6 @@ def main() -> None:
 
     expected = (
         f"Daruma-{version}.dmg",
-        f"Daruma_{version}_x64-setup.exe",
-        f"Daruma_{version}_amd64.deb",
-        f"Daruma_{version}_arm64.deb",
         f"Daruma-{version}-x86_64.flatpak",
         f"Daruma-{version}-aarch64.flatpak",
         f"daruma-native-{version}-macos-arm64.tar.gz",
@@ -75,11 +72,16 @@ def main() -> None:
     for name in expected:
         if name not in copied:
             raise SystemExit(f"missing expected release file: {name}")
+    for arch in ("amd64", "arm64"):
+        if not any(name.lower().endswith(f"_{version}_{arch}.deb") for name in copied):
+            raise SystemExit(f"missing expected {arch} Debian package for {version}")
     exes = sorted(name for name in copied if name.endswith(".exe"))
     if len(exes) != 1:
         raise SystemExit(
             f"expected one Windows installer in {out}, found {len(exes)}: {exes}"
         )
+    if "tauri" not in exes[0].lower():
+        raise SystemExit(f"Windows installer does not name Daruma Tauri: {exes[0]}")
 
     source = out / f"daruma-{version}-source.tar.gz"
     subprocess.run(

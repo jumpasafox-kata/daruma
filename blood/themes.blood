@@ -1,0 +1,4170 @@
+/// Colour themes ported from Daruma (Tauri). 12 Daruma palettes and 67 Renoise
+/// themes, generated from `src/themes.ts` and `src/daruma-themes.ts`.
+/// Each palette carries the roles the Blood window draws with.
+namespace darumaz.themes
+
+pub struct Palette {
+    pub bg: u32
+    pub panel: u32
+    pub panel2: u32
+    pub well: u32
+    pub line: u32
+    pub line_soft: u32
+    pub ink: u32
+    pub text2: u32
+    pub muted: u32
+    pub dim2: u32
+    pub dim3: u32
+    pub bright: u32
+    pub accent: u32
+    pub accent_bg: u32
+    pub accent_line: u32
+    pub accent2: u32
+    pub ok: u32
+    pub fx: u32
+    pub btn_bg: u32
+    pub btn_line: u32
+    pub input_bg: u32
+    pub sel_bg: u32
+    pub sel_line: u32
+    pub sel_text: u32
+    pub modal_bg: u32
+    pub kbd_bg: u32
+    pub play_bg: u32
+    pub play_fg: u32
+    pub pat_bg: u32
+    pub row4: u32
+    pub row16: u32
+    pub pat_num: u32
+    pub pat_note: u32
+    pub pat_off: u32
+    pub pat_fx: u32
+    pub pat_inst: u32
+    pub pat_vol: u32
+    pub pat_cut: u32
+    pub pat_empty: u32
+    pub pat_sel: u32
+    pub pat_cursor_bg: u32
+    pub pat_grid: u32
+    pub pat_sep: u32
+}
+
+pub fn count() -> u64 { 79 }
+
+pub fn name(i: u64) -> str {
+    if i == 0 { return "Sumi" }
+    if i == 1 { return "Koyo" }
+    if i == 2 { return "Rin" }
+    if i == 3 { return "Matcha" }
+    if i == 4 { return "Yoru" }
+    if i == 5 { return "Ume" }
+    if i == 6 { return "Tide" }
+    if i == 7 { return "Carbon" }
+    if i == 8 { return "Washi" }
+    if i == 9 { return "Sakura" }
+    if i == 10 { return "Sora" }
+    if i == 11 { return "Kogane" }
+    if i == 12 { return "Default" }
+    if i == 13 { return "Amiga OS3 (ffx)" }
+    if i == 14 { return "Catppuccin Frappe (mrtnvgr)" }
+    if i == 15 { return "Catppuccin Latte (mrtnvgr)" }
+    if i == 16 { return "Catppuccin Macchiato (mrtnvgr)" }
+    if i == 17 { return "Catppuccin Mocha (mrtnvgr)" }
+    if i == 18 { return "Colorful (NPC1)" }
+    if i == 19 { return "Cyberpunk (Osionik)" }
+    if i == 20 { return "Default Black" }
+    if i == 21 { return "Default Pink" }
+    if i == 22 { return "Gray&Green (Din)" }
+    if i == 23 { return "Molokini (thefifthcircuit)" }
+    if i == 24 { return "Mono Blue (dblue)" }
+    if i == 25 { return "Mono Green (dblue)" }
+    if i == 26 { return "Mono Orange (dblue)" }
+    if i == 27 { return "Mono Red (dblue)" }
+    if i == 28 { return "Mono Yellow (dblue)" }
+    if i == 29 { return "Neon Black (hlv)" }
+    if i == 30 { return "Numix (crytek)" }
+    if i == 31 { return "Outdoors (danoise)" }
+    if i == 32 { return "Phase (spktkpkt)" }
+    if i == 33 { return "Polaris (Bluethereal)" }
+    if i == 34 { return "Pro Master 9000 (gj)" }
+    if i == 35 { return "Red (spktkpkt)" }
+    if i == 36 { return "Red2 (spktkpkt)" }
+    if i == 37 { return "Redux (renoise)" }
+    if i == 38 { return "Sononoise Dark (spktkpkt)" }
+    if i == 39 { return "Sononoise Light (spktkpkt)" }
+    if i == 40 { return "UltraMK7 (imapeppertoo)" }
+    if i == 41 { return "achenar_city_lights" }
+    if i == 42 { return "atarix_mac_pro" }
+    if i == 43 { return "beatslaughter_blue-orange" }
+    if i == 44 { return "beatslaughter_breed" }
+    if i == 45 { return "beatslaughter_fog" }
+    if i == 46 { return "beatslaughter_polyplex" }
+    if i == 47 { return "deviator_floppy_grey_green" }
+    if i == 48 { return "igotnolegs-buzzed" }
+    if i == 49 { return "jnki_aero4blue" }
+    if i == 50 { return "jnki_aero4pink" }
+    if i == 51 { return "jnki_darkandgreen" }
+    if i == 52 { return "jnki_ilovechiptune" }
+    if i == 53 { return "k303_black_velvet" }
+    if i == 54 { return "k303_blackness" }
+    if i == 55 { return "misk_stellar" }
+    if i == 56 { return "modulr_blacknblue_faded" }
+    if i == 57 { return "modulr_mudskipper" }
+    if i == 58 { return "modulr_noir" }
+    if i == 59 { return "modulr_substructive" }
+    if i == 60 { return "npc1_impulsetracker" }
+    if i == 61 { return "npc1_platinum_gray" }
+    if i == 62 { return "npc1_white_clearness" }
+    if i == 63 { return "nula_space_pigs" }
+    if i == 64 { return "pilot7_freeflight_v1" }
+    if i == 65 { return "saine" }
+    if i == 66 { return "sharevari_operating tracks" }
+    if i == 67 { return "slujr_acid_black" }
+    if i == 68 { return "slujr_acid_grey" }
+    if i == 69 { return "slujr_dat_purp" }
+    if i == 70 { return "slujr_goby_green" }
+    if i == 71 { return "spktkpkt_hybrid" }
+    if i == 72 { return "sQeetz_Bluey" }
+    if i == 73 { return "sQeetz_Emerald" }
+    if i == 74 { return "unempty_bright" }
+    if i == 75 { return "unempty_kitty" }
+    if i == 76 { return "unempty_milspec" }
+    if i == 77 { return "unempty_neve" }
+    if i == 78 { return "weizenkeim_classroom" }
+    "weizenkeim_classroom"
+}
+
+pub fn group(i: u64) -> str {
+    if i == 0 { return "Daruma themes" }
+    if i == 1 { return "Daruma themes" }
+    if i == 2 { return "Daruma themes" }
+    if i == 3 { return "Daruma themes" }
+    if i == 4 { return "Daruma themes" }
+    if i == 5 { return "Daruma themes" }
+    if i == 6 { return "Daruma themes" }
+    if i == 7 { return "Daruma themes" }
+    if i == 8 { return "Daruma themes" }
+    if i == 9 { return "Daruma themes" }
+    if i == 10 { return "Daruma themes" }
+    if i == 11 { return "Daruma themes" }
+    if i == 12 { return "Renoise themes" }
+    if i == 13 { return "Renoise themes" }
+    if i == 14 { return "Renoise themes" }
+    if i == 15 { return "Renoise themes" }
+    if i == 16 { return "Renoise themes" }
+    if i == 17 { return "Renoise themes" }
+    if i == 18 { return "Renoise themes" }
+    if i == 19 { return "Renoise themes" }
+    if i == 20 { return "Renoise themes" }
+    if i == 21 { return "Renoise themes" }
+    if i == 22 { return "Renoise themes" }
+    if i == 23 { return "Renoise themes" }
+    if i == 24 { return "Renoise themes" }
+    if i == 25 { return "Renoise themes" }
+    if i == 26 { return "Renoise themes" }
+    if i == 27 { return "Renoise themes" }
+    if i == 28 { return "Renoise themes" }
+    if i == 29 { return "Renoise themes" }
+    if i == 30 { return "Renoise themes" }
+    if i == 31 { return "Renoise themes" }
+    if i == 32 { return "Renoise themes" }
+    if i == 33 { return "Renoise themes" }
+    if i == 34 { return "Renoise themes" }
+    if i == 35 { return "Renoise themes" }
+    if i == 36 { return "Renoise themes" }
+    if i == 37 { return "Renoise themes" }
+    if i == 38 { return "Renoise themes" }
+    if i == 39 { return "Renoise themes" }
+    if i == 40 { return "Renoise themes" }
+    if i == 41 { return "More (older themes)" }
+    if i == 42 { return "More (older themes)" }
+    if i == 43 { return "More (older themes)" }
+    if i == 44 { return "More (older themes)" }
+    if i == 45 { return "More (older themes)" }
+    if i == 46 { return "More (older themes)" }
+    if i == 47 { return "More (older themes)" }
+    if i == 48 { return "More (older themes)" }
+    if i == 49 { return "More (older themes)" }
+    if i == 50 { return "More (older themes)" }
+    if i == 51 { return "More (older themes)" }
+    if i == 52 { return "More (older themes)" }
+    if i == 53 { return "More (older themes)" }
+    if i == 54 { return "More (older themes)" }
+    if i == 55 { return "More (older themes)" }
+    if i == 56 { return "More (older themes)" }
+    if i == 57 { return "More (older themes)" }
+    if i == 58 { return "More (older themes)" }
+    if i == 59 { return "More (older themes)" }
+    if i == 60 { return "More (older themes)" }
+    if i == 61 { return "More (older themes)" }
+    if i == 62 { return "More (older themes)" }
+    if i == 63 { return "More (older themes)" }
+    if i == 64 { return "More (older themes)" }
+    if i == 65 { return "More (older themes)" }
+    if i == 66 { return "More (older themes)" }
+    if i == 67 { return "More (older themes)" }
+    if i == 68 { return "More (older themes)" }
+    if i == 69 { return "More (older themes)" }
+    if i == 70 { return "More (older themes)" }
+    if i == 71 { return "More (older themes)" }
+    if i == 72 { return "More (older themes)" }
+    if i == 73 { return "More (older themes)" }
+    if i == 74 { return "More (older themes)" }
+    if i == 75 { return "More (older themes)" }
+    if i == 76 { return "More (older themes)" }
+    if i == 77 { return "More (older themes)" }
+    if i == 78 { return "More (older themes)" }
+    "More (older themes)"
+}
+
+pub fn id(i: u64) -> str {
+    if i == 0 { return "daruma-sumi" }
+    if i == 1 { return "daruma-koyo" }
+    if i == 2 { return "daruma-rin" }
+    if i == 3 { return "daruma-matcha" }
+    if i == 4 { return "daruma-yoru" }
+    if i == 5 { return "daruma-ume" }
+    if i == 6 { return "daruma-tide" }
+    if i == 7 { return "daruma-carbon" }
+    if i == 8 { return "daruma-washi" }
+    if i == 9 { return "daruma-sakura" }
+    if i == 10 { return "daruma-sora" }
+    if i == 11 { return "daruma-kogane" }
+    if i == 12 { return "Default" }
+    if i == 13 { return "Amiga OS3 (ffx)" }
+    if i == 14 { return "Catppuccin Frappe (mrtnvgr)" }
+    if i == 15 { return "Catppuccin Latte (mrtnvgr)" }
+    if i == 16 { return "Catppuccin Macchiato (mrtnvgr)" }
+    if i == 17 { return "Catppuccin Mocha (mrtnvgr)" }
+    if i == 18 { return "Colorful (NPC1)" }
+    if i == 19 { return "Cyberpunk (Osionik)" }
+    if i == 20 { return "Default Black" }
+    if i == 21 { return "Default Pink" }
+    if i == 22 { return "Gray&Green (Din)" }
+    if i == 23 { return "Molokini (thefifthcircuit)" }
+    if i == 24 { return "Mono Blue (dblue)" }
+    if i == 25 { return "Mono Green (dblue)" }
+    if i == 26 { return "Mono Orange (dblue)" }
+    if i == 27 { return "Mono Red (dblue)" }
+    if i == 28 { return "Mono Yellow (dblue)" }
+    if i == 29 { return "Neon Black (hlv)" }
+    if i == 30 { return "Numix (crytek)" }
+    if i == 31 { return "Outdoors (danoise)" }
+    if i == 32 { return "Phase (spktkpkt)" }
+    if i == 33 { return "Polaris (Bluethereal)" }
+    if i == 34 { return "Pro Master 9000 (gj)" }
+    if i == 35 { return "Red (spktkpkt)" }
+    if i == 36 { return "Red2 (spktkpkt)" }
+    if i == 37 { return "Redux (renoise)" }
+    if i == 38 { return "Sononoise Dark (spktkpkt)" }
+    if i == 39 { return "Sononoise Light (spktkpkt)" }
+    if i == 40 { return "UltraMK7 (imapeppertoo)" }
+    if i == 41 { return "achenar_city_lights" }
+    if i == 42 { return "atarix_mac_pro" }
+    if i == 43 { return "beatslaughter_blue-orange" }
+    if i == 44 { return "beatslaughter_breed" }
+    if i == 45 { return "beatslaughter_fog" }
+    if i == 46 { return "beatslaughter_polyplex" }
+    if i == 47 { return "deviator_floppy_grey_green" }
+    if i == 48 { return "igotnolegs-buzzed" }
+    if i == 49 { return "jnki_aero4blue" }
+    if i == 50 { return "jnki_aero4pink" }
+    if i == 51 { return "jnki_darkandgreen" }
+    if i == 52 { return "jnki_ilovechiptune" }
+    if i == 53 { return "k303_black_velvet" }
+    if i == 54 { return "k303_blackness" }
+    if i == 55 { return "misk_stellar" }
+    if i == 56 { return "modulr_blacknblue_faded" }
+    if i == 57 { return "modulr_mudskipper" }
+    if i == 58 { return "modulr_noir" }
+    if i == 59 { return "modulr_substructive" }
+    if i == 60 { return "npc1_impulsetracker" }
+    if i == 61 { return "npc1_platinum_gray" }
+    if i == 62 { return "npc1_white_clearness" }
+    if i == 63 { return "nula_space_pigs" }
+    if i == 64 { return "pilot7_freeflight_v1" }
+    if i == 65 { return "saine" }
+    if i == 66 { return "sharevari_operating tracks" }
+    if i == 67 { return "slujr_acid_black" }
+    if i == 68 { return "slujr_acid_grey" }
+    if i == 69 { return "slujr_dat_purp" }
+    if i == 70 { return "slujr_goby_green" }
+    if i == 71 { return "spktkpkt_hybrid" }
+    if i == 72 { return "sQeetz_Bluey" }
+    if i == 73 { return "sQeetz_Emerald" }
+    if i == 74 { return "unempty_bright" }
+    if i == 75 { return "unempty_kitty" }
+    if i == 76 { return "unempty_milspec" }
+    if i == 77 { return "unempty_neve" }
+    if i == 78 { return "weizenkeim_classroom" }
+    "daruma-sumi"
+}
+
+/// True when the theme background is light.
+pub fn light(i: u64) -> bool {
+    if i == 8 { return true }
+    if i == 9 { return true }
+    if i == 10 { return true }
+    if i == 11 { return true }
+    if i == 13 { return true }
+    if i == 15 { return true }
+    if i == 22 { return true }
+    if i == 31 { return true }
+    if i == 39 { return true }
+    if i == 40 { return true }
+    if i == 42 { return true }
+    if i == 48 { return true }
+    if i == 60 { return true }
+    if i == 62 { return true }
+    if i == 64 { return true }
+    if i == 74 { return true }
+    if i == 75 { return true }
+    false
+}
+
+/// Find a theme index by its Daruma id (such as "daruma-sumi"). Returns 0
+/// for an unknown id.
+pub fn find(id: str) -> u64 {
+    if id == "daruma-sumi" { return 0 }
+    if id == "daruma-koyo" { return 1 }
+    if id == "daruma-rin" { return 2 }
+    if id == "daruma-matcha" { return 3 }
+    if id == "daruma-yoru" { return 4 }
+    if id == "daruma-ume" { return 5 }
+    if id == "daruma-tide" { return 6 }
+    if id == "daruma-carbon" { return 7 }
+    if id == "daruma-washi" { return 8 }
+    if id == "daruma-sakura" { return 9 }
+    if id == "daruma-sora" { return 10 }
+    if id == "daruma-kogane" { return 11 }
+    if id == "Default" { return 12 }
+    if id == "Amiga OS3 (ffx)" { return 13 }
+    if id == "Catppuccin Frappe (mrtnvgr)" { return 14 }
+    if id == "Catppuccin Latte (mrtnvgr)" { return 15 }
+    if id == "Catppuccin Macchiato (mrtnvgr)" { return 16 }
+    if id == "Catppuccin Mocha (mrtnvgr)" { return 17 }
+    if id == "Colorful (NPC1)" { return 18 }
+    if id == "Cyberpunk (Osionik)" { return 19 }
+    if id == "Default Black" { return 20 }
+    if id == "Default Pink" { return 21 }
+    if id == "Gray&Green (Din)" { return 22 }
+    if id == "Molokini (thefifthcircuit)" { return 23 }
+    if id == "Mono Blue (dblue)" { return 24 }
+    if id == "Mono Green (dblue)" { return 25 }
+    if id == "Mono Orange (dblue)" { return 26 }
+    if id == "Mono Red (dblue)" { return 27 }
+    if id == "Mono Yellow (dblue)" { return 28 }
+    if id == "Neon Black (hlv)" { return 29 }
+    if id == "Numix (crytek)" { return 30 }
+    if id == "Outdoors (danoise)" { return 31 }
+    if id == "Phase (spktkpkt)" { return 32 }
+    if id == "Polaris (Bluethereal)" { return 33 }
+    if id == "Pro Master 9000 (gj)" { return 34 }
+    if id == "Red (spktkpkt)" { return 35 }
+    if id == "Red2 (spktkpkt)" { return 36 }
+    if id == "Redux (renoise)" { return 37 }
+    if id == "Sononoise Dark (spktkpkt)" { return 38 }
+    if id == "Sononoise Light (spktkpkt)" { return 39 }
+    if id == "UltraMK7 (imapeppertoo)" { return 40 }
+    if id == "achenar_city_lights" { return 41 }
+    if id == "atarix_mac_pro" { return 42 }
+    if id == "beatslaughter_blue-orange" { return 43 }
+    if id == "beatslaughter_breed" { return 44 }
+    if id == "beatslaughter_fog" { return 45 }
+    if id == "beatslaughter_polyplex" { return 46 }
+    if id == "deviator_floppy_grey_green" { return 47 }
+    if id == "igotnolegs-buzzed" { return 48 }
+    if id == "jnki_aero4blue" { return 49 }
+    if id == "jnki_aero4pink" { return 50 }
+    if id == "jnki_darkandgreen" { return 51 }
+    if id == "jnki_ilovechiptune" { return 52 }
+    if id == "k303_black_velvet" { return 53 }
+    if id == "k303_blackness" { return 54 }
+    if id == "misk_stellar" { return 55 }
+    if id == "modulr_blacknblue_faded" { return 56 }
+    if id == "modulr_mudskipper" { return 57 }
+    if id == "modulr_noir" { return 58 }
+    if id == "modulr_substructive" { return 59 }
+    if id == "npc1_impulsetracker" { return 60 }
+    if id == "npc1_platinum_gray" { return 61 }
+    if id == "npc1_white_clearness" { return 62 }
+    if id == "nula_space_pigs" { return 63 }
+    if id == "pilot7_freeflight_v1" { return 64 }
+    if id == "saine" { return 65 }
+    if id == "sharevari_operating tracks" { return 66 }
+    if id == "slujr_acid_black" { return 67 }
+    if id == "slujr_acid_grey" { return 68 }
+    if id == "slujr_dat_purp" { return 69 }
+    if id == "slujr_goby_green" { return 70 }
+    if id == "spktkpkt_hybrid" { return 71 }
+    if id == "sQeetz_Bluey" { return 72 }
+    if id == "sQeetz_Emerald" { return 73 }
+    if id == "unempty_bright" { return 74 }
+    if id == "unempty_kitty" { return 75 }
+    if id == "unempty_milspec" { return 76 }
+    if id == "unempty_neve" { return 77 }
+    if id == "weizenkeim_classroom" { return 78 }
+    0
+}
+
+pub fn pal(i: u64) -> Palette {
+    let k = if i < count() { i } else { 0 }
+    if k == 0 {
+        return Palette {
+            bg: 0x131313u32
+            panel: 0x1d1d1du32
+            panel2: 0x292928u32
+            well: 0x181818u32
+            line: 0x383735u32
+            line_soft: 0x2b2b2au32
+            ink: 0xe9e3d8u32
+            text2: 0x000000u32
+            muted: 0x9a9388u32
+            dim2: 0x8d867cu32
+            dim3: 0x67625cu32
+            bright: 0xf5f2edu32
+            accent: 0xe05a33u32
+            accent_bg: 0x281a16u32
+            accent_line: 0xe27351u32
+            accent2: 0x5aa88au32
+            ok: 0x5aa88au32
+            fx: 0x000000u32
+            btn_bg: 0x2b2b2au32
+            btn_line: 0x353533u32
+            input_bg: 0x181818u32
+            sel_bg: 0x552a1du32
+            sel_line: 0xb74c2du32
+            sel_text: 0xffffffu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x313130u32
+            play_bg: 0xe05a33u32
+            play_fg: 0x111111u32
+            pat_bg: 0x101010u32
+            row4: 0x1f1f1eu32
+            row16: 0x2a2928u32
+            pat_num: 0x9a9388u32
+            pat_note: 0xe9e3d8u32
+            pat_off: 0x8d867cu32
+            pat_fx: 0xb58ac9u32
+            pat_inst: 0x5aa88au32
+            pat_vol: 0x5aa88au32
+            pat_cut: 0xe05a33u32
+            pat_empty: 0x333230u32
+            pat_sel: 0x4e261bu32
+            pat_cursor_bg: 0x3a1f17u32
+            pat_grid: 0x2a2928u32
+            pat_sep: 0x1f1f1eu32
+        }
+    }
+    if k == 1 {
+        return Palette {
+            bg: 0x1a130fu32
+            panel: 0x241b15u32
+            panel2: 0x302720u32
+            well: 0x1f1712u32
+            line: 0x3e342cu32
+            line_soft: 0x322922u32
+            ink: 0xe9dcc9u32
+            text2: 0x000000u32
+            muted: 0x9b8a74u32
+            dim2: 0x8e7e6au32
+            dim3: 0x6a5d4eu32
+            bright: 0xf5efe7u32
+            accent: 0xd97a32u32
+            accent_bg: 0x2d1d13u32
+            accent_line: 0xdc8c4du32
+            accent2: 0x97a95cu32
+            ok: 0x7fa05cu32
+            fx: 0x000000u32
+            btn_bg: 0x322922u32
+            btn_line: 0x3c322bu32
+            input_bg: 0x1f1712u32
+            sel_bg: 0x57341au32
+            sel_line: 0xb3652bu32
+            sel_text: 0xffffffu32
+            modal_bg: 0x221914u32
+            kbd_bg: 0x382e27u32
+            play_bg: 0xd97a32u32
+            play_fg: 0x111111u32
+            pat_bg: 0x16100du32
+            row4: 0x251e1au32
+            row16: 0x2f2824u32
+            pat_num: 0x9b8a74u32
+            pat_note: 0xe9dcc9u32
+            pat_off: 0x8e7e6au32
+            pat_fx: 0xc76b83u32
+            pat_inst: 0x97a95cu32
+            pat_vol: 0x7fa05cu32
+            pat_cut: 0xd97a32u32
+            pat_empty: 0x38312bu32
+            pat_sel: 0x513018u32
+            pat_cursor_bg: 0x3d2514u32
+            pat_grid: 0x2f2824u32
+            pat_sep: 0x251e1au32
+        }
+    }
+    if k == 2 {
+        return Palette {
+            bg: 0x0e1320u32
+            panel: 0x171d2cu32
+            panel2: 0x232938u32
+            well: 0x131a27u32
+            line: 0x313746u32
+            line_soft: 0x252b3au32
+            ink: 0xdde4f2u32
+            text2: 0x000000u32
+            muted: 0x8793a8u32
+            dim2: 0x7b869au32
+            dim3: 0x596274u32
+            bright: 0xf0f3f9u32
+            accent: 0x6f8fe8u32
+            accent_bg: 0x181f34u32
+            accent_line: 0x839eeau32
+            accent2: 0xd9b25fu32
+            ok: 0x5fa88bu32
+            fx: 0x000000u32
+            btn_bg: 0x252b3au32
+            btn_line: 0x2f3544u32
+            input_bg: 0x121825u32
+            sel_bg: 0x2d3b60u32
+            sel_line: 0x5c76c0u32
+            sel_text: 0xffffffu32
+            modal_bg: 0x151b2au32
+            kbd_bg: 0x2b3140u32
+            play_bg: 0x6f8fe8u32
+            play_fg: 0x111111u32
+            pat_bg: 0x0c101bu32
+            row4: 0x1b1f2au32
+            row16: 0x252935u32
+            pat_num: 0x8793a8u32
+            pat_note: 0xdde4f2u32
+            pat_off: 0x7b869au32
+            pat_fx: 0xc77bb5u32
+            pat_inst: 0xd9b25fu32
+            pat_vol: 0x5fa88bu32
+            pat_cut: 0x6f8fe8u32
+            pat_empty: 0x2d323du32
+            pat_sel: 0x2a3659u32
+            pat_cursor_bg: 0x202944u32
+            pat_grid: 0x252935u32
+            pat_sep: 0x1b1f2au32
+        }
+    }
+    if k == 3 {
+        return Palette {
+            bg: 0x10140fu32
+            panel: 0x1a2118u32
+            panel2: 0x262d23u32
+            well: 0x151b13u32
+            line: 0x343b31u32
+            line_soft: 0x282f25u32
+            ink: 0xe0e8d5u32
+            text2: 0x000000u32
+            muted: 0x94a184u32
+            dim2: 0x879378u32
+            dim3: 0x626b58u32
+            bright: 0xf1f5ecu32
+            accent: 0x8fbf6au32
+            accent_bg: 0x1d2518u32
+            accent_line: 0x9ec67du32
+            accent2: 0xc9a25eu32
+            ok: 0x8fbf6au32
+            fx: 0x000000u32
+            btn_bg: 0x282f25u32
+            btn_line: 0x32392fu32
+            input_bg: 0x151a13u32
+            sel_bg: 0x394b2cu32
+            sel_line: 0x769d58u32
+            sel_text: 0xffffffu32
+            modal_bg: 0x181e16u32
+            kbd_bg: 0x2e352bu32
+            play_bg: 0x8fbf6au32
+            play_fg: 0x111111u32
+            pat_bg: 0x0d110du32
+            row4: 0x1c201bu32
+            row16: 0x262b25u32
+            pat_num: 0x94a184u32
+            pat_note: 0xe0e8d5u32
+            pat_off: 0x879378u32
+            pat_fx: 0x7fa6c9u32
+            pat_inst: 0xc9a25eu32
+            pat_vol: 0x8fbf6au32
+            pat_cut: 0x8fbf6au32
+            pat_empty: 0x2f332du32
+            pat_sel: 0x344529u32
+            pat_cursor_bg: 0x273420u32
+            pat_grid: 0x262b25u32
+            pat_sep: 0x1c201bu32
+        }
+    }
+    if k == 4 {
+        return Palette {
+            bg: 0x080b14u32
+            panel: 0x101728u32
+            panel2: 0x1c2335u32
+            well: 0x0c1220u32
+            line: 0x2a3244u32
+            line_soft: 0x1e2537u32
+            ink: 0xd8e4ffu32
+            text2: 0x000000u32
+            muted: 0x7f8ca6u32
+            dim2: 0x737f97u32
+            dim3: 0x525b6fu32
+            bright: 0xedf3ffu32
+            accent: 0x3fd0d4u32
+            accent_bg: 0x0e1f27u32
+            accent_line: 0x5bd4dcu32
+            accent2: 0xff6f9cu32
+            ok: 0x4ed6a0u32
+            fx: 0x000000u32
+            btn_bg: 0x1e2537u32
+            btn_line: 0x283042u32
+            input_bg: 0x0c101du32
+            sel_bg: 0x1a4a51u32
+            sel_line: 0x34a9aeu32
+            sel_text: 0xffffffu32
+            modal_bg: 0x0e1524u32
+            kbd_bg: 0x242c3eu32
+            play_bg: 0x3fd0d4u32
+            play_fg: 0x111111u32
+            pat_bg: 0x070911u32
+            row4: 0x161822u32
+            row16: 0x20232eu32
+            pat_num: 0x7f8ca6u32
+            pat_note: 0xd8e4ffu32
+            pat_off: 0x737f97u32
+            pat_fx: 0xb58affu32
+            pat_inst: 0xff6f9cu32
+            pat_vol: 0x4ed6a0u32
+            pat_cut: 0x3fd0d4u32
+            pat_empty: 0x282c37u32
+            pat_sel: 0x18454cu32
+            pat_cursor_bg: 0x123138u32
+            pat_grid: 0x20232eu32
+            pat_sep: 0x161822u32
+        }
+    }
+    if k == 5 {
+        return Palette {
+            bg: 0x1a1016u32
+            panel: 0x261722u32
+            panel2: 0x32232eu32
+            well: 0x20131cu32
+            line: 0x40313bu32
+            line_soft: 0x342530u32
+            ink: 0xf0dce5u32
+            text2: 0x000000u32
+            muted: 0xa58a97u32
+            dim2: 0x977e8au32
+            dim3: 0x705c66u32
+            bright: 0xf8eff3u32
+            accent: 0xe06a9au32
+            accent_bg: 0x2e1923u32
+            accent_line: 0xe37fa8u32
+            accent2: 0xd9b25fu32
+            ok: 0x8fbf9au32
+            fx: 0x000000u32
+            btn_bg: 0x342530u32
+            btn_line: 0x3e2f39u32
+            input_bg: 0x1f131bu32
+            sel_bg: 0x592d40u32
+            sel_line: 0xb85880u32
+            sel_text: 0xffffffu32
+            modal_bg: 0x241620u32
+            kbd_bg: 0x3a2b36u32
+            play_bg: 0xe06a9au32
+            play_fg: 0x111111u32
+            pat_bg: 0x160d12u32
+            row4: 0x251b21u32
+            row16: 0x30262bu32
+            pat_num: 0xa58a97u32
+            pat_note: 0xf0dce5u32
+            pat_off: 0x977e8au32
+            pat_fx: 0x8f9fe0u32
+            pat_inst: 0xd9b25fu32
+            pat_vol: 0x8fbf9au32
+            pat_cut: 0xe06a9au32
+            pat_empty: 0x392e34u32
+            pat_sel: 0x53293bu32
+            pat_cursor_bg: 0x3e202du32
+            pat_grid: 0x30262bu32
+            pat_sep: 0x251b21u32
+        }
+    }
+    if k == 6 {
+        return Palette {
+            bg: 0x081616u32
+            panel: 0x0f2323u32
+            panel2: 0x1b2f2fu32
+            well: 0x0c1d1du32
+            line: 0x293d3du32
+            line_soft: 0x1d3131u32
+            ink: 0xd8ece8u32
+            text2: 0x000000u32
+            muted: 0x82a09bu32
+            dim2: 0x76928eu32
+            dim3: 0x546c68u32
+            bright: 0xedf6f5u32
+            accent: 0x4fd1b5u32
+            accent_bg: 0x0f2926u32
+            accent_line: 0x68d6beu32
+            accent2: 0xff8a5cu32
+            ok: 0x4fd18au32
+            fx: 0x000000u32
+            btn_bg: 0x1d3131u32
+            btn_line: 0x273b3bu32
+            input_bg: 0x0b1c1cu32
+            sel_bg: 0x1f5249u32
+            sel_line: 0x41ac95u32
+            sel_text: 0xffffffu32
+            modal_bg: 0x0e2020u32
+            kbd_bg: 0x233737u32
+            play_bg: 0x4fd1b5u32
+            play_fg: 0x111111u32
+            pat_bg: 0x071212u32
+            row4: 0x162121u32
+            row16: 0x202c2cu32
+            pat_num: 0x82a09bu32
+            pat_note: 0xd8ece8u32
+            pat_off: 0x76928eu32
+            pat_fx: 0xc79ae0u32
+            pat_inst: 0xff8a5cu32
+            pat_vol: 0x4fd18au32
+            pat_cut: 0x4fd1b5u32
+            pat_empty: 0x283534u32
+            pat_sel: 0x1d4b43u32
+            pat_cursor_bg: 0x153833u32
+            pat_grid: 0x202c2cu32
+            pat_sep: 0x162121u32
+        }
+    }
+    if k == 7 {
+        return Palette {
+            bg: 0x141414u32
+            panel: 0x1f1f1fu32
+            panel2: 0x2a2a2au32
+            well: 0x191919u32
+            line: 0x383838u32
+            line_soft: 0x2c2c2cu32
+            ink: 0xdededeu32
+            text2: 0x000000u32
+            muted: 0x8d8d8du32
+            dim2: 0x818181u32
+            dim3: 0x5f5f5fu32
+            bright: 0xf0f0f0u32
+            accent: 0xff5d5du32
+            accent_bg: 0x2c1b1bu32
+            accent_line: 0xf97474u32
+            accent2: 0x9aa7b8u32
+            ok: 0x7fbf8fu32
+            fx: 0x000000u32
+            btn_bg: 0x2c2c2cu32
+            btn_line: 0x363636u32
+            input_bg: 0x191919u32
+            sel_bg: 0x5f2b2bu32
+            sel_line: 0xd04e4eu32
+            sel_text: 0xffffffu32
+            modal_bg: 0x1d1d1du32
+            kbd_bg: 0x323232u32
+            play_bg: 0xff5d5du32
+            play_fg: 0x111111u32
+            pat_bg: 0x111111u32
+            row4: 0x1f1f1fu32
+            row16: 0x2a2a2au32
+            pat_num: 0x8d8d8du32
+            pat_note: 0xdededeu32
+            pat_off: 0x818181u32
+            pat_fx: 0xb58ac9u32
+            pat_inst: 0x9aa7b8u32
+            pat_vol: 0x7fbf8fu32
+            pat_cut: 0xff5d5du32
+            pat_empty: 0x323232u32
+            pat_sel: 0x582828u32
+            pat_cursor_bg: 0x412020u32
+            pat_grid: 0x2a2a2au32
+            pat_sep: 0x1f1f1fu32
+        }
+    }
+    if k == 8 {
+        return Palette {
+            bg: 0xf2ede3u32
+            panel: 0xe7dfd1u32
+            panel2: 0xdfd8cau32
+            well: 0xf7f3ebu32
+            line: 0xd0c9bcu32
+            line_soft: 0xdcd4c6u32
+            ink: 0x2a2621u32
+            text2: 0x000000u32
+            muted: 0x635b50u32
+            dim2: 0x6c6459u32
+            dim3: 0x80786du32
+            bright: 0x1b1915u32
+            accent: 0xa83a24u32
+            accent_bg: 0xecdfd4u32
+            accent_line: 0x913623u32
+            accent2: 0x315e7bu32
+            ok: 0x3f7a5au32
+            fx: 0x000000u32
+            btn_bg: 0xded6c8u32
+            btn_line: 0xd4cdbfu32
+            input_bg: 0xede7dbu32
+            sel_bg: 0xe5cdc1u32
+            sel_line: 0xb75e4au32
+            sel_text: 0x111111u32
+            modal_bg: 0xe9e2d5u32
+            kbd_bg: 0xdcd4c6u32
+            play_bg: 0xa83a24u32
+            play_fg: 0xffffffu32
+            pat_bg: 0xf6f2ebu32
+            row4: 0xece8e1u32
+            row16: 0xe4e0d9u32
+            pat_num: 0x635b50u32
+            pat_note: 0x2a2621u32
+            pat_off: 0x6c6459u32
+            pat_fx: 0x60426cu32
+            pat_inst: 0x2f4c5eu32
+            pat_vol: 0x385f48u32
+            pat_cut: 0x803423u32
+            pat_empty: 0xc9c5bfu32
+            pat_sel: 0xead5cbu32
+            pat_cursor_bg: 0xeddcd3u32
+            pat_grid: 0xd9d5cfu32
+            pat_sep: 0xece8e1u32
+        }
+    }
+    if k == 9 {
+        return Palette {
+            bg: 0xf7ecefu32
+            panel: 0xefe0e5u32
+            panel2: 0xe8d9deu32
+            well: 0xfbf4f6u32
+            line: 0xd9cacfu32
+            line_soft: 0xe4d5dau32
+            ink: 0x34252bu32
+            text2: 0x000000u32
+            muted: 0x6f555eu32
+            dim2: 0x775e67u32
+            dim3: 0x8a737bu32
+            bright: 0x22181cu32
+            accent: 0xa83f63u32
+            accent_bg: 0xf1dee4u32
+            accent_line: 0x933a59u32
+            accent2: 0x426b7au32
+            ok: 0x4f8a6au32
+            fx: 0x000000u32
+            btn_bg: 0xe6d7dcu32
+            btn_line: 0xdccdd2u32
+            input_bg: 0xf3e7ebu32
+            sel_bg: 0xe9cdd6u32
+            sel_line: 0xb8627fu32
+            sel_text: 0x111111u32
+            modal_bg: 0xf1e2e7u32
+            kbd_bg: 0xe4d5dau32
+            play_bg: 0xa83f63u32
+            play_fg: 0xffffffu32
+            pat_bg: 0xf9f2f4u32
+            row4: 0xefe8eau32
+            row16: 0xe7e0e2u32
+            pat_num: 0x6f555eu32
+            pat_note: 0x34252bu32
+            pat_off: 0x775e67u32
+            pat_fx: 0x67497au32
+            pat_inst: 0x3e5561u32
+            pat_vol: 0x466a56u32
+            pat_cut: 0x833751u32
+            pat_empty: 0xcec5c8u32
+            pat_sel: 0xecd5ddu32
+            pat_cursor_bg: 0xefdde3u32
+            pat_grid: 0xddd5d8u32
+            pat_sep: 0xefe8eau32
+        }
+    }
+    if k == 10 {
+        return Palette {
+            bg: 0xeaf1f7u32
+            panel: 0xdfe9f1u32
+            panel2: 0xd7e1e9u32
+            well: 0xf2f7fbu32
+            line: 0xc8d2dau32
+            line_soft: 0xd3dee6u32
+            ink: 0x1e2a33u32
+            text2: 0x000000u32
+            muted: 0x56656fu32
+            dim2: 0x5f6d77u32
+            dim3: 0x74818au32
+            bright: 0x141b21u32
+            accent: 0x286383u32
+            accent_bg: 0xdae6eeu32
+            accent_line: 0x265975u32
+            accent2: 0x954a1eu32
+            ok: 0x3f7a5au32
+            fx: 0x000000u32
+            btn_bg: 0xd5dfe8u32
+            btn_line: 0xccd6deu32
+            input_bg: 0xe5edf4u32
+            sel_bg: 0xc7d7e2u32
+            sel_line: 0x4f7f9au32
+            sel_text: 0x111111u32
+            modal_bg: 0xe1ebf2u32
+            kbd_bg: 0xd3dee6u32
+            play_bg: 0x286383u32
+            play_fg: 0xffffffu32
+            pat_bg: 0xf0f5f9u32
+            row4: 0xe6ebefu32
+            row16: 0xdde3e7u32
+            pat_num: 0x56656fu32
+            pat_note: 0x1e2a33u32
+            pat_off: 0x5f6d77u32
+            pat_fx: 0x604b7cu32
+            pat_inst: 0x6f4025u32
+            pat_vol: 0x34604eu32
+            pat_cut: 0x255169u32
+            pat_empty: 0xc2c8cdu32
+            pat_sel: 0xd0dee6u32
+            pat_cursor_bg: 0xd8e3ebu32
+            pat_grid: 0xd3d9ddu32
+            pat_sep: 0xe6ebefu32
+        }
+    }
+    if k == 11 {
+        return Palette {
+            bg: 0xf6f0dfu32
+            panel: 0xece2c8u32
+            panel2: 0xe5dbc1u32
+            well: 0xfbf7eau32
+            line: 0xd6ccb3u32
+            line_soft: 0xe1d7beu32
+            ink: 0x332b1cu32
+            text2: 0x000000u32
+            muted: 0x6f6048u32
+            dim2: 0x776951u32
+            dim3: 0x8a7d66u32
+            bright: 0x211c12u32
+            accent: 0x855213u32
+            accent_bg: 0xede3cfu32
+            accent_line: 0x764b15u32
+            accent2: 0x41627bu32
+            ok: 0x5f7a3fu32
+            fx: 0x000000u32
+            btn_bg: 0xe3d9bfu32
+            btn_line: 0xdad0b7u32
+            input_bg: 0xf2ead5u32
+            sel_bg: 0xe2d4bau32
+            sel_line: 0x9c723cu32
+            sel_text: 0x111111u32
+            modal_bg: 0xeee5cdu32
+            kbd_bg: 0xe1d7beu32
+            play_bg: 0x855213u32
+            play_fg: 0xffffffu32
+            pat_bg: 0xf9f5e9u32
+            row4: 0xefebdfu32
+            row16: 0xe7e3d7u32
+            pat_num: 0x6f6048u32
+            pat_note: 0x332b1cu32
+            pat_off: 0x776951u32
+            pat_fx: 0x674367u32
+            pat_inst: 0x3d505du32
+            pat_vol: 0x516134u32
+            pat_cut: 0x6b4616u32
+            pat_empty: 0xcdc9bcu32
+            pat_sel: 0xe6dbc7u32
+            pat_cursor_bg: 0xebe1cfu32
+            pat_grid: 0xddd9ccu32
+            pat_sep: 0xefebdfu32
+        }
+    }
+    if k == 12 {
+        return Palette {
+            bg: 0x161616u32
+            panel: 0x2c2c2cu32
+            panel2: 0x383838u32
+            well: 0x1f1f1fu32
+            line: 0x2f2f2fu32
+            line_soft: 0x242424u32
+            ink: 0xd7d7d7u32
+            text2: 0x000000u32
+            muted: 0x999999u32
+            dim2: 0x6b6b6bu32
+            dim3: 0x515151u32
+            bright: 0xffffffu32
+            accent: 0xf16a32u32
+            accent_bg: 0x582f1eu32
+            accent_line: 0xc5592cu32
+            accent2: 0x42c1eau32
+            ok: 0x2a905eu32
+            fx: 0x000000u32
+            btn_bg: 0x393939u32
+            btn_line: 0x454545u32
+            input_bg: 0x212121u32
+            sel_bg: 0x5b301eu32
+            sel_line: 0xda602du32
+            sel_text: 0xefefefu32
+            modal_bg: 0x242424u32
+            kbd_bg: 0x353535u32
+            play_bg: 0x994000u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x151515u32
+            row4: 0x292929u32
+            row16: 0x353535u32
+            pat_num: 0x949494u32
+            pat_note: 0xdadadau32
+            pat_off: 0x818181u32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x393939u32
+            pat_sel: 0x502917u32
+            pat_cursor_bg: 0x3d241au32
+            pat_grid: 0x292929u32
+            pat_sep: 0x222222u32
+        }
+    }
+    if k == 13 {
+        return Palette {
+            bg: 0xdcdcdcu32
+            panel: 0xc8c8c8u32
+            panel2: 0xbdbdbdu32
+            well: 0xd4d4d4u32
+            line: 0xc7c8cau32
+            line_soft: 0xd0d1d2u32
+            ink: 0x323232u32
+            text2: 0x000000u32
+            muted: 0x434343u32
+            dim2: 0x797979u32
+            dim3: 0x979797u32
+            bright: 0x363636u32
+            accent: 0x6b6f71u32
+            accent_bg: 0xbabbbcu32
+            accent_line: 0x828586u32
+            accent2: 0x627f68u32
+            ok: 0xffffffu32
+            fx: 0x000000u32
+            btn_bg: 0xd2d2d2u32
+            btn_line: 0xcececeu32
+            input_bg: 0xcececeu32
+            sel_bg: 0xbcbcbcu32
+            sel_line: 0x818181u32
+            sel_text: 0x343434u32
+            modal_bg: 0xcfcfcfu32
+            kbd_bg: 0xd3d3d3u32
+            play_bg: 0x3f4646u32
+            play_fg: 0x8ab0aeu32
+            pat_bg: 0xe1e1e1u32
+            row4: 0xcacacau32
+            row16: 0xbcbcbcu32
+            pat_num: 0x0c0c0cu32
+            pat_note: 0x0c0c0cu32
+            pat_off: 0x2b2b2bu32
+            pat_fx: 0x0c0c0cu32
+            pat_inst: 0xa75364u32
+            pat_vol: 0x241f18u32
+            pat_cut: 0x342522u32
+            pat_empty: 0xa2a2a2u32
+            pat_sel: 0xbebebeu32
+            pat_cursor_bg: 0xcccccdu32
+            pat_grid: 0xbfbfbfu32
+            pat_sep: 0xccccccu32
+        }
+    }
+    if k == 14 {
+        return Palette {
+            bg: 0x303446u32
+            panel: 0x2d3042u32
+            panel2: 0x2b2e3fu32
+            well: 0x2f3344u32
+            line: 0x383c4fu32
+            line_soft: 0x34384bu32
+            ink: 0xc6d0f5u32
+            text2: 0x000000u32
+            muted: 0xa5adceu32
+            dim2: 0x7c839eu32
+            dim3: 0x656a83u32
+            bright: 0xc6d0f5u32
+            accent: 0xe5c890u32
+            accent_bg: 0x66605cu32
+            accent_line: 0xc1aa81u32
+            accent2: 0x8caaeeu32
+            ok: 0xe5c890u32
+            fx: 0x000000u32
+            btn_bg: 0x41465au32
+            btn_line: 0x464c61u32
+            input_bg: 0x2c3041u32
+            sel_bg: 0x6f6860u32
+            sel_line: 0xe5c890u32
+            sel_text: 0xc6d0f5u32
+            modal_bg: 0x2e3243u32
+            kbd_bg: 0x3f4458u32
+            play_bg: 0xe5c890u32
+            play_fg: 0x303446u32
+            pat_bg: 0x292c3cu32
+            row4: 0x414559u32
+            row16: 0x4f546au32
+            pat_num: 0xa5adceu32
+            pat_note: 0xbac4e7u32
+            pat_off: 0x939bbau32
+            pat_fx: 0xca9ee6u32
+            pat_inst: 0xf4b8e4u32
+            pat_vol: 0x8caaeeu32
+            pat_cut: 0xe78284u32
+            pat_empty: 0x51566cu32
+            pat_sel: 0x595e75u32
+            pat_cursor_bg: 0x4b484bu32
+            pat_grid: 0x3d4153u32
+            pat_sep: 0x35394bu32
+        }
+    }
+    if k == 15 {
+        return Palette {
+            bg: 0xeff1f5u32
+            panel: 0xebedf2u32
+            panel2: 0xe9ebf1u32
+            well: 0xedf0f4u32
+            line: 0xdfe2e9u32
+            line_soft: 0xe6e9eeu32
+            ink: 0x4c4f69u32
+            text2: 0x000000u32
+            muted: 0x6c6f85u32
+            dim2: 0x9a9dacu32
+            dim3: 0xb4b7c3u32
+            bright: 0x4c4f69u32
+            accent: 0xdf8e1du32
+            accent_bg: 0xead3b4u32
+            accent_line: 0xe2a248u32
+            accent2: 0x1e66f5u32
+            ok: 0xdf8e1du32
+            fx: 0x000000u32
+            btn_bg: 0xd6d9e1u32
+            btn_line: 0xccd0d9u32
+            input_bg: 0xeaedf2u32
+            sel_bg: 0xe9cea9u32
+            sel_line: 0xdf8e1du32
+            sel_text: 0x4c4f69u32
+            modal_bg: 0xeceff3u32
+            kbd_bg: 0xd8dbe3u32
+            play_bg: 0xdf8e1du32
+            play_fg: 0xeff1f5u32
+            pat_bg: 0xe6e9efu32
+            row4: 0xccd0dau32
+            row16: 0xbcc1cdu32
+            pat_num: 0x6c6f85u32
+            pat_note: 0x575a73u32
+            pat_off: 0x808396u32
+            pat_fx: 0x8839efu32
+            pat_inst: 0xea76cbu32
+            pat_vol: 0x1e66f5u32
+            pat_cut: 0xd20f39u32
+            pat_empty: 0xcacdd6u32
+            pat_sel: 0xb8bbc7u32
+            pat_cursor_bg: 0xe5d9c9u32
+            pat_grid: 0xd2d5deu32
+            pat_sep: 0xdadde4u32
+        }
+    }
+    if k == 16 {
+        return Palette {
+            bg: 0x24273au32
+            panel: 0x212436u32
+            panel2: 0x202233u32
+            well: 0x232638u32
+            line: 0x2c3043u32
+            line_soft: 0x292c3fu32
+            ink: 0xcad3f5u32
+            text2: 0x000000u32
+            muted: 0xa5adcbu32
+            dim2: 0x787e98u32
+            dim3: 0x5e637bu32
+            bright: 0xcad3f5u32
+            accent: 0xeed49fu32
+            accent_bg: 0x615b58u32
+            accent_line: 0xc6b18bu32
+            accent2: 0x8aadf4u32
+            ok: 0xeed49fu32
+            fx: 0x000000u32
+            btn_bg: 0x373a4fu32
+            btn_line: 0x3d4157u32
+            input_bg: 0x212335u32
+            sel_bg: 0x6b645du32
+            sel_line: 0xeed49fu32
+            sel_text: 0xcad3f5u32
+            modal_bg: 0x222537u32
+            kbd_bg: 0x35384du32
+            play_bg: 0xeed49fu32
+            play_fg: 0x24273au32
+            pat_bg: 0x1e2030u32
+            row4: 0x363a4fu32
+            row16: 0x444a62u32
+            pat_num: 0xa5adcbu32
+            pat_note: 0xbdc6e6u32
+            pat_off: 0x9299b5u32
+            pat_fx: 0xc6a0f6u32
+            pat_inst: 0xf5bde6u32
+            pat_vol: 0x8aadf4u32
+            pat_cut: 0xed8796u32
+            pat_empty: 0x484d63u32
+            pat_sel: 0x52566du32
+            pat_cursor_bg: 0x434044u32
+            pat_grid: 0x343749u32
+            pat_sep: 0x2c2e40u32
+        }
+    }
+    if k == 17 {
+        return Palette {
+            bg: 0x1e1e2eu32
+            panel: 0x1b1b2au32
+            panel2: 0x1a1a28u32
+            well: 0x1d1d2cu32
+            line: 0x272738u32
+            line_soft: 0x232334u32
+            ink: 0xcdd6f4u32
+            text2: 0x000000u32
+            muted: 0xa6adc8u32
+            dim2: 0x767b92u32
+            dim3: 0x5b5e73u32
+            bright: 0xcdd6f4u32
+            accent: 0xf9e2afu32
+            accent_bg: 0x605955u32
+            accent_line: 0xcdbb95u32
+            accent2: 0x89b4fau32
+            ok: 0xf9e2afu32
+            fx: 0x000000u32
+            btn_bg: 0x323344u32
+            btn_line: 0x393a4cu32
+            input_bg: 0x1b1b29u32
+            sel_bg: 0x6b635bu32
+            sel_line: 0xf9e2afu32
+            sel_text: 0xcdd6f4u32
+            modal_bg: 0x1c1c2bu32
+            kbd_bg: 0x303042u32
+            play_bg: 0xf9e2afu32
+            play_fg: 0x1e1e2eu32
+            pat_bg: 0x181825u32
+            row4: 0x313244u32
+            row16: 0x404257u32
+            pat_num: 0xa6adc8u32
+            pat_note: 0xbfc8e5u32
+            pat_off: 0x9298b1u32
+            pat_fx: 0xcba6f7u32
+            pat_inst: 0xf5c2e7u32
+            pat_vol: 0x89b4fau32
+            pat_cut: 0xf38ba8u32
+            pat_empty: 0x444659u32
+            pat_sel: 0x4f5164u32
+            pat_cursor_bg: 0x413c3eu32
+            pat_grid: 0x2f303fu32
+            pat_sep: 0x262735u32
+        }
+    }
+    if k == 18 {
+        return Palette {
+            bg: 0x080c14u32
+            panel: 0x04070bu32
+            panel2: 0x020406u32
+            well: 0x070a10u32
+            line: 0x34303bu32
+            line_soft: 0x21202au32
+            ink: 0x00e3b2u32
+            text2: 0x000000u32
+            muted: 0xff9090u32
+            dim2: 0xa96265u32
+            dim3: 0x77474cu32
+            bright: 0x72b5ffu32
+            accent: 0xff8934u32
+            accent_bg: 0x52321eu32
+            accent_line: 0xce702eu32
+            accent2: 0xd50094u32
+            ok: 0x7a6e83u32
+            fx: 0x000000u32
+            btn_bg: 0x1c182bu32
+            btn_line: 0x231c33u32
+            input_bg: 0x040b19u32
+            sel_bg: 0x242837u32
+            sel_line: 0x585b79u32
+            sel_text: 0x44c7e0u32
+            modal_bg: 0x06080eu32
+            kbd_bg: 0x1a1628u32
+            play_bg: 0x1d64a3u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x080c14u32
+            row4: 0x000000u32
+            row16: 0x000000u32
+            pat_num: 0x00d19cu32
+            pat_note: 0xa68e7cu32
+            pat_off: 0x01b388u32
+            pat_fx: 0x015a06u32
+            pat_inst: 0x04ffc9u32
+            pat_vol: 0xa300ffu32
+            pat_cut: 0x00e760u32
+            pat_empty: 0x06433au32
+            pat_sel: 0x771652u32
+            pat_cursor_bg: 0x34231au32
+            pat_grid: 0x072c2au32
+            pat_sep: 0x072022u32
+        }
+    }
+    if k == 19 {
+        return Palette {
+            bg: 0x0f1419u32
+            panel: 0x171e2bu32
+            panel2: 0x1b2434u32
+            well: 0x121820u32
+            line: 0x114d65u32
+            line_soft: 0x103443u32
+            ink: 0x00d4ffu32
+            text2: 0x000000u32
+            muted: 0xff5bc3u32
+            dim2: 0xab4288u32
+            dim3: 0x7b3465u32
+            bright: 0x6d96ffu32
+            accent: 0xe251adu32
+            accent_bg: 0x4e2645u32
+            accent_line: 0xb8458fu32
+            accent2: 0x42c1eau32
+            ok: 0xff5fe9u32
+            fx: 0x000000u32
+            btn_bg: 0x32348cu32
+            btn_line: 0x3e3fb5u32
+            input_bg: 0x15181fu32
+            sel_bg: 0x55396au32
+            sel_line: 0xd67effu32
+            sel_text: 0x41afffu32
+            modal_bg: 0x141b25u32
+            kbd_bg: 0x2e3081u32
+            play_bg: 0xb34089u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f1419u32
+            row4: 0x1d2030u32
+            row16: 0x25273eu32
+            pat_num: 0x5cccccu32
+            pat_note: 0x7bededu32
+            pat_off: 0x50b0b1u32
+            pat_fx: 0xff8000u32
+            pat_inst: 0x578bd9u32
+            pat_vol: 0x3dcc85u32
+            pat_cut: 0x00ffaau32
+            pat_empty: 0x25484bu32
+            pat_sel: 0x235398u32
+            pat_cursor_bg: 0x351f34u32
+            pat_grid: 0x1b3136u32
+            pat_sep: 0x17262bu32
+        }
+    }
+    if k == 20 {
+        return Palette {
+            bg: 0x121212u32
+            panel: 0x212121u32
+            panel2: 0x292929u32
+            well: 0x181818u32
+            line: 0x232323u32
+            line_soft: 0x1c1c1cu32
+            ink: 0xd7d7d7u32
+            text2: 0x000000u32
+            muted: 0x888888u32
+            dim2: 0x5f5f5fu32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0xf16a32u32
+            accent_bg: 0x552c1cu32
+            accent_line: 0xc4582cu32
+            accent2: 0x42c1eau32
+            ok: 0x2a905eu32
+            fx: 0x000000u32
+            btn_bg: 0x272727u32
+            btn_line: 0x2f2f2fu32
+            input_bg: 0x181818u32
+            sel_bg: 0x582d1bu32
+            sel_line: 0xda602du32
+            sel_text: 0xefefefu32
+            modal_bg: 0x1c1c1cu32
+            kbd_bg: 0x252525u32
+            play_bg: 0x893a00u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x121212u32
+            row4: 0x292929u32
+            row16: 0x373737u32
+            pat_num: 0x949494u32
+            pat_note: 0xdadadau32
+            pat_off: 0x818181u32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x363636u32
+            pat_sel: 0x4f2715u32
+            pat_cursor_bg: 0x3a2218u32
+            pat_grid: 0x272727u32
+            pat_sep: 0x1f1f1fu32
+        }
+    }
+    if k == 21 {
+        return Palette {
+            bg: 0x121212u32
+            panel: 0x212121u32
+            panel2: 0x292929u32
+            well: 0x181818u32
+            line: 0x232323u32
+            line_soft: 0x1c1c1cu32
+            ink: 0xd7d7d7u32
+            text2: 0x000000u32
+            muted: 0x888888u32
+            dim2: 0x5f5f5fu32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0xf132dfu32
+            accent_bg: 0x551c50u32
+            accent_line: 0xc42cb6u32
+            accent2: 0x42ea49u32
+            ok: 0x7a9246u32
+            fx: 0x000000u32
+            btn_bg: 0x272727u32
+            btn_line: 0x2f2f2fu32
+            input_bg: 0x181818u32
+            sel_bg: 0x581b52u32
+            sel_line: 0xda2dcau32
+            sel_text: 0xefefefu32
+            modal_bg: 0x1c1c1cu32
+            kbd_bg: 0x252525u32
+            play_bg: 0x89006au32
+            play_fg: 0xffffffu32
+            pat_bg: 0x121212u32
+            row4: 0x292929u32
+            row16: 0x373737u32
+            pat_num: 0x949494u32
+            pat_note: 0xdadadau32
+            pat_off: 0x818181u32
+            pat_fx: 0x687abbu32
+            pat_inst: 0xd42a52u32
+            pat_vol: 0xd6b58cu32
+            pat_cut: 0xb422a3u32
+            pat_empty: 0x363636u32
+            pat_sel: 0x4f1548u32
+            pat_cursor_bg: 0x3a1837u32
+            pat_grid: 0x272727u32
+            pat_sep: 0x1f1f1fu32
+        }
+    }
+    if k == 22 {
+        return Palette {
+            bg: 0xa3a3a3u32
+            panel: 0xaaaaaau32
+            panel2: 0xaeaeaeu32
+            well: 0xa6a6a6u32
+            line: 0x9ea897u32
+            line_soft: 0xa0a69du32
+            ink: 0x4c4c4cu32
+            text2: 0x000000u32
+            muted: 0x262626u32
+            dim2: 0x525252u32
+            dim3: 0x6b6b6bu32
+            bright: 0x000000u32
+            accent: 0x384032u32
+            accent_bg: 0x838581u32
+            accent_line: 0x4d5449u32
+            accent2: 0x28758eu32
+            ok: 0x999999u32
+            fx: 0x000000u32
+            btn_bg: 0xb3b3b3u32
+            btn_line: 0xb8b8b8u32
+            input_bg: 0xb3b3b3u32
+            sel_bg: 0x9fa79au32
+            sel_line: 0x97ad88u32
+            sel_text: 0x1e1e1eu32
+            modal_bg: 0xa8a8a8u32
+            kbd_bg: 0xb1b1b1u32
+            play_bg: 0x65735bu32
+            play_fg: 0xffffffu32
+            pat_bg: 0xa3a3a3u32
+            row4: 0x999999u32
+            row16: 0x939393u32
+            pat_num: 0x030303u32
+            pat_note: 0x010101u32
+            pat_off: 0x1b1b1bu32
+            pat_fx: 0xa15aa2u32
+            pat_inst: 0x8a861bu32
+            pat_vol: 0x5f8254u32
+            pat_cut: 0x9b451du32
+            pat_empty: 0x767676u32
+            pat_sel: 0x838383u32
+            pat_cursor_bg: 0x90918fu32
+            pat_grid: 0x898989u32
+            pat_sep: 0x939393u32
+        }
+    }
+    if k == 23 {
+        return Palette {
+            bg: 0x2f2f2fu32
+            panel: 0x282828u32
+            panel2: 0x252525u32
+            well: 0x2c2c2cu32
+            line: 0x424242u32
+            line_soft: 0x3a3a3au32
+            ink: 0xd0d0d0u32
+            text2: 0x000000u32
+            muted: 0xbfbfbfu32
+            dim2: 0x8d8d8du32
+            dim3: 0x707070u32
+            bright: 0xffffffu32
+            accent: 0xf8006cu32
+            accent_bg: 0x6b2141u32
+            accent_line: 0xd00960u32
+            accent2: 0x42c1eau32
+            ok: 0x999999u32
+            fx: 0x000000u32
+            btn_bg: 0x1b1b1bu32
+            btn_line: 0x131313u32
+            input_bg: 0x151515u32
+            sel_bg: 0x787878u32
+            sel_line: 0xffffffu32
+            sel_text: 0xecececu32
+            modal_bg: 0x2b2b2bu32
+            kbd_bg: 0x1d1d1du32
+            play_bg: 0xbfbfbfu32
+            play_fg: 0x202020u32
+            pat_bg: 0x2f2f2fu32
+            row4: 0x292929u32
+            row16: 0x252525u32
+            pat_num: 0x9b9b9bu32
+            pat_note: 0xdcdcdcu32
+            pat_off: 0x8b8b8bu32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x4d4d4du32
+            pat_sel: 0x542639u32
+            pat_cursor_bg: 0x53273au32
+            pat_grid: 0x404040u32
+            pat_sep: 0x3a3a3au32
+        }
+    }
+    if k == 24 {
+        return Palette {
+            bg: 0x0f0f0fu32
+            panel: 0x212121u32
+            panel2: 0x2a2a2au32
+            well: 0x161616u32
+            line: 0x303030u32
+            line_soft: 0x222222u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0x369eb3u32
+            accent_bg: 0x1b3a40u32
+            accent_line: 0x2e8192u32
+            accent2: 0x498199u32
+            ok: 0x2e8799u32
+            fx: 0x000000u32
+            btn_bg: 0x1c1c1cu32
+            btn_line: 0x212121u32
+            input_bg: 0x121212u32
+            sel_bg: 0x1d4148u32
+            sel_line: 0x369eb3u32
+            sel_text: 0xdbdbdbu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x1b1b1bu32
+            play_bg: 0x1f5a66u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f0f0fu32
+            row4: 0x262626u32
+            row16: 0x343434u32
+            pat_num: 0x808080u32
+            pat_note: 0xd3d3d3u32
+            pat_off: 0x6f6f6fu32
+            pat_fx: 0x80406au32
+            pat_inst: 0x8c8946u32
+            pat_vol: 0x268053u32
+            pat_cut: 0xa65e3au32
+            pat_empty: 0x2f2f2fu32
+            pat_sel: 0x193e46u32
+            pat_cursor_bg: 0x16292du32
+            pat_grid: 0x212121u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 25 {
+        return Palette {
+            bg: 0x0f0f0fu32
+            panel: 0x212121u32
+            panel2: 0x2a2a2au32
+            well: 0x161616u32
+            line: 0x303030u32
+            line_soft: 0x222222u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0x9eb336u32
+            accent_bg: 0x3a401bu32
+            accent_line: 0x81922eu32
+            accent2: 0x498199u32
+            ok: 0x5a661fu32
+            fx: 0x000000u32
+            btn_bg: 0x1c1c1cu32
+            btn_line: 0x212121u32
+            input_bg: 0x121212u32
+            sel_bg: 0x41481du32
+            sel_line: 0x9eb336u32
+            sel_text: 0xdbdbdbu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x1b1b1bu32
+            play_bg: 0x5a661fu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f0f0fu32
+            row4: 0x262626u32
+            row16: 0x343434u32
+            pat_num: 0x808080u32
+            pat_note: 0xd3d3d3u32
+            pat_off: 0x6f6f6fu32
+            pat_fx: 0x80406au32
+            pat_inst: 0x8c8946u32
+            pat_vol: 0x268053u32
+            pat_cut: 0xa65e3au32
+            pat_empty: 0x2f2f2fu32
+            pat_sel: 0x383f18u32
+            pat_cursor_bg: 0x292d16u32
+            pat_grid: 0x212121u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 26 {
+        return Palette {
+            bg: 0x0f0f0fu32
+            panel: 0x212121u32
+            panel2: 0x2a2a2au32
+            well: 0x161616u32
+            line: 0x303030u32
+            line_soft: 0x222222u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0xb35f36u32
+            accent_bg: 0x40271bu32
+            accent_line: 0x924f2eu32
+            accent2: 0x498199u32
+            ok: 0x99522eu32
+            fx: 0x000000u32
+            btn_bg: 0x1c1c1cu32
+            btn_line: 0x212121u32
+            input_bg: 0x121212u32
+            sel_bg: 0x482b1du32
+            sel_line: 0xb35f36u32
+            sel_text: 0xdbdbdbu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x1b1b1bu32
+            play_bg: 0x804426u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f0f0fu32
+            row4: 0x262626u32
+            row16: 0x343434u32
+            pat_num: 0x808080u32
+            pat_note: 0xd3d3d3u32
+            pat_off: 0x6f6f6fu32
+            pat_fx: 0x80406au32
+            pat_inst: 0x8c8946u32
+            pat_vol: 0x268053u32
+            pat_cut: 0xa65e3au32
+            pat_empty: 0x2f2f2fu32
+            pat_sel: 0x4d2c1cu32
+            pat_cursor_bg: 0x2d1d16u32
+            pat_grid: 0x212121u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 27 {
+        return Palette {
+            bg: 0x0f0f0fu32
+            panel: 0x212121u32
+            panel2: 0x2a2a2au32
+            well: 0x161616u32
+            line: 0x303030u32
+            line_soft: 0x222222u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0xb33636u32
+            accent_bg: 0x401b1bu32
+            accent_line: 0x922e2eu32
+            accent2: 0x498199u32
+            ok: 0xb33636u32
+            fx: 0x000000u32
+            btn_bg: 0x1c1c1cu32
+            btn_line: 0x212121u32
+            input_bg: 0x121212u32
+            sel_bg: 0x481d1du32
+            sel_line: 0xb33636u32
+            sel_text: 0xdbdbdbu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x1b1b1bu32
+            play_bg: 0x992e2eu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f0f0fu32
+            row4: 0x262626u32
+            row16: 0x343434u32
+            pat_num: 0x808080u32
+            pat_note: 0xd3d3d3u32
+            pat_off: 0x6f6f6fu32
+            pat_fx: 0x80406au32
+            pat_inst: 0x8c8946u32
+            pat_vol: 0x268053u32
+            pat_cut: 0xa65e3au32
+            pat_empty: 0x2f2f2fu32
+            pat_sel: 0x4d1c1cu32
+            pat_cursor_bg: 0x2d1616u32
+            pat_grid: 0x212121u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 28 {
+        return Palette {
+            bg: 0x0f0f0fu32
+            panel: 0x212121u32
+            panel2: 0x2a2a2au32
+            well: 0x161616u32
+            line: 0x303030u32
+            line_soft: 0x222222u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xffffffu32
+            accent: 0xb38d1bu32
+            accent_bg: 0x403513u32
+            accent_line: 0x927419u32
+            accent2: 0x498199u32
+            ok: 0x997817u32
+            fx: 0x000000u32
+            btn_bg: 0x1c1c1cu32
+            btn_line: 0x212121u32
+            input_bg: 0x121212u32
+            sel_bg: 0x483b13u32
+            sel_line: 0xb38d1bu32
+            sel_text: 0xdbdbdbu32
+            modal_bg: 0x1b1b1bu32
+            kbd_bg: 0x1b1b1bu32
+            play_bg: 0x735a11u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x0f0f0fu32
+            row4: 0x262626u32
+            row16: 0x343434u32
+            pat_num: 0x808080u32
+            pat_note: 0xd3d3d3u32
+            pat_off: 0x6f6f6fu32
+            pat_fx: 0x80406au32
+            pat_inst: 0x8c8946u32
+            pat_vol: 0x268053u32
+            pat_cut: 0xa65e3au32
+            pat_empty: 0x2f2f2fu32
+            pat_sel: 0x463810u32
+            pat_cursor_bg: 0x2d2611u32
+            pat_grid: 0x212121u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 29 {
+        return Palette {
+            bg: 0x171717u32
+            panel: 0x272727u32
+            panel2: 0x303030u32
+            well: 0x1d1d1du32
+            line: 0x2f2f2fu32
+            line_soft: 0x252525u32
+            ink: 0xd7d7d7u32
+            text2: 0x000000u32
+            muted: 0x888888u32
+            dim2: 0x606060u32
+            dim3: 0x4a4a4au32
+            bright: 0xffffffu32
+            accent: 0xccd01bu32
+            accent_bg: 0x4d4f18u32
+            accent_line: 0xa8ab1au32
+            accent2: 0x42c1eau32
+            ok: 0xdededeu32
+            fx: 0x000000u32
+            btn_bg: 0x252525u32
+            btn_line: 0x2a2a2au32
+            input_bg: 0x1c1c1cu32
+            sel_bg: 0x49291au32
+            sel_line: 0xa5491fu32
+            sel_text: 0xefefefu32
+            modal_bg: 0x222222u32
+            kbd_bg: 0x242424u32
+            play_bg: 0x893a00u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x171717u32
+            row4: 0x292929u32
+            row16: 0x343434u32
+            pat_num: 0x949494u32
+            pat_note: 0xdadadau32
+            pat_off: 0x818181u32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x3a3a3au32
+            pat_sel: 0x452415u32
+            pat_cursor_bg: 0x383818u32
+            pat_grid: 0x2b2b2bu32
+            pat_sep: 0x242424u32
+        }
+    }
+    if k == 30 {
+        return Palette {
+            bg: 0x2d2d2du32
+            panel: 0x2d2d2du32
+            panel2: 0x2c2c2cu32
+            well: 0x2d2d2du32
+            line: 0x2d2d2du32
+            line_soft: 0x2d2d2du32
+            ink: 0xbdbdbdu32
+            text2: 0x000000u32
+            muted: 0x999999u32
+            dim2: 0x737373u32
+            dim3: 0x5e5e5eu32
+            bright: 0xffffffu32
+            accent: 0xdd8d00u32
+            accent_bg: 0x624a20u32
+            accent_line: 0xba7a09u32
+            accent2: 0x42c1eau32
+            ok: 0x910000u32
+            fx: 0x000000u32
+            btn_bg: 0x2d2d2du32
+            btn_line: 0x2d2d2du32
+            input_bg: 0x2d2d2du32
+            sel_bg: 0x2d2d2du32
+            sel_line: 0x2d2d2du32
+            sel_text: 0xe5e5e5u32
+            modal_bg: 0x2d2d2du32
+            kbd_bg: 0x2d2d2du32
+            play_bg: 0xf95100u32
+            play_fg: 0x202020u32
+            pat_bg: 0x2d2d2du32
+            row4: 0x2a2a2au32
+            row16: 0x282828u32
+            pat_num: 0xdcdcdcu32
+            pat_note: 0xe2bea2u32
+            pat_off: 0xc2c2c2u32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x5e5e5eu32
+            pat_sel: 0x14527eu32
+            pat_cursor_bg: 0x4d3e25u32
+            pat_grid: 0x494949u32
+            pat_sep: 0x3f3f3fu32
+        }
+    }
+    if k == 31 {
+        return Palette {
+            bg: 0xc9c9c9u32
+            panel: 0xc0c0c0u32
+            panel2: 0xbbbbbbu32
+            well: 0xc5c5c5u32
+            line: 0xc1c1c1u32
+            line_soft: 0xc5c5c5u32
+            ink: 0x000000u32
+            text2: 0x000000u32
+            muted: 0x2e2e2eu32
+            dim2: 0x646464u32
+            dim3: 0x838383u32
+            bright: 0x000000u32
+            accent: 0x8aabcdu32
+            accent_bg: 0xb6c0cau32
+            accent_line: 0x97b1ccu32
+            accent2: 0x28758eu32
+            ok: 0x6c9de6u32
+            fx: 0x000000u32
+            btn_bg: 0xd4d4d4u32
+            btn_line: 0xd7d7d7u32
+            input_bg: 0xc5c5c5u32
+            sel_bg: 0xc6958fu32
+            sel_line: 0xc13422u32
+            sel_text: 0x000000u32
+            modal_bg: 0xc3c3c3u32
+            kbd_bg: 0xd2d2d2u32
+            play_bg: 0x63996cu32
+            play_fg: 0xbfffcau32
+            pat_bg: 0xc7c7c7u32
+            row4: 0xdbdbdbu32
+            row16: 0xe7e7e7u32
+            pat_num: 0x525252u32
+            pat_note: 0x1d1d1du32
+            pat_off: 0x646464u32
+            pat_fx: 0xa15aa2u32
+            pat_inst: 0x8a861bu32
+            pat_vol: 0x5f8254u32
+            pat_cut: 0x9b451du32
+            pat_empty: 0xa8a8a8u32
+            pat_sel: 0x9cb1bau32
+            pat_cursor_bg: 0xbcc2c8u32
+            pat_grid: 0xb4b4b4u32
+            pat_sep: 0xbbbbbbu32
+        }
+    }
+    if k == 32 {
+        return Palette {
+            bg: 0x282625u32
+            panel: 0x353332u32
+            panel2: 0x3c3a39u32
+            well: 0x2d2b2au32
+            line: 0x353332u32
+            line_soft: 0x2f2d2cu32
+            ink: 0xacacacu32
+            text2: 0x000000u32
+            muted: 0xa7a7a7u32
+            dim2: 0x7b7a7au32
+            dim3: 0x616060u32
+            bright: 0xcacacau32
+            accent: 0x6a9deau32
+            accent_bg: 0x3c4a60u32
+            accent_line: 0x5d85c3u32
+            accent2: 0x3cb1c9u32
+            ok: 0x76a5ecu32
+            fx: 0x000000u32
+            btn_bg: 0x494847u32
+            btn_line: 0x555453u32
+            input_bg: 0x282625u32
+            sel_bg: 0x3f506au32
+            sel_line: 0x6a9deau32
+            sel_text: 0xbebebeu32
+            modal_bg: 0x312f2du32
+            kbd_bg: 0x464443u32
+            play_bg: 0x30353eu32
+            play_fg: 0xacacacu32
+            pat_bg: 0x282625u32
+            row4: 0x2a2827u32
+            row16: 0x2b2928u32
+            pat_num: 0x898989u32
+            pat_note: 0xa0a0a0u32
+            pat_off: 0x7a7a7au32
+            pat_fx: 0x8955b7u32
+            pat_inst: 0xc6b428u32
+            pat_vol: 0x70c081u32
+            pat_cut: 0xb9553bu32
+            pat_empty: 0x434241u32
+            pat_sel: 0x4c6791u32
+            pat_cursor_bg: 0x343b48u32
+            pat_grid: 0x383635u32
+            pat_sep: 0x32302fu32
+        }
+    }
+    if k == 33 {
+        return Palette {
+            bg: 0x040404u32
+            panel: 0x0d0d0du32
+            panel2: 0x131313u32
+            well: 0x080808u32
+            line: 0x2b2b2bu32
+            line_soft: 0x1a1a1au32
+            ink: 0xecececu32
+            text2: 0x000000u32
+            muted: 0xc0c0c0u32
+            dim2: 0x7e7e7eu32
+            dim3: 0x595959u32
+            bright: 0xffffffu32
+            accent: 0x063254u32
+            accent_bg: 0x05121cu32
+            accent_line: 0x062944u32
+            accent2: 0x41b0ebu32
+            ok: 0x9a9a9au32
+            fx: 0x000000u32
+            btn_bg: 0x060606u32
+            btn_line: 0x060606u32
+            input_bg: 0x050505u32
+            sel_bg: 0x5c5c5cu32
+            sel_line: 0xffffffu32
+            sel_text: 0xf7f7f7u32
+            modal_bg: 0x0a0a0au32
+            kbd_bg: 0x050505u32
+            play_bg: 0xd3d3d3u32
+            play_fg: 0x151515u32
+            pat_bg: 0x000000u32
+            row4: 0x101010u32
+            row16: 0x1a1a1au32
+            pat_num: 0xffffffu32
+            pat_note: 0xffffffu32
+            pat_off: 0xd9d9d9u32
+            pat_fx: 0xbc69b4u32
+            pat_inst: 0xc8d52bu32
+            pat_vol: 0x98d78du32
+            pat_cut: 0xb55f23u32
+            pat_empty: 0x4a4a4au32
+            pat_sel: 0x031f33u32
+            pat_cursor_bg: 0x01090fu32
+            pat_grid: 0x292929u32
+            pat_sep: 0x1a1a1au32
+        }
+    }
+    if k == 34 {
+        return Palette {
+            bg: 0x0d0d0du32
+            panel: 0x191a19u32
+            panel2: 0x20211fu32
+            well: 0x121212u32
+            line: 0x161816u32
+            line_soft: 0x121312u32
+            ink: 0x919191u32
+            text2: 0x000000u32
+            muted: 0x8d8d8du32
+            dim2: 0x606060u32
+            dim3: 0x474747u32
+            bright: 0xe2e2e2u32
+            accent: 0xff6c13u32
+            accent_bg: 0x562a0fu32
+            accent_line: 0xcf5912u32
+            accent2: 0x42c1eau32
+            ok: 0xabbea1u32
+            fx: 0x000000u32
+            btn_bg: 0x1b1b1bu32
+            btn_line: 0x202020u32
+            input_bg: 0x0d0d0du32
+            sel_bg: 0x111510u32
+            sel_line: 0x192415u32
+            sel_text: 0xc2c2c2u32
+            modal_bg: 0x151615u32
+            kbd_bg: 0x1a1a1au32
+            play_bg: 0x373a37u32
+            play_fg: 0xeae8e7u32
+            pat_bg: 0x0d0d0du32
+            row4: 0x181818u32
+            row16: 0x1f1f1fu32
+            pat_num: 0x4e544eu32
+            pat_note: 0x5b625bu32
+            pat_off: 0x444944u32
+            pat_fx: 0xba68bbu32
+            pat_inst: 0xd4ce2au32
+            pat_vol: 0x9ed68cu32
+            pat_cut: 0xb45022u32
+            pat_empty: 0x1f211fu32
+            pat_sel: 0x341e11u32
+            pat_cursor_bg: 0x391e0eu32
+            pat_grid: 0x171817u32
+            pat_sep: 0x141414u32
+        }
+    }
+    if k == 35 {
+        return Palette {
+            bg: 0x1e1e1eu32
+            panel: 0x272727u32
+            panel2: 0x2d2d2du32
+            well: 0x222222u32
+            line: 0x2f2f2fu32
+            line_soft: 0x282828u32
+            ink: 0xaaaaaau32
+            text2: 0x000000u32
+            muted: 0xaaaaaau32
+            dim2: 0x797979u32
+            dim3: 0x5d5d5du32
+            bright: 0xd3d3d3u32
+            accent: 0x942e13u32
+            accent_bg: 0x41231bu32
+            accent_line: 0x7c2b15u32
+            accent2: 0x498199u32
+            ok: 0x942e13u32
+            fx: 0x000000u32
+            btn_bg: 0x313131u32
+            btn_line: 0x383838u32
+            input_bg: 0x1e1e1eu32
+            sel_bg: 0x47241au32
+            sel_line: 0x942e13u32
+            sel_text: 0xc3c3c3u32
+            modal_bg: 0x242424u32
+            kbd_bg: 0x2f2f2fu32
+            play_bg: 0x3c3c3cu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x1e1e1eu32
+            row4: 0x252526u32
+            row16: 0x29292bu32
+            pat_num: 0xaaaaaau32
+            pat_note: 0xe1e1e1u32
+            pat_off: 0x959595u32
+            pat_fx: 0x80406au32
+            pat_inst: 0x942e13u32
+            pat_vol: 0x68217au32
+            pat_cut: 0x907559u32
+            pat_empty: 0x454545u32
+            pat_sel: 0x5f2718u32
+            pat_cursor_bg: 0x33211cu32
+            pat_grid: 0x343434u32
+            pat_sep: 0x2c2c2cu32
+        }
+    }
+    if k == 36 {
+        return Palette {
+            bg: 0x292c30u32
+            panel: 0x2e3135u32
+            panel2: 0x303438u32
+            well: 0x2b2e32u32
+            line: 0x2e3135u32
+            line_soft: 0x2c2f33u32
+            ink: 0xcacbccu32
+            text2: 0x000000u32
+            muted: 0xcacbccu32
+            dim2: 0x929395u32
+            dim3: 0x717476u32
+            bright: 0xdbdbdcu32
+            accent: 0x94341au32
+            accent_bg: 0x492e29u32
+            accent_line: 0x7f321eu32
+            accent2: 0x518399u32
+            ok: 0x94341au32
+            fx: 0x000000u32
+            btn_bg: 0x373a3eu32
+            btn_line: 0x3b3e43u32
+            input_bg: 0x383b3fu32
+            sel_bg: 0x4e2f28u32
+            sel_line: 0x94341au32
+            sel_text: 0xd4d5d6u32
+            modal_bg: 0x2c2f34u32
+            kbd_bg: 0x35383du32
+            play_bg: 0x3c3c3cu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x292c30u32
+            row4: 0x2b2e32u32
+            row16: 0x2c2f33u32
+            pat_num: 0xcacbccu32
+            pat_note: 0xecededu32
+            pat_off: 0xb2b3b5u32
+            pat_fx: 0x80466cu32
+            pat_inst: 0x59685cu32
+            pat_vol: 0x69277au32
+            pat_cut: 0x907960u32
+            pat_empty: 0x56595cu32
+            pat_sel: 0x643024u32
+            pat_cursor_bg: 0x3c2d2cu32
+            pat_grid: 0x434549u32
+            pat_sep: 0x393c40u32
+        }
+    }
+    if k == 37 {
+        return Palette {
+            bg: 0x424b47u32
+            panel: 0x7f8482u32
+            panel2: 0xa1a4a3u32
+            well: 0x5a625fu32
+            line: 0x646c68u32
+            line_soft: 0x555e59u32
+            ink: 0xe8e8e8u32
+            text2: 0x000000u32
+            muted: 0x535353u32
+            dim2: 0x4d504fu32
+            dim3: 0x4a4f4cu32
+            bright: 0x131313u32
+            accent: 0xaa573eu32
+            accent_bg: 0x614f44u32
+            accent_line: 0x955540u32
+            accent2: 0x3db4dau32
+            ok: 0x699979u32
+            fx: 0x000000u32
+            btn_bg: 0x9ca19fu32
+            btn_line: 0xbcbfbeu32
+            input_bg: 0x9fa3a1u32
+            sel_bg: 0x66493cu32
+            sel_line: 0xaa4627u32
+            sel_text: 0x686868u32
+            modal_bg: 0x6b716eu32
+            kbd_bg: 0x939896u32
+            play_bg: 0xcc6633u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x3e4642u32
+            row4: 0x303734u32
+            row16: 0x282e2cu32
+            pat_num: 0xe5e5e5u32
+            pat_note: 0xc8c8c8u32
+            pat_off: 0xcdcecdu32
+            pat_fx: 0xe5e5e5u32
+            pat_inst: 0xffe833u32
+            pat_vol: 0x81af72u32
+            pat_cut: 0xad572bu32
+            pat_empty: 0x707673u32
+            pat_sel: 0x794533u32
+            pat_cursor_bg: 0x514941u32
+            pat_grid: 0x595f5cu32
+            pat_sep: 0x4f5652u32
+        }
+    }
+    if k == 38 {
+        return Palette {
+            bg: 0x1e1e1eu32
+            panel: 0x272727u32
+            panel2: 0x2d2d2du32
+            well: 0x222222u32
+            line: 0x2f2f2fu32
+            line_soft: 0x282828u32
+            ink: 0xaaaaaau32
+            text2: 0x000000u32
+            muted: 0xaaaaaau32
+            dim2: 0x797979u32
+            dim3: 0x5d5d5du32
+            bright: 0xd3d3d3u32
+            accent: 0x3e6a48u32
+            accent_bg: 0x28352bu32
+            accent_line: 0x385b40u32
+            accent2: 0x498199u32
+            ok: 0x265079u32
+            fx: 0x000000u32
+            btn_bg: 0x313131u32
+            btn_line: 0x383838u32
+            input_bg: 0x1e1e1eu32
+            sel_bg: 0x21303eu32
+            sel_line: 0x265079u32
+            sel_text: 0xc3c3c3u32
+            modal_bg: 0x242424u32
+            kbd_bg: 0x2f2f2fu32
+            play_bg: 0x3c3c3cu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x1e1e1eu32
+            row4: 0x252526u32
+            row16: 0x29292bu32
+            pat_num: 0xaaaaaau32
+            pat_note: 0xe1e1e1u32
+            pat_off: 0x959595u32
+            pat_fx: 0x80406au32
+            pat_inst: 0x3e6a48u32
+            pat_vol: 0x68217au32
+            pat_cut: 0x907559u32
+            pat_empty: 0x454545u32
+            pat_sel: 0x304835u32
+            pat_cursor_bg: 0x242c26u32
+            pat_grid: 0x343434u32
+            pat_sep: 0x2c2c2cu32
+        }
+    }
+    if k == 39 {
+        return Palette {
+            bg: 0xffffffu32
+            panel: 0xf8f8f8u32
+            panel2: 0xf5f5f5u32
+            well: 0xfcfcfcu32
+            line: 0xe8e8e8u32
+            line_soft: 0xf2f2f2u32
+            ink: 0x444444u32
+            text2: 0x000000u32
+            muted: 0x444444u32
+            dim2: 0x858585u32
+            dim3: 0xabababu32
+            bright: 0x444444u32
+            accent: 0x629d6fu32
+            accent_bg: 0xd0e2d4u32
+            accent_line: 0x81b18cu32
+            accent2: 0x498199u32
+            ok: 0x3998d6u32
+            fx: 0x000000u32
+            btn_bg: 0xe6e6e6u32
+            btn_line: 0xdcdcdcu32
+            input_bg: 0xffffffu32
+            sel_bg: 0xbadbf1u32
+            sel_line: 0x3998d6u32
+            sel_text: 0x444444u32
+            modal_bg: 0xfbfbfbu32
+            kbd_bg: 0xe8e8e8u32
+            play_bg: 0xc8c8c8u32
+            play_fg: 0x000000u32
+            pat_bg: 0xffffffu32
+            row4: 0xe8e8e8u32
+            row16: 0xdadadau32
+            pat_num: 0x444444u32
+            pat_note: 0x181818u32
+            pat_off: 0x606060u32
+            pat_fx: 0x80406au32
+            pat_inst: 0x629d6fu32
+            pat_vol: 0x68217au32
+            pat_cut: 0x907559u32
+            pat_empty: 0xcbcbcbu32
+            pat_sel: 0xa9c9b0u32
+            pat_cursor_bg: 0xe3ede5u32
+            pat_grid: 0xe1e1e1u32
+            pat_sep: 0xecececu32
+        }
+    }
+    if k == 40 {
+        return Palette {
+            bg: 0x9b9b9bu32
+            panel: 0x9b9b9bu32
+            panel2: 0x9b9b9bu32
+            well: 0x9b9b9bu32
+            line: 0xa77374u32
+            line_soft: 0xa28586u32
+            ink: 0xb73f41u32
+            text2: 0x000000u32
+            muted: 0x000000u32
+            dim2: 0x363636u32
+            dim3: 0x555555u32
+            bright: 0x000000u32
+            accent: 0xb73f41u32
+            accent_bg: 0xa37f80u32
+            accent_line: 0xb15153u32
+            accent2: 0xb54245u32
+            ok: 0xb54245u32
+            fx: 0x000000u32
+            btn_bg: 0x9b9b9bu32
+            btn_line: 0x9b9b9bu32
+            input_bg: 0x9b9b9bu32
+            sel_bg: 0xa47c7du32
+            sel_line: 0xb54245u32
+            sel_text: 0x49191au32
+            modal_bg: 0x9b9b9bu32
+            kbd_bg: 0x9b9b9bu32
+            play_bg: 0xb54245u32
+            play_fg: 0x000000u32
+            pat_bg: 0x9b9b9bu32
+            row4: 0xabababu32
+            row16: 0xb5b5b5u32
+            pat_num: 0x000000u32
+            pat_note: 0x000000u32
+            pat_off: 0x171717u32
+            pat_fx: 0xb54245u32
+            pat_inst: 0xb54245u32
+            pat_vol: 0xb54245u32
+            pat_cut: 0xb54245u32
+            pat_empty: 0x707070u32
+            pat_sel: 0xa96a6cu32
+            pat_cursor_bg: 0xa08a8bu32
+            pat_grid: 0x828282u32
+            pat_sep: 0x8c8c8cu32
+        }
+    }
+    if k == 41 {
+        return Palette {
+            bg: 0x000000u32
+            panel: 0x110c0au32
+            panel2: 0x1b120fu32
+            well: 0x070504u32
+            line: 0x2a1e1cu32
+            line_soft: 0x171110u32
+            ink: 0xffd8a8u32
+            text2: 0x000000u32
+            muted: 0xffb065u32
+            dim2: 0xa67242u32
+            dim3: 0x734f2du32
+            bright: 0xffe0bau32
+            accent: 0xff3d0cu32
+            accent_bg: 0x4d1204u32
+            accent_line: 0xcc310au32
+            accent2: 0x874f43u32
+            ok: 0x67475bu32
+            fx: 0x000000u32
+            btn_bg: 0x403129u32
+            btn_line: 0x564238u32
+            input_bg: 0x210b03u32
+            sel_bg: 0x591000u32
+            sel_line: 0xff2e00u32
+            sel_text: 0xffddb3u32
+            modal_bg: 0x0b0807u32
+            kbd_bg: 0x392c25u32
+            play_bg: 0xff8e3fu32
+            play_fg: 0x000000u32
+            pat_bg: 0x030200u32
+            row4: 0x191313u32
+            row16: 0x261d1eu32
+            pat_num: 0xb28552u32
+            pat_note: 0xe4ad78u32
+            pat_off: 0x977146u32
+            pat_fx: 0xb28552u32
+            pat_inst: 0x777f7eu32
+            pat_vol: 0x8c7a4fu32
+            pat_cut: 0x76667au32
+            pat_empty: 0x322517u32
+            pat_sel: 0x6a2c00u32
+            pat_cursor_bg: 0x300d02u32
+            pat_grid: 0x1f170du32
+            pat_sep: 0x150f08u32
+        }
+    }
+    if k == 42 {
+        return Palette {
+            bg: 0x868686u32
+            panel: 0xa2a2a2u32
+            panel2: 0xb1b1b1u32
+            well: 0x919191u32
+            line: 0xabababu32
+            line_soft: 0x9b9b9bu32
+            ink: 0x000000u32
+            text2: 0x000000u32
+            muted: 0x1b1f1eu32
+            dim2: 0x404342u32
+            dim3: 0x565857u32
+            bright: 0x454545u32
+            accent: 0xffef59u32
+            accent_bg: 0xaaa679u32
+            accent_line: 0xe7da62u32
+            accent2: 0xffb054u32
+            ok: 0xff0000u32
+            fx: 0x000000u32
+            btn_bg: 0xafafafu32
+            btn_line: 0xbebebeu32
+            input_bg: 0xaaaaaau32
+            sel_bg: 0x84a3abu32
+            sel_line: 0x7fdaefu32
+            sel_text: 0x292929u32
+            modal_bg: 0x999999u32
+            kbd_bg: 0xabababu32
+            play_bg: 0xffffffu32
+            play_fg: 0x454545u32
+            pat_bg: 0x868686u32
+            row4: 0x646464u32
+            row16: 0x505050u32
+            pat_num: 0x000000u32
+            pat_note: 0xa6a6a6u32
+            pat_off: 0x141414u32
+            pat_fx: 0x000000u32
+            pat_inst: 0xebee46u32
+            pat_vol: 0x47b2ffu32
+            pat_cut: 0x00ff9eu32
+            pat_empty: 0x606060u32
+            pat_sel: 0xa4adb3u32
+            pat_cursor_bg: 0x9c997eu32
+            pat_grid: 0x717171u32
+            pat_sep: 0x797979u32
+        }
+    }
+    if k == 43 {
+        return Palette {
+            bg: 0x294e6eu32
+            panel: 0x22405bu32
+            panel2: 0x1f3851u32
+            well: 0x264866u32
+            line: 0x24435fu32
+            line_soft: 0x264866u32
+            ink: 0xffffffu32
+            text2: 0x000000u32
+            muted: 0xc5cbd0u32
+            dim2: 0x8e9faeu32
+            dim3: 0x6f869au32
+            bright: 0xffffffu32
+            accent: 0x497fa9u32
+            accent_bg: 0x335d80u32
+            accent_line: 0x43759du32
+            accent2: 0xc89473u32
+            ok: 0x497fa9u32
+            fx: 0x000000u32
+            btn_bg: 0x23425du32
+            btn_line: 0x213d57u32
+            input_bg: 0x284c6au32
+            sel_bg: 0x74665eu32
+            sel_line: 0xff9241u32
+            sel_text: 0xffffffu32
+            modal_bg: 0x254461u32
+            kbd_bg: 0x24435fu32
+            play_bg: 0x13273fu32
+            play_fg: 0xffffffu32
+            pat_bg: 0x264460u32
+            row4: 0x1c374du32
+            row16: 0x162f42u32
+            pat_num: 0xbfbfbfu32
+            pat_note: 0xe9e9e9u32
+            pat_off: 0xa9aeb3u32
+            pat_fx: 0xffffffu32
+            pat_inst: 0xc4cecbu32
+            pat_vol: 0xafafabu32
+            pat_cut: 0xa09b9bu32
+            pat_empty: 0x536e85u32
+            pat_sel: 0x9d695eu32
+            pat_cursor_bg: 0x2c4f6du32
+            pat_grid: 0x3e586fu32
+            pat_sep: 0x35506au32
+        }
+    }
+    if k == 44 {
+        return Palette {
+            bg: 0x252525u32
+            panel: 0x232323u32
+            panel2: 0x222222u32
+            well: 0x242424u32
+            line: 0x202020u32
+            line_soft: 0x222222u32
+            ink: 0xd0d0d0u32
+            text2: 0x000000u32
+            muted: 0x999999u32
+            dim2: 0x707070u32
+            dim3: 0x595959u32
+            bright: 0xffffffu32
+            accent: 0xbfff00u32
+            accent_bg: 0x53661au32
+            accent_line: 0xa0d307u32
+            accent2: 0xdfdfdfu32
+            ok: 0xff0000u32
+            fx: 0x000000u32
+            btn_bg: 0x1f1f1fu32
+            btn_line: 0x1d1d1du32
+            input_bg: 0x161616u32
+            sel_bg: 0x293918u32
+            sel_line: 0x2f5f00u32
+            sel_text: 0xecececu32
+            modal_bg: 0x242424u32
+            kbd_bg: 0x202020u32
+            play_bg: 0xbfbfbfu32
+            play_fg: 0x202020u32
+            pat_bg: 0x252525u32
+            row4: 0x505050u32
+            row16: 0x6a6a6au32
+            pat_num: 0x9b9b9bu32
+            pat_note: 0xdcdcdcu32
+            pat_off: 0x898989u32
+            pat_fx: 0x9b9b9bu32
+            pat_inst: 0xcf3000u32
+            pat_vol: 0xdf8f00u32
+            pat_cut: 0xdfaf00u32
+            pat_empty: 0x464646u32
+            pat_sel: 0x688b11u32
+            pat_cursor_bg: 0x414c1eu32
+            pat_grid: 0x383838u32
+            pat_sep: 0x313131u32
+        }
+    }
+    if k == 45 {
+        return Palette {
+            bg: 0x424649u32
+            panel: 0x5c6164u32
+            panel2: 0x6a6f74u32
+            well: 0x4c5154u32
+            line: 0x36393cu32
+            line_soft: 0x3c3f42u32
+            ink: 0xbac0c1u32
+            text2: 0x000000u32
+            muted: 0xb9b9b9u32
+            dim2: 0x8f9192u32
+            dim3: 0x787a7bu32
+            bright: 0xffffffu32
+            accent: 0xb83030u32
+            accent_bg: 0x653f42u32
+            accent_line: 0xa03435u32
+            accent2: 0xba8e5au32
+            ok: 0xb83030u32
+            fx: 0x000000u32
+            btn_bg: 0x35383au32
+            btn_line: 0x303335u32
+            input_bg: 0x393b3cu32
+            sel_bg: 0x406144u32
+            sel_line: 0x3c943cu32
+            sel_text: 0xe3e6e6u32
+            modal_bg: 0x53585bu32
+            kbd_bg: 0x36393cu32
+            play_bg: 0xa8ca54u32
+            play_fg: 0xccccccu32
+            pat_bg: 0x222424u32
+            row4: 0x353838u32
+            row16: 0x404444u32
+            pat_num: 0x7e7e7eu32
+            pat_note: 0xbebebeu32
+            pat_off: 0x757676u32
+            pat_fx: 0xbac0c1u32
+            pat_inst: 0x24bf64u32
+            pat_vol: 0x93bf5fu32
+            pat_cut: 0xc6a04eu32
+            pat_empty: 0x535658u32
+            pat_sel: 0x5c8510u32
+            pat_cursor_bg: 0x3d2626u32
+            pat_grid: 0x313232u32
+            pat_sep: 0x2b2d2du32
+        }
+    }
+    if k == 46 {
+        return Palette {
+            bg: 0x151515u32
+            panel: 0x121313u32
+            panel2: 0x111212u32
+            well: 0x141414u32
+            line: 0x232323u32
+            line_soft: 0x1d1d1du32
+            ink: 0xc3c9cfu32
+            text2: 0x000000u32
+            muted: 0xc3c9cfu32
+            dim2: 0x868a8eu32
+            dim3: 0x636669u32
+            bright: 0xc3c9cfu32
+            accent: 0x6ed4fau32
+            accent_bg: 0x304e5au32
+            accent_line: 0x5caeccu32
+            accent2: 0xffab73u32
+            ok: 0xc3c9cfu32
+            fx: 0x000000u32
+            btn_bg: 0x1d1e1fu32
+            btn_line: 0x202123u32
+            input_bg: 0x14181bu32
+            sel_bg: 0x525456u32
+            sel_line: 0xc3c9cfu32
+            sel_text: 0xc3c9cfu32
+            modal_bg: 0x131414u32
+            kbd_bg: 0x1c1d1eu32
+            play_bg: 0xffffffu32
+            play_fg: 0x000000u32
+            pat_bg: 0x151515u32
+            row4: 0x262626u32
+            row16: 0x303030u32
+            pat_num: 0xc2c7ccu32
+            pat_note: 0xeaebedu32
+            pat_off: 0xa8acb1u32
+            pat_fx: 0xffab72u32
+            pat_inst: 0xffab73u32
+            pat_vol: 0xffab72u32
+            pat_cut: 0xffab73u32
+            pat_empty: 0x454748u32
+            pat_sel: 0x090909u32
+            pat_cursor_bg: 0x25373eu32
+            pat_grid: 0x313132u32
+            pat_sep: 0x262727u32
+        }
+    }
+    if k == 47 {
+        return Palette {
+            bg: 0x272626u32
+            panel: 0x333232u32
+            panel2: 0x3a3838u32
+            well: 0x2c2b2bu32
+            line: 0x3a3939u32
+            line_soft: 0x323131u32
+            ink: 0xfcf7f7u32
+            text2: 0x000000u32
+            muted: 0xcdc9c9u32
+            dim2: 0x939090u32
+            dim3: 0x726f6fu32
+            bright: 0xfffafau32
+            accent: 0xffe90fu32
+            accent_bg: 0x68611fu32
+            accent_line: 0xd4c214u32
+            accent2: 0x00ff2au32
+            ok: 0xc30000u32
+            fx: 0x000000u32
+            btn_bg: 0x3d3b3bu32
+            btn_line: 0x444343u32
+            input_bg: 0x252525u32
+            sel_bg: 0x736a1eu32
+            sel_line: 0xffe90fu32
+            sel_text: 0xfef9f9u32
+            modal_bg: 0x2f2e2eu32
+            kbd_bg: 0x3a3939u32
+            play_bg: 0xfdf8f8u32
+            play_fg: 0x343333u32
+            pat_bg: 0x272626u32
+            row4: 0x2b2a2au32
+            row16: 0x2d2c2cu32
+            pat_num: 0xfffafau32
+            pat_note: 0xb7b3b3u32
+            pat_off: 0xdfdadau32
+            pat_fx: 0xd0ccccu32
+            pat_inst: 0xff8000u32
+            pat_vol: 0x80aaffu32
+            pat_cut: 0xffc800u32
+            pat_empty: 0x636161u32
+            pat_sel: 0x8d8218u32
+            pat_cursor_bg: 0x4e4922u32
+            pat_grid: 0x4a4848u32
+            pat_sep: 0x3d3b3bu32
+        }
+    }
+    if k == 48 {
+        return Palette {
+            bg: 0xd8d4c7u32
+            panel: 0xd6d2c7u32
+            panel2: 0xd5d1c6u32
+            well: 0xd7d3c7u32
+            line: 0xd0cbbau32
+            line_soft: 0xd4cfc0u32
+            ink: 0x303021u32
+            text2: 0x000000u32
+            muted: 0x303021u32
+            dim2: 0x6b695bu32
+            dim3: 0x8c8a7cu32
+            bright: 0x000000u32
+            accent: 0xa9aec6u32
+            accent_bg: 0xcac9c7u32
+            accent_line: 0xb2b6c6u32
+            accent2: 0x005d5du32
+            ok: 0xa9aec6u32
+            fx: 0x000000u32
+            btn_bg: 0xcfcab9u32
+            btn_line: 0xccc6b4u32
+            input_bg: 0xd8d6beu32
+            sel_bg: 0xe6e3dbu32
+            sel_line: 0xffffffu32
+            sel_text: 0x13130du32
+            modal_bg: 0xd7d3c7u32
+            kbd_bg: 0xd0cbbau32
+            play_bg: 0x9e9271u32
+            play_fg: 0x000000u32
+            pat_bg: 0xd8d4c7u32
+            row4: 0xbcb49eu32
+            row16: 0xaba185u32
+            pat_num: 0x303021u32
+            pat_note: 0x11110cu32
+            pat_off: 0x49493au32
+            pat_fx: 0x303021u32
+            pat_inst: 0x005d00u32
+            pat_vol: 0x5d5d00u32
+            pat_cut: 0x00005du32
+            pat_empty: 0xa9a699u32
+            pat_sel: 0xb8b098u32
+            pat_cursor_bg: 0xd0cdc7u32
+            pat_grid: 0xbdbaacu32
+            pat_sep: 0xc7c4b6u32
+        }
+    }
+    if k == 49 {
+        return Palette {
+            bg: 0x222225u32
+            panel: 0x212123u32
+            panel2: 0x212122u32
+            well: 0x222224u32
+            line: 0x39393au32
+            line_soft: 0x2f2f31u32
+            ink: 0xaaaeb5u32
+            text2: 0x000000u32
+            muted: 0x727272u32
+            dim2: 0x565657u32
+            dim3: 0x464648u32
+            bright: 0xdededeu32
+            accent: 0xa0c3bdu32
+            accent_bg: 0x485253u32
+            accent_line: 0x87a39fu32
+            accent2: 0x7f7f7fu32
+            ok: 0x819e9au32
+            fx: 0x000000u32
+            btn_bg: 0x202021u32
+            btn_line: 0x1f1f20u32
+            input_bg: 0x232324u32
+            sel_bg: 0x4e585bu32
+            sel_line: 0xa0bcbfu32
+            sel_text: 0xc9cbceu32
+            modal_bg: 0x212124u32
+            kbd_bg: 0x202021u32
+            play_bg: 0x677877u32
+            play_fg: 0x2c2c2cu32
+            pat_bg: 0x2e2e32u32
+            row4: 0x212121u32
+            row16: 0x191917u32
+            pat_num: 0xaaaeb5u32
+            pat_note: 0xe1e3e5u32
+            pat_off: 0x96999fu32
+            pat_fx: 0xaaaeb5u32
+            pat_inst: 0x7f7f7fu32
+            pat_vol: 0x7f7f7fu32
+            pat_cut: 0x7f7f7fu32
+            pat_empty: 0x48494du32
+            pat_sel: 0x555e5bu32
+            pat_cursor_bg: 0x43494bu32
+            pat_grid: 0x424247u32
+            pat_sep: 0x3a3b3fu32
+        }
+    }
+    if k == 50 {
+        return Palette {
+            bg: 0x32322eu32
+            panel: 0x2d2d2au32
+            panel2: 0x2a2a28u32
+            well: 0x30302du32
+            line: 0x3d3d3bu32
+            line_soft: 0x383835u32
+            ink: 0xb5b1aau32
+            text2: 0x000000u32
+            muted: 0x727272u32
+            dim2: 0x5c5c5au32
+            dim3: 0x4f4f4du32
+            bright: 0xa7a7a7u32
+            accent: 0xbfa3a0u32
+            accent_bg: 0x5c5450u32
+            accent_line: 0xa38c89u32
+            accent2: 0x7f7f7fu32
+            ok: 0x594646u32
+            fx: 0x000000u32
+            btn_bg: 0x3e3e3cu32
+            btn_line: 0x424241u32
+            input_bg: 0x393937u32
+            sel_bg: 0x635a56u32
+            sel_line: 0xbfa3a0u32
+            sel_text: 0xadaba8u32
+            modal_bg: 0x2e2e2cu32
+            kbd_bg: 0x3d3d3bu32
+            play_bg: 0xb3b3b3u32
+            play_fg: 0x2c2c2cu32
+            pat_bg: 0x32322eu32
+            row4: 0x524545u32
+            row16: 0x655053u32
+            pat_num: 0xb5b1aau32
+            pat_note: 0xe5e4e1u32
+            pat_off: 0xa19e97u32
+            pat_fx: 0xb5b1aau32
+            pat_inst: 0x7f7f7fu32
+            pat_vol: 0x7f7f7fu32
+            pat_cut: 0x7f7f7fu32
+            pat_empty: 0x575651u32
+            pat_sel: 0x60565au32
+            pat_cursor_bg: 0x4b4643u32
+            pat_grid: 0x474642u32
+            pat_sep: 0x3f3f3au32
+        }
+    }
+    if k == 51 {
+        return Palette {
+            bg: 0x1c1c1cu32
+            panel: 0x1c1c1cu32
+            panel2: 0x1b1b1bu32
+            well: 0x1c1c1cu32
+            line: 0x191919u32
+            line_soft: 0x1b1b1bu32
+            ink: 0x919191u32
+            text2: 0x000000u32
+            muted: 0x787878u32
+            dim2: 0x585858u32
+            dim3: 0x454545u32
+            bright: 0xc4c4c4u32
+            accent: 0x0c0c0cu32
+            accent_bg: 0x171717u32
+            accent_line: 0x0f0f0fu32
+            accent2: 0x7f7f7fu32
+            ok: 0x000000u32
+            fx: 0x000000u32
+            btn_bg: 0x191919u32
+            btn_line: 0x181818u32
+            input_bg: 0x212121u32
+            sel_bg: 0x151515u32
+            sel_line: 0x070707u32
+            sel_text: 0xb0b0b0u32
+            modal_bg: 0x1c1c1cu32
+            kbd_bg: 0x191919u32
+            play_bg: 0x292929u32
+            play_fg: 0xdededeu32
+            pat_bg: 0x1c1c1cu32
+            row4: 0x202020u32
+            row16: 0x222222u32
+            pat_num: 0xdededeu32
+            pat_note: 0xccde98u32
+            pat_off: 0xc1c1c1u32
+            pat_fx: 0x919191u32
+            pat_inst: 0x7f7f7fu32
+            pat_vol: 0x7f7f7fu32
+            pat_cut: 0x7f7f7fu32
+            pat_empty: 0x525252u32
+            pat_sel: 0x0d0d0du32
+            pat_cursor_bg: 0x191919u32
+            pat_grid: 0x3b3b3bu32
+            pat_sep: 0x2f2f2fu32
+        }
+    }
+    if k == 52 {
+        return Palette {
+            bg: 0x212121u32
+            panel: 0x1f1f1fu32
+            panel2: 0x1e1e1eu32
+            well: 0x202020u32
+            line: 0x2d2d2du32
+            line_soft: 0x282828u32
+            ink: 0xe9ff80u32
+            text2: 0x000000u32
+            muted: 0xaebf60u32
+            dim2: 0x7d884au32
+            dim3: 0x60683du32
+            bright: 0xffff9fu32
+            accent: 0x505050u32
+            accent_bg: 0x2f2f2fu32
+            accent_line: 0x474747u32
+            accent2: 0xfefefeu32
+            ok: 0x000000u32
+            fx: 0x000000u32
+            btn_bg: 0x2f2f2fu32
+            btn_line: 0x333333u32
+            input_bg: 0x292929u32
+            sel_bg: 0x676f42u32
+            sel_line: 0xe9ff80u32
+            sel_text: 0xf6ff93u32
+            modal_bg: 0x202020u32
+            kbd_bg: 0x2d2d2du32
+            play_bg: 0xe9e9e9u32
+            play_fg: 0x000000u32
+            pat_bg: 0x212121u32
+            row4: 0x131313u32
+            row16: 0x0b0b0bu32
+            pat_num: 0xe9ff80u32
+            pat_note: 0xf36e8cu32
+            pat_off: 0xcbde72u32
+            pat_fx: 0xe9ff80u32
+            pat_inst: 0xffffffu32
+            pat_vol: 0xffffffu32
+            pat_cut: 0xffffffu32
+            pat_empty: 0x595f3cu32
+            pat_sel: 0x98205fu32
+            pat_cursor_bg: 0x292929u32
+            pat_grid: 0x414530u32
+            pat_sep: 0x35372bu32
+        }
+    }
+    if k == 53 {
+        return Palette {
+            bg: 0x000000u32
+            panel: 0x080808u32
+            panel2: 0x0c0c0cu32
+            well: 0x030303u32
+            line: 0x080808u32
+            line_soft: 0x040404u32
+            ink: 0x888888u32
+            text2: 0x000000u32
+            muted: 0xaaaaaau32
+            dim2: 0x6f6f6fu32
+            dim3: 0x4c4c4cu32
+            bright: 0xffffffu32
+            accent: 0x777777u32
+            accent_bg: 0x242424u32
+            accent_line: 0x5f5f5fu32
+            accent2: 0x00ddddu32
+            ok: 0x777777u32
+            fx: 0x000000u32
+            btn_bg: 0x090909u32
+            btn_line: 0x0c0c0cu32
+            input_bg: 0x000f10u32
+            sel_bg: 0x595959u32
+            sel_line: 0xffffffu32
+            sel_text: 0xcfcfcfu32
+            modal_bg: 0x050505u32
+            kbd_bg: 0x080808u32
+            play_bg: 0xffffffu32
+            play_fg: 0x000000u32
+            pat_bg: 0x000000u32
+            row4: 0x002225u32
+            row16: 0x00363bu32
+            pat_num: 0x999999u32
+            pat_note: 0x36dbdbu32
+            pat_off: 0x828282u32
+            pat_fx: 0x888888u32
+            pat_inst: 0x00aaaau32
+            pat_vol: 0x00bbbbu32
+            pat_cut: 0x00ccccu32
+            pat_empty: 0x2b2b2bu32
+            pat_sel: 0x002727u32
+            pat_cursor_bg: 0x151515u32
+            pat_grid: 0x181818u32
+            pat_sep: 0x0f0f0fu32
+        }
+    }
+    if k == 54 {
+        return Palette {
+            bg: 0x101010u32
+            panel: 0x090909u32
+            panel2: 0x050605u32
+            well: 0x0d0d0du32
+            line: 0x7c7c09u32
+            line_soft: 0x4c4c0cu32
+            ink: 0xffffffu32
+            text2: 0x000000u32
+            muted: 0xe9ebeau32
+            dim2: 0x9d9e9eu32
+            dim3: 0x727372u32
+            bright: 0xa1a1a1u32
+            accent: 0xffff00u32
+            accent_bg: 0x58580bu32
+            accent_line: 0xcfcf03u32
+            accent2: 0x074848u32
+            ok: 0x666666u32
+            fx: 0x000000u32
+            btn_bg: 0x080810u32
+            btn_line: 0x050510u32
+            input_bg: 0x070714u32
+            sel_bg: 0x0a0a22u32
+            sel_line: 0x000044u32
+            sel_text: 0xc7c7c7u32
+            modal_bg: 0x0b0c0bu32
+            kbd_bg: 0x090910u32
+            play_bg: 0xe3dd38u32
+            play_fg: 0xafa9a7u32
+            pat_bg: 0x000000u32
+            row4: 0x202100u32
+            row16: 0x333500u32
+            pat_num: 0xc6ffffu32
+            pat_note: 0xbfd3b5u32
+            pat_off: 0xabdbdbu32
+            pat_fx: 0xc6ffffu32
+            pat_inst: 0x608070u32
+            pat_vol: 0x526400u32
+            pat_cut: 0x668057u32
+            pat_empty: 0x435353u32
+            pat_sel: 0x373300u32
+            pat_cursor_bg: 0x2e2e00u32
+            pat_grid: 0x202929u32
+            pat_sep: 0x141a1au32
+        }
+    }
+    if k == 55 {
+        return Palette {
+            bg: 0x111111u32
+            panel: 0x181916u32
+            panel2: 0x1c1e18u32
+            well: 0x141413u32
+            line: 0x252418u32
+            line_soft: 0x1c1c15u32
+            ink: 0xabababu32
+            text2: 0x000000u32
+            muted: 0x62ababu32
+            dim2: 0x467575u32
+            dim3: 0x355656u32
+            bright: 0x73ecb6u32
+            accent: 0x4565aau32
+            accent_bg: 0x212a3fu32
+            accent_line: 0x3b548bu32
+            accent2: 0x6f6b3cu32
+            ok: 0x4565aau32
+            fx: 0x000000u32
+            btn_bg: 0x272619u32
+            btn_line: 0x2f2e1cu32
+            input_bg: 0x151515u32
+            sel_bg: 0x201f1bu32
+            sel_line: 0x3b3a2du32
+            sel_text: 0x89d2b2u32
+            modal_bg: 0x161614u32
+            kbd_bg: 0x252418u32
+            play_bg: 0xe4e0e0u32
+            play_fg: 0x0a0a0au32
+            pat_bg: 0x111111u32
+            row4: 0x162b2bu32
+            row16: 0x193b3bu32
+            pat_num: 0x00a0b0u32
+            pat_note: 0x00b0c2u32
+            pat_off: 0x038b98u32
+            pat_fx: 0xabababu32
+            pat_inst: 0x6f6a3cu32
+            pat_vol: 0x6f6a3cu32
+            pat_cut: 0x6f6a3cu32
+            pat_empty: 0x0c393eu32
+            pat_sel: 0x1c1a36u32
+            pat_cursor_bg: 0x1a202du32
+            pat_grid: 0x0e282au32
+            pat_sep: 0x0f1f21u32
+        }
+    }
+    if k == 56 {
+        return Palette {
+            bg: 0x212a33u32
+            panel: 0x23282du32
+            panel2: 0x25272au32
+            well: 0x222931u32
+            line: 0x1c2126u32
+            line_soft: 0x1e252cu32
+            ink: 0x8d8d8du32
+            text2: 0x000000u32
+            muted: 0xb3b3b3u32
+            dim2: 0x808386u32
+            dim3: 0x63686du32
+            bright: 0xf3f3f3u32
+            accent: 0x4c6a7fu32
+            accent_bg: 0x2e3d4au32
+            accent_line: 0x435d70u32
+            accent2: 0x74a595u32
+            ok: 0x4c6a7fu32
+            fx: 0x000000u32
+            btn_bg: 0x1c2025u32
+            btn_line: 0x1a1c1fu32
+            input_bg: 0x1d2125u32
+            sel_bg: 0x545a5fu32
+            sel_line: 0xb2b2b2u32
+            sel_text: 0xcacacau32
+            modal_bg: 0x23292fu32
+            kbd_bg: 0x1c2126u32
+            play_bg: 0x6a885cu32
+            play_fg: 0xf3f3f3u32
+            pat_bg: 0x23303cu32
+            row4: 0x35424cu32
+            row16: 0x404d56u32
+            pat_num: 0x727272u32
+            pat_note: 0x939393u32
+            pat_off: 0x666769u32
+            pat_fx: 0x8d8d8du32
+            pat_inst: 0xccc18eu32
+            pat_vol: 0xcc9528u32
+            pat_cut: 0x86a55bu32
+            pat_empty: 0x383e45u32
+            pat_sel: 0x4e545au32
+            pat_cursor_bg: 0x2a3a48u32
+            pat_grid: 0x303b45u32
+            pat_sep: 0x2b3741u32
+        }
+    }
+    if k == 57 {
+        return Palette {
+            bg: 0x1e1c13u32
+            panel: 0x1b180fu32
+            panel2: 0x19160du32
+            well: 0x1d1a12u32
+            line: 0x161510u32
+            line_soft: 0x1a1812u32
+            ink: 0x8c8c8cu32
+            text2: 0x000000u32
+            muted: 0x8c8c8cu32
+            dim2: 0x666562u32
+            dim3: 0x504e49u32
+            bright: 0x8c8c8cu32
+            accent: 0x4c1e13u32
+            accent_bg: 0x2c1d13u32
+            accent_line: 0x431e13u32
+            accent2: 0x597f72u32
+            ok: 0x4c1e13u32
+            fx: 0x000000u32
+            btn_bg: 0x161510u32
+            btn_line: 0x12120fu32
+            input_bg: 0x0e0d09u32
+            sel_bg: 0x3e3c36u32
+            sel_line: 0x787878u32
+            sel_text: 0x8c8c8cu32
+            modal_bg: 0x1c1911u32
+            kbd_bg: 0x161510u32
+            play_bg: 0x3d4c35u32
+            play_fg: 0x80a070u32
+            pat_bg: 0x262318u32
+            row4: 0x302d1eu32
+            row16: 0x363322u32
+            pat_num: 0x666356u32
+            pat_note: 0x868372u32
+            pat_off: 0x5b584cu32
+            pat_fx: 0x8c8c8cu32
+            pat_inst: 0x7a7455u32
+            pat_vol: 0x795829u32
+            pat_cut: 0x485930u32
+            pat_empty: 0x323026u32
+            pat_sel: 0x575651u32
+            pat_cursor_bg: 0x2d2217u32
+            pat_grid: 0x302d22u32
+            pat_sep: 0x2c291eu32
+        }
+    }
+    if k == 58 {
+        return Palette {
+            bg: 0x1c1c1cu32
+            panel: 0x181818u32
+            panel2: 0x161616u32
+            well: 0x1b1b1bu32
+            line: 0x151515u32
+            line_soft: 0x181818u32
+            ink: 0x7f7f7fu32
+            text2: 0x000000u32
+            muted: 0xb3b3b3u32
+            dim2: 0x7e7e7eu32
+            dim3: 0x606060u32
+            bright: 0x999999u32
+            accent: 0x2d2d2du32
+            accent_bg: 0x212121u32
+            accent_line: 0x2a2a2au32
+            accent2: 0x47665bu32
+            ok: 0x2d2d2du32
+            fx: 0x000000u32
+            btn_bg: 0x141414u32
+            btn_line: 0x111111u32
+            input_bg: 0x191919u32
+            sel_bg: 0x363c3fu32
+            sel_line: 0x65767fu32
+            sel_text: 0x8f8f8fu32
+            modal_bg: 0x1a1a1au32
+            kbd_bg: 0x151515u32
+            play_bg: 0x444c3du32
+            play_fg: 0x67725bu32
+            pat_bg: 0x111111u32
+            row4: 0x0d0d0du32
+            row16: 0x0b0b0bu32
+            pat_num: 0x3d3d3du32
+            pat_note: 0x686868u32
+            pat_off: 0x383838u32
+            pat_fx: 0x7f7f7fu32
+            pat_inst: 0x726c4fu32
+            pat_vol: 0x725227u32
+            pat_cut: 0x4e5939u32
+            pat_empty: 0x252525u32
+            pat_sel: 0x080808u32
+            pat_cursor_bg: 0x161616u32
+            pat_grid: 0x181818u32
+            pat_sep: 0x151515u32
+        }
+    }
+    if k == 59 {
+        return Palette {
+            bg: 0x424242u32
+            panel: 0x3b3b3bu32
+            panel2: 0x383838u32
+            well: 0x3f3f3fu32
+            line: 0x343434u32
+            line_soft: 0x3a3a3au32
+            ink: 0x999999u32
+            text2: 0x000000u32
+            muted: 0xbfbfbfu32
+            dim2: 0x939393u32
+            dim3: 0x7a7a7au32
+            bright: 0xffffffu32
+            accent: 0x191919u32
+            accent_bg: 0x363636u32
+            accent_line: 0x212121u32
+            accent2: 0x85aebfu32
+            ok: 0x191919u32
+            fx: 0x000000u32
+            btn_bg: 0x333333u32
+            btn_line: 0x2d2d2du32
+            input_bg: 0x323232u32
+            sel_bg: 0x41484bu32
+            sel_line: 0x40545du32
+            sel_text: 0xd6d6d6u32
+            modal_bg: 0x3e3e3eu32
+            kbd_bg: 0x343434u32
+            play_bg: 0x819ca8u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x4c4c4cu32
+            row4: 0x4c4c4cu32
+            row16: 0x4c4c4cu32
+            pat_num: 0x9b9b9bu32
+            pat_note: 0xdcdcdcu32
+            pat_off: 0x8e8e8eu32
+            pat_fx: 0x999999u32
+            pat_inst: 0xbfa526u32
+            pat_vol: 0x92bf5fu32
+            pat_cut: 0xd85656u32
+            pat_empty: 0x5b5b5bu32
+            pat_sel: 0x827035u32
+            pat_cursor_bg: 0x434343u32
+            pat_grid: 0x595959u32
+            pat_sep: 0x545454u32
+        }
+    }
+    if k == 60 {
+        return Palette {
+            bg: 0xd1aa84u32
+            panel: 0xd1aa84u32
+            panel2: 0xd1aa84u32
+            well: 0xd1aa84u32
+            line: 0xc9a17du32
+            line_soft: 0xcda580u32
+            ink: 0x100d0du32
+            text2: 0x000000u32
+            muted: 0x100d0du32
+            dim2: 0x544437u32
+            dim3: 0x7a634eu32
+            bright: 0x100d0du32
+            accent: 0xf0eeeeu32
+            accent_bg: 0xdabea4u32
+            accent_line: 0xeae0d9u32
+            accent2: 0xdf3c3cu32
+            ok: 0xf0f0f0u32
+            fx: 0x000000u32
+            btn_bg: 0xcfaa86u32
+            btn_line: 0xcea987u32
+            input_bg: 0x675443u32
+            sel_bg: 0xdcb58du32
+            sel_line: 0xf0c89fu32
+            sel_text: 0x100d0du32
+            modal_bg: 0xd1aa84u32
+            kbd_bg: 0xcfaa86u32
+            play_bg: 0x100d0du32
+            play_fg: 0xeab0b0u32
+            pat_bg: 0xd1aa84u32
+            row4: 0xb59278u32
+            row16: 0xa48471u32
+            pat_num: 0x100d0du32
+            pat_note: 0xaba9a4u32
+            pat_off: 0x2d251fu32
+            pat_fx: 0xee4eddu32
+            pat_inst: 0x21ffb5u32
+            pat_vol: 0x7563eeu32
+            pat_cut: 0xffff5eu32
+            pat_empty: 0x9b7e63u32
+            pat_sel: 0xb67b70u32
+            pat_cursor_bg: 0xd7b697u32
+            pat_grid: 0xb29171u32
+            pat_sep: 0xbe9a78u32
+        }
+    }
+    if k == 61 {
+        return Palette {
+            bg: 0x7f6e79u32
+            panel: 0x7e6d78u32
+            panel2: 0x7e6c78u32
+            well: 0x7f6d79u32
+            line: 0x7f6d79u32
+            line_soft: 0x7f6e79u32
+            ink: 0x000000u32
+            text2: 0x000000u32
+            muted: 0xe3d6dau32
+            dim2: 0xc0b2b8u32
+            dim3: 0xac9da5u32
+            bright: 0x000000u32
+            accent: 0xdaf4f5u32
+            accent_bg: 0x9a969eu32
+            accent_line: 0xc8d9dcu32
+            accent2: 0xd2e687u32
+            ok: 0x7f727eu32
+            fx: 0x000000u32
+            btn_bg: 0x7f707bu32
+            btn_line: 0x7f707bu32
+            input_bg: 0x443b41u32
+            sel_bg: 0xa1967fu32
+            sel_line: 0xe1df8au32
+            sel_text: 0x000000u32
+            modal_bg: 0x7e6d78u32
+            kbd_bg: 0x7f6f7au32
+            play_bg: 0x191919u32
+            play_fg: 0xf7ebedu32
+            pat_bg: 0x7f6e79u32
+            row4: 0x70616au32
+            row16: 0x675961u32
+            pat_num: 0x000000u32
+            pat_note: 0xa1999au32
+            pat_off: 0x131112u32
+            pat_fx: 0xd2e687u32
+            pat_inst: 0xd2e687u32
+            pat_vol: 0xd2e687u32
+            pat_cut: 0xd2e687u32
+            pat_empty: 0x5b4f57u32
+            pat_sel: 0x98767fu32
+            pat_cursor_bg: 0x8f868fu32
+            pat_grid: 0x6b5c66u32
+            pat_sep: 0x72636du32
+        }
+    }
+    if k == 62 {
+        return Palette {
+            bg: 0xffffffu32
+            panel: 0xffffffu32
+            panel2: 0xffffffu32
+            well: 0xffffffu32
+            line: 0xf6fbffu32
+            line_soft: 0xfafdffu32
+            ink: 0x5f81b5u32
+            text2: 0x000000u32
+            muted: 0x000000u32
+            dim2: 0x595959u32
+            dim3: 0x8c8c8cu32
+            bright: 0x000000u32
+            accent: 0xffb586u32
+            accent_bg: 0xffe9dbu32
+            accent_line: 0xffc49eu32
+            accent2: 0x00f328u32
+            ok: 0xf3f3f3u32
+            fx: 0x000000u32
+            btn_bg: 0xf9f9f9u32
+            btn_line: 0xf7f7f7u32
+            input_bg: 0xffffffu32
+            sel_bg: 0xffeee3u32
+            sel_line: 0xffcdb0u32
+            sel_text: 0x263448u32
+            modal_bg: 0xffffffu32
+            kbd_bg: 0xfafafau32
+            play_bg: 0xe7e6f4u32
+            play_fg: 0x4d8fffu32
+            pat_bg: 0xfefffeu32
+            row4: 0xf3f3f3u32
+            row16: 0xecececu32
+            pat_num: 0xa6a6a6u32
+            pat_note: 0x797979u32
+            pat_off: 0xb3b3b3u32
+            pat_fx: 0xa600b8u32
+            pat_inst: 0xf30058u32
+            pat_vol: 0x70dd00u32
+            pat_cut: 0x00f3f3u32
+            pat_empty: 0xe6e6e6u32
+            pat_sel: 0xffffd3u32
+            pat_cursor_bg: 0xfef2e8u32
+            pat_grid: 0xf0f1f0u32
+            pat_sep: 0xf5f6f5u32
+        }
+    }
+    if k == 63 {
+        return Palette {
+            bg: 0x000000u32
+            panel: 0x007300u32
+            panel2: 0x00b300u32
+            well: 0x002e00u32
+            line: 0x730000u32
+            line_soft: 0x400000u32
+            ink: 0xffffffu32
+            text2: 0x000000u32
+            muted: 0xffffffu32
+            dim2: 0xa6a6a6u32
+            dim3: 0x737373u32
+            bright: 0x000000u32
+            accent: 0xff0000u32
+            accent_bg: 0x4d0000u32
+            accent_line: 0xcc0000u32
+            accent2: 0xff00ffu32
+            ok: 0xff0000u32
+            fx: 0x000000u32
+            btn_bg: 0x800000u32
+            btn_line: 0xad0000u32
+            input_bg: 0x000000u32
+            sel_bg: 0x590000u32
+            sel_line: 0xff0000u32
+            sel_text: 0x666666u32
+            modal_bg: 0x004d00u32
+            kbd_bg: 0x730000u32
+            play_bg: 0x000001u32
+            play_fg: 0xffffffu32
+            pat_bg: 0x000000u32
+            row4: 0x000000u32
+            row16: 0x000000u32
+            pat_num: 0xff00ffu32
+            pat_note: 0xff7259u32
+            pat_off: 0xd900d9u32
+            pat_fx: 0xffffffu32
+            pat_inst: 0xff00ffu32
+            pat_vol: 0xff00ffu32
+            pat_cut: 0xff00ffu32
+            pat_empty: 0x470047u32
+            pat_sel: 0x155800u32
+            pat_cursor_bg: 0x2e0000u32
+            pat_grid: 0x290029u32
+            pat_sep: 0x1a001au32
+        }
+    }
+    if k == 64 {
+        return Palette {
+            bg: 0xa98a71u32
+            panel: 0xa98a71u32
+            panel2: 0xa98a71u32
+            well: 0xa98a71u32
+            line: 0x967a64u32
+            line_soft: 0x9e816au32
+            ink: 0x020202u32
+            text2: 0x000000u32
+            muted: 0x282828u32
+            dim2: 0x554a42u32
+            dim3: 0x6f5e50u32
+            bright: 0x000000u32
+            accent: 0x2493b3u32
+            accent_bg: 0x818d85u32
+            accent_line: 0x3f91a6u32
+            accent2: 0x000000u32
+            ok: 0x2493b3u32
+            fx: 0x000000u32
+            btn_bg: 0x947863u32
+            btn_line: 0x8c725du32
+            input_bg: 0xa98a71u32
+            sel_bg: 0x7a8d88u32
+            sel_line: 0x2493b3u32
+            sel_text: 0x010101u32
+            modal_bg: 0xa98a71u32
+            kbd_bg: 0x967a64u32
+            play_bg: 0x000000u32
+            play_fg: 0x000000u32
+            pat_bg: 0xa98a71u32
+            row4: 0x8a6b53u32
+            row16: 0x775841u32
+            pat_num: 0x000000u32
+            pat_note: 0x000000u32
+            pat_off: 0x191511u32
+            pat_fx: 0x020202u32
+            pat_inst: 0x000000u32
+            pat_vol: 0x000000u32
+            pat_cut: 0x000000u32
+            pat_empty: 0x7a6351u32
+            pat_sel: 0x4c3e33u32
+            pat_cursor_bg: 0x918c7du32
+            pat_grid: 0x8e745fu32
+            pat_sep: 0x987c66u32
+        }
+    }
+    if k == 65 {
+        return Palette {
+            bg: 0x0a0b0au32
+            panel: 0x2b2c2bu32
+            panel2: 0x3d3e3du32
+            well: 0x171817u32
+            line: 0x363736u32
+            line_soft: 0x232323u32
+            ink: 0xc7ccc8u32
+            text2: 0x000000u32
+            muted: 0xc7ccc8u32
+            dim2: 0x858886u32
+            dim3: 0x5f625fu32
+            bright: 0xeaeceau32
+            accent: 0x1c1d1cu32
+            accent_bg: 0x0f100fu32
+            accent_line: 0x181918u32
+            accent2: 0x787363u32
+            ok: 0xfa1405u32
+            fx: 0x000000u32
+            btn_bg: 0x3b3c3bu32
+            btn_line: 0x4d4d4du32
+            input_bg: 0x151515u32
+            sel_bg: 0x4c4f4du32
+            sel_line: 0xc7ccc8u32
+            sel_text: 0xdcdfdcu32
+            modal_bg: 0x202120u32
+            kbd_bg: 0x363736u32
+            play_bg: 0x393c38u32
+            play_fg: 0xdadcd8u32
+            pat_bg: 0x0e0f0eu32
+            row4: 0x1e1e1eu32
+            row16: 0x282728u32
+            pat_num: 0x6d6e6cu32
+            pat_note: 0x939692u32
+            pat_off: 0x5e5f5du32
+            pat_fx: 0x6d6e6cu32
+            pat_inst: 0x6e6e6eu32
+            pat_vol: 0x787363u32
+            pat_cut: 0x6d6e6cu32
+            pat_empty: 0x262725u32
+            pat_sel: 0x272724u32
+            pat_cursor_bg: 0x111211u32
+            pat_grid: 0x1d1e1du32
+            pat_sep: 0x181917u32
+        }
+    }
+    if k == 66 {
+        return Palette {
+            bg: 0x000000u32
+            panel: 0x242424u32
+            panel2: 0x373737u32
+            well: 0x0e0e0eu32
+            line: 0x101010u32
+            line_soft: 0x090909u32
+            ink: 0xa6a6a6u32
+            text2: 0x000000u32
+            muted: 0xa5a5a5u32
+            dim2: 0x6b6b6bu32
+            dim3: 0x4a4a4au32
+            bright: 0xd8d8d8u32
+            accent: 0xff7f00u32
+            accent_bg: 0x4d2600u32
+            accent_line: 0xcc6600u32
+            accent2: 0xa3b9e6u32
+            ok: 0x5b0707u32
+            fx: 0x000000u32
+            btn_bg: 0x121212u32
+            btn_line: 0x181818u32
+            input_bg: 0x131313u32
+            sel_bg: 0x592c00u32
+            sel_line: 0xff7f00u32
+            sel_text: 0xc4c4c4u32
+            modal_bg: 0x181818u32
+            kbd_bg: 0x101010u32
+            play_bg: 0x69533du32
+            play_fg: 0xffe3bbu32
+            pat_bg: 0x000000u32
+            row4: 0x141414u32
+            row16: 0x202020u32
+            pat_num: 0xa6a6a6u32
+            pat_note: 0xe0e0e0u32
+            pat_off: 0x8d8d8du32
+            pat_fx: 0xbd9ee6u32
+            pat_inst: 0xa1e6acu32
+            pat_vol: 0xdee68cu32
+            pat_cut: 0xe6b085u32
+            pat_empty: 0x2e2e2eu32
+            pat_sel: 0x2a2520u32
+            pat_cursor_bg: 0x2e1700u32
+            pat_grid: 0x1b1b1bu32
+            pat_sep: 0x111111u32
+        }
+    }
+    if k == 67 {
+        return Palette {
+            bg: 0x07090au32
+            panel: 0x0f1214u32
+            panel2: 0x141819u32
+            well: 0x0a0d0eu32
+            line: 0x312d3eu32
+            line_soft: 0x1e1d27u32
+            ink: 0x76ff96u32
+            text2: 0x000000u32
+            muted: 0x95d995u32
+            dim2: 0x639064u32
+            dim3: 0x476749u32
+            bright: 0x52ff77u32
+            accent: 0xbc7bffu32
+            accent_bg: 0x3d2b54u32
+            accent_line: 0x9864ceu32
+            accent2: 0xb1dcffu32
+            ok: 0x7c3abeu32
+            fx: 0x000000u32
+            btn_bg: 0x121b23u32
+            btn_line: 0x16212bu32
+            input_bg: 0x161b20u32
+            sel_bg: 0x1b4b1du32
+            sel_line: 0x3fc53fu32
+            sel_text: 0x60ff83u32
+            modal_bg: 0x0c0f11u32
+            kbd_bg: 0x111920u32
+            play_bg: 0xb1dbffu32
+            play_fg: 0x506375u32
+            pat_bg: 0x1f262du32
+            row4: 0x728da5u32
+            row16: 0xa4cbedu32
+            pat_num: 0xdceeffu32
+            pat_note: 0xc0e2ffu32
+            pat_off: 0xbcccdau32
+            pat_fx: 0xa5cdf0u32
+            pat_inst: 0x5287ffu32
+            pat_vol: 0x6252ffu32
+            pat_cut: 0x7b52ffu32
+            pat_empty: 0x43494fu32
+            pat_sel: 0x3b9d50u32
+            pat_cursor_bg: 0x3b3553u32
+            pat_grid: 0x3d464fu32
+            pat_sep: 0x323a42u32
+        }
+    }
+    if k == 68 {
+        return Palette {
+            bg: 0x1b2126u32
+            panel: 0x303a3fu32
+            panel2: 0x3b484du32
+            well: 0x232b30u32
+            line: 0x3c3a4du32
+            line_soft: 0x2d2f3cu32
+            ink: 0x76ff96u32
+            text2: 0x000000u32
+            muted: 0x95d995u32
+            dim2: 0x6a996eu32
+            dim3: 0x527458u32
+            bright: 0x52ff77u32
+            accent: 0xbc7bffu32
+            accent_bg: 0x4b3c67u32
+            accent_line: 0x9c69d4u32
+            accent2: 0xb1dcffu32
+            ok: 0x7c3abeu32
+            fx: 0x000000u32
+            btn_bg: 0x1c2731u32
+            btn_line: 0x1c2934u32
+            input_bg: 0x1f262du32
+            sel_bg: 0x285a2fu32
+            sel_line: 0x3fc53fu32
+            sel_text: 0x60ff83u32
+            modal_bg: 0x293237u32
+            kbd_bg: 0x1c262fu32
+            play_bg: 0xb1dbffu32
+            play_fg: 0x506375u32
+            pat_bg: 0x1f262du32
+            row4: 0x728da5u32
+            row16: 0xa4cbedu32
+            pat_num: 0xdceeffu32
+            pat_note: 0xc0e2ffu32
+            pat_off: 0xbfcfdeu32
+            pat_fx: 0xa5cdf0u32
+            pat_inst: 0x5287ffu32
+            pat_vol: 0x6252ffu32
+            pat_cut: 0x7b52ffu32
+            pat_empty: 0x515a63u32
+            pat_sel: 0x3b9d50u32
+            pat_cursor_bg: 0x3b3553u32
+            pat_grid: 0x3d464fu32
+            pat_sep: 0x323a42u32
+        }
+    }
+    if k == 69 {
+        return Palette {
+            bg: 0x172c58u32
+            panel: 0x483285u32
+            panel2: 0x63369eu32
+            well: 0x2a2f6au32
+            line: 0x642f88u32
+            line_soft: 0x422e73u32
+            ink: 0xa1c0ffu32
+            text2: 0x000000u32
+            muted: 0xbdccffu32
+            dim2: 0x8394c5u32
+            dim3: 0x6274a3u32
+            bright: 0xb9baffu32
+            accent: 0x1160fdu32
+            accent_bg: 0x153c8au32
+            accent_line: 0x1256dcu32
+            accent2: 0x4aff5eu32
+            ok: 0x55b9ffu32
+            fx: 0x000000u32
+            btn_bg: 0x2c2c75u32
+            btn_line: 0x332b7fu32
+            input_bg: 0x342467u32
+            sel_bg: 0x3f3492u32
+            sel_line: 0x8842ffu32
+            sel_text: 0xafbcffu32
+            modal_bg: 0x373076u32
+            kbd_bg: 0x292c72u32
+            play_bg: 0xffa2ffu32
+            play_fg: 0xbaffbau32
+            pat_bg: 0x3b1d71u32
+            row4: 0x6f39dau32
+            row16: 0x8e4affu32
+            pat_num: 0xfff7ffu32
+            pat_note: 0xffd5fdu32
+            pat_off: 0xdcd9e6u32
+            pat_fx: 0xffffffu32
+            pat_inst: 0xff4242u32
+            pat_vol: 0xff9b42u32
+            pat_cut: 0x42c6ffu32
+            pat_empty: 0x586587u32
+            pat_sel: 0x52996au32
+            pat_cursor_bg: 0x33298au32
+            pat_grid: 0x5a4088u32
+            pat_sep: 0x4f337fu32
+        }
+    }
+    if k == 70 {
+        return Palette {
+            bg: 0x11003du32
+            panel: 0x2e007fu32
+            panel2: 0x3e00a3u32
+            well: 0x1d0057u32
+            line: 0x53007eu32
+            line_soft: 0x360061u32
+            ink: 0x00ff35u32
+            text2: 0x000000u32
+            muted: 0x61b8ffu32
+            dim2: 0x4578bbu32
+            dim3: 0x355394u32
+            bright: 0xff6f6fu32
+            accent: 0x39ff00u32
+            accent_bg: 0x1d4d2bu32
+            accent_line: 0x31cc0cu32
+            accent2: 0xff9900u32
+            ok: 0x00ff42u32
+            fx: 0x000000u32
+            btn_bg: 0x091b6eu32
+            btn_line: 0x052580u32
+            input_bg: 0x0a021eu32
+            sel_bg: 0x642628u32
+            sel_line: 0xff6d00u32
+            sel_text: 0x99a958u32
+            modal_bg: 0x240069u32
+            kbd_bg: 0x091869u32
+            play_bg: 0xdf49ffu32
+            play_fg: 0xdeffe5u32
+            pat_bg: 0x3a006au32
+            row4: 0x0800b9u32
+            row16: 0x0000e8u32
+            pat_num: 0xfae1ffu32
+            pat_note: 0x58f568u32
+            pat_off: 0xd7bfe2u32
+            pat_fx: 0x5a22ffu32
+            pat_inst: 0xff0000u32
+            pat_vol: 0x00ff39u32
+            pat_cut: 0xfe2fffu32
+            pat_empty: 0x523f73u32
+            pat_sel: 0x9100bcu32
+            pat_cursor_bg: 0x3a2e57u32
+            pat_grid: 0x592482u32
+            pat_sep: 0x4d1779u32
+        }
+    }
+    if k == 71 {
+        return Palette {
+            bg: 0x1d1f21u32
+            panel: 0x292c2fu32
+            panel2: 0x2f3337u32
+            well: 0x222427u32
+            line: 0x222427u32
+            line_soft: 0x202224u32
+            ink: 0xc5c8c6u32
+            text2: 0x000000u32
+            muted: 0x9b9da0u32
+            dim2: 0x6f7174u32
+            dim3: 0x56585au32
+            bright: 0xc5c8c6u32
+            accent: 0xde935fu32
+            accent_bg: 0x574234u32
+            accent_line: 0xb77c53u32
+            accent2: 0x5f819du32
+            ok: 0xb5bd68u32
+            fx: 0x000000u32
+            btn_bg: 0x232528u32
+            btn_line: 0x24262au32
+            input_bg: 0x1d1f21u32
+            sel_bg: 0x614837u32
+            sel_line: 0xde935fu32
+            sel_text: 0xc5c8c6u32
+            modal_bg: 0x25272bu32
+            kbd_bg: 0x222427u32
+            play_bg: 0x85678fu32
+            play_fg: 0xc2b3c7u32
+            pat_bg: 0x1d1f21u32
+            row4: 0x2b2e33u32
+            row16: 0x33373eu32
+            pat_num: 0xc5c8c6u32
+            pat_note: 0xc5c8c6u32
+            pat_off: 0xacafadu32
+            pat_fx: 0x5e8d87u32
+            pat_inst: 0xa54242u32
+            pat_vol: 0xb5bd68u32
+            pat_cut: 0xde935fu32
+            pat_empty: 0x4c4e4fu32
+            pat_sel: 0x875f43u32
+            pat_cursor_bg: 0x40342cu32
+            pat_grid: 0x383a3bu32
+            pat_sep: 0x2e3032u32
+        }
+    }
+    if k == 72 {
+        return Palette {
+            bg: 0x0b1420u32
+            panel: 0x28343au32
+            panel2: 0x394549u32
+            well: 0x17212au32
+            line: 0x223039u32
+            line_soft: 0x18242eu32
+            ink: 0x77c3cdu32
+            text2: 0x000000u32
+            muted: 0x91afa9u32
+            dim2: 0x627979u32
+            dim3: 0x475a5eu32
+            bright: 0xffffffu32
+            accent: 0x8d723au32
+            accent_bg: 0x323028u32
+            accent_line: 0x735f35u32
+            accent2: 0xaec7f9u32
+            ok: 0x8d723au32
+            fx: 0x000000u32
+            btn_bg: 0x25333cu32
+            btn_line: 0x2e3e46u32
+            input_bg: 0x101d28u32
+            sel_bg: 0x464115u32
+            sel_line: 0xb39500u32
+            sel_text: 0xc9e7ebu32
+            modal_bg: 0x1f2931u32
+            kbd_bg: 0x223039u32
+            play_bg: 0x00adffu32
+            play_fg: 0x000000u32
+            pat_bg: 0x0a1420u32
+            row4: 0x0c1722u32
+            row16: 0x0d1923u32
+            pat_num: 0x0081c5u32
+            pat_note: 0x009eebu32
+            pat_off: 0x0271acu32
+            pat_fx: 0x77c3cdu32
+            pat_inst: 0xbdffc7u32
+            pat_vol: 0xebeb97u32
+            pat_cut: 0xffbe87u32
+            pat_empty: 0x08334eu32
+            pat_sel: 0x053e6fu32
+            pat_cursor_bg: 0x222525u32
+            pat_grid: 0x08253au32
+            pat_sep: 0x091f31u32
+        }
+    }
+    if k == 73 {
+        return Palette {
+            bg: 0x000000u32
+            panel: 0x2e2f30u32
+            panel2: 0x484a4bu32
+            well: 0x131313u32
+            line: 0x181f1eu32
+            line_soft: 0x0d1111u32
+            ink: 0x9fc900u32
+            text2: 0x000000u32
+            muted: 0xbec1c5u32
+            dim2: 0x7c7d80u32
+            dim3: 0x555759u32
+            bright: 0xffffffu32
+            accent: 0x90a221u32
+            accent_bg: 0x2b310au32
+            accent_line: 0x73821au32
+            accent2: 0xa8c1f0u32
+            ok: 0x90a221u32
+            fx: 0x000000u32
+            btn_bg: 0x1b2321u32
+            btn_line: 0x242f2du32
+            input_bg: 0x0f171bu32
+            sel_bg: 0x1f361du32
+            sel_line: 0x5a9b52u32
+            sel_text: 0xd9e999u32
+            modal_bg: 0x1f2020u32
+            kbd_bg: 0x181f1eu32
+            play_bg: 0x6ebc01u32
+            play_fg: 0xf6f6f6u32
+            pat_bg: 0x16181cu32
+            row4: 0x22252au32
+            row16: 0x292d32u32
+            pat_num: 0xadafb4u32
+            pat_note: 0xdcdddfu32
+            pat_off: 0x939599u32
+            pat_fx: 0x9fc900u32
+            pat_inst: 0xb8f6bfu32
+            pat_vol: 0xe2e093u32
+            pat_cut: 0xf6b584u32
+            pat_empty: 0x303132u32
+            pat_sel: 0x1f4719u32
+            pat_cursor_bg: 0x2c311du32
+            pat_grid: 0x2e3034u32
+            pat_sep: 0x25272bu32
+        }
+    }
+    if k == 74 {
+        return Palette {
+            bg: 0xd1d3cau32
+            panel: 0xddddd0u32
+            panel2: 0xe3e2d3u32
+            well: 0xd6d7ccu32
+            line: 0xd6d6cdu32
+            line_soft: 0xd4d5ccu32
+            ink: 0x3a3d35u32
+            text2: 0x000000u32
+            muted: 0x535148u32
+            dim2: 0x7f7f76u32
+            dim3: 0x989990u32
+            bright: 0x464646u32
+            accent: 0xf5eab0u32
+            accent_bg: 0xdcdac2u32
+            accent_line: 0xeee5b5u32
+            accent2: 0x94b4f0u32
+            ok: 0xf5eab0u32
+            fx: 0x000000u32
+            btn_bg: 0xd6d6cdu32
+            btn_line: 0xd8d7ceu32
+            input_bg: 0xe0decbu32
+            sel_bg: 0xd9dec0u32
+            sel_line: 0xe8f1aeu32
+            sel_text: 0x41423fu32
+            modal_bg: 0xd9daceu32
+            kbd_bg: 0xd6d6cdu32
+            play_bg: 0x6ebc01u32
+            play_fg: 0xf6f6f6u32
+            pat_bg: 0xf3f0e0u32
+            row4: 0xc1d8d9u32
+            row16: 0xa3cad5u32
+            pat_num: 0x111717u32
+            pat_note: 0x2a4573u32
+            pat_off: 0x2e3332u32
+            pat_fx: 0x3a3d35u32
+            pat_inst: 0x83b088u32
+            pat_vol: 0xbebc7bu32
+            pat_cut: 0xd6986au32
+            pat_empty: 0x9b9e98u32
+            pat_sel: 0xf9ef70u32
+            pat_cursor_bg: 0xf3efd7u32
+            pat_grid: 0xcfcdc0u32
+            pat_sep: 0xdcdaccu32
+        }
+    }
+    if k == 75 {
+        return Palette {
+            bg: 0xfffdfbu32
+            panel: 0xfff7f7u32
+            panel2: 0xfff3f5u32
+            well: 0xfffafau32
+            line: 0xfffbfcu32
+            line_soft: 0xfffcfcu32
+            ink: 0x7f6689u32
+            text2: 0x000000u32
+            muted: 0x563940u32
+            dim2: 0x917e81u32
+            dim3: 0xb3a5a7u32
+            bright: 0x582730u32
+            accent: 0xfff9d0u32
+            accent_bg: 0xfffceeu32
+            accent_line: 0xfffad9u32
+            accent2: 0xd073f6u32
+            ok: 0xfff9d0u32
+            fx: 0x000000u32
+            btn_bg: 0xfffbfcu32
+            btn_line: 0xfffafcu32
+            input_bg: 0xf5f5fdu32
+            sel_bg: 0xfffbd7u32
+            sel_line: 0xfff893u32
+            sel_text: 0x684054u32
+            modal_bg: 0xfff9f9u32
+            kbd_bg: 0xfffbfcu32
+            play_bg: 0xc9ff7eu32
+            play_fg: 0xf6f6f6u32
+            pat_bg: 0xffffffu32
+            row4: 0xf8e9eau32
+            row16: 0xf4dcddu32
+            pat_num: 0xc75e5eu32
+            pat_note: 0xd56d6du32
+            pat_off: 0xcf7676u32
+            pat_fx: 0x7f6689u32
+            pat_inst: 0x7eb3d7u32
+            pat_vol: 0x72df45u32
+            pat_cut: 0xf29a59u32
+            pat_empty: 0xefd0cfu32
+            pat_sel: 0xfefac0u32
+            pat_cursor_bg: 0xfffef7u32
+            pat_grid: 0xf6e5e5u32
+            pat_sep: 0xf9efefu32
+        }
+    }
+    if k == 76 {
+        return Palette {
+            bg: 0x252725u32
+            panel: 0x454a44u32
+            panel2: 0x565e55u32
+            well: 0x323531u32
+            line: 0x454840u32
+            line_soft: 0x373a34u32
+            ink: 0xc7ba50u32
+            text2: 0x000000u32
+            muted: 0xc0d0c0u32
+            dim2: 0x8a958au32
+            dim3: 0x6b736bu32
+            bright: 0xccd7bdu32
+            accent: 0x3f0202u32
+            accent_bg: 0x2d1c1bu32
+            accent_line: 0x3a0909u32
+            accent2: 0x7e5e42u32
+            ok: 0x3f0202u32
+            fx: 0x000000u32
+            btn_bg: 0x484c44u32
+            btn_line: 0x55594eu32
+            input_bg: 0x321d14u32
+            sel_bg: 0x716534u32
+            sel_line: 0xffd74fu32
+            sel_text: 0xcacb91u32
+            modal_bg: 0x3a3e3au32
+            kbd_bg: 0x454840u32
+            play_bg: 0x2d401bu32
+            play_fg: 0xaecc7du32
+            pat_bg: 0x252825u32
+            row4: 0x343931u32
+            row16: 0x3d4338u32
+            pat_num: 0x9b9b6cu32
+            pat_note: 0x8d9177u32
+            pat_off: 0x898a61u32
+            pat_fx: 0xc7ba50u32
+            pat_inst: 0x5f7d6eu32
+            pat_vol: 0x7e6a4bu32
+            pat_cut: 0x4e7242u32
+            pat_empty: 0x464739u32
+            pat_sel: 0x293920u32
+            pat_cursor_bg: 0x2a211fu32
+            pat_grid: 0x383a30u32
+            pat_sep: 0x31342cu32
+        }
+    }
+    if k == 77 {
+        return Palette {
+            bg: 0x05192bu32
+            panel: 0x243442u32
+            panel2: 0x35444fu32
+            well: 0x112434u32
+            line: 0x142331u32
+            line_soft: 0x0d1f2fu32
+            ink: 0x95938eu32
+            text2: 0x000000u32
+            muted: 0x768490u32
+            dim2: 0x4e5f6du32
+            dim3: 0x384958u32
+            bright: 0xb1ac9bu32
+            accent: 0x8b8456u32
+            accent_bg: 0x2d3938u32
+            accent_line: 0x706f4du32
+            accent2: 0x9abcfbu32
+            ok: 0x8b8456u32
+            fx: 0x000000u32
+            btn_bg: 0x162432u32
+            btn_line: 0x1b2835u32
+            input_bg: 0x0e233bu32
+            sel_bg: 0x565e3eu32
+            sel_line: 0xeddd62u32
+            sel_text: 0xa6a296u32
+            modal_bg: 0x192b3bu32
+            kbd_bg: 0x142331u32
+            play_bg: 0x004a39u32
+            play_fg: 0x9ff3f6u32
+            pat_bg: 0x071d31u32
+            row4: 0x102b46u32
+            row16: 0x153353u32
+            pat_num: 0x3b576fu32
+            pat_note: 0x4f698fu32
+            pat_off: 0x334e65u32
+            pat_fx: 0x95938eu32
+            pat_inst: 0x29613du32
+            pat_vol: 0x93915fu32
+            pat_cut: 0xd66751u32
+            pat_empty: 0x142a3eu32
+            pat_sel: 0x155162u32
+            pat_cursor_bg: 0x1f3038u32
+            pat_grid: 0x0f263bu32
+            pat_sep: 0x0c2337u32
+        }
+    }
+    if k == 78 {
+        return Palette {
+            bg: 0x0d3b10u32
+            panel: 0x0a330eu32
+            panel2: 0x082f0du32
+            well: 0x0c380fu32
+            line: 0x09330bu32
+            line_soft: 0x0b370du32
+            ink: 0x9dc99fu32
+            text2: 0x000000u32
+            muted: 0xbff5bau32
+            dim2: 0x81b47fu32
+            dim3: 0x5d8f5cu32
+            bright: 0xffffffu32
+            accent: 0x59a236u32
+            accent_bg: 0x245a1bu32
+            accent_line: 0x4a8d2eu32
+            accent2: 0x466c20u32
+            ok: 0x0e3515u32
+            fx: 0x000000u32
+            btn_bg: 0x08320au32
+            btn_line: 0x062f08u32
+            input_bg: 0x063807u32
+            sel_bg: 0x0f4710u32
+            sel_line: 0x125d10u32
+            sel_text: 0xd8e9d9u32
+            modal_bg: 0x0b360fu32
+            kbd_bg: 0x09330bu32
+            play_bg: 0xb0ffbdu32
+            play_fg: 0x031d01u32
+            pat_bg: 0x163515u32
+            row4: 0x1f4d24u32
+            row16: 0x245b2du32
+            pat_num: 0x778763u32
+            pat_note: 0xc7d5b5u32
+            pat_off: 0x677c57u32
+            pat_fx: 0x2b5600u32
+            pat_inst: 0x0a6000u32
+            pat_vol: 0x006c09u32
+            pat_cut: 0x006c18u32
+            pat_empty: 0x2b5027u32
+            pat_sel: 0x1d4716u32
+            pat_cursor_bg: 0x22491bu32
+            pat_grid: 0x264221u32
+            pat_sep: 0x203d1du32
+        }
+    }
+    Palette {
+        bg: 0x000000u32
+        panel: 0x000000u32
+        panel2: 0x000000u32
+        well: 0x000000u32
+        line: 0x000000u32
+        line_soft: 0x000000u32
+        ink: 0x000000u32
+        text2: 0x000000u32
+        muted: 0x000000u32
+        dim2: 0x000000u32
+        dim3: 0x000000u32
+        bright: 0x000000u32
+        accent: 0x000000u32
+        accent_bg: 0x000000u32
+        accent_line: 0x000000u32
+        accent2: 0x000000u32
+        ok: 0x000000u32
+        fx: 0x000000u32
+        btn_bg: 0x000000u32
+        btn_line: 0x000000u32
+        input_bg: 0x000000u32
+        sel_bg: 0x000000u32
+        sel_line: 0x000000u32
+        sel_text: 0x000000u32
+        modal_bg: 0x000000u32
+        kbd_bg: 0x000000u32
+        play_bg: 0x000000u32
+        play_fg: 0x000000u32
+        pat_bg: 0x000000u32
+        row4: 0x000000u32
+        row16: 0x000000u32
+        pat_num: 0x000000u32
+        pat_note: 0x000000u32
+        pat_off: 0x000000u32
+        pat_fx: 0x000000u32
+        pat_inst: 0x000000u32
+        pat_vol: 0x000000u32
+        pat_cut: 0x000000u32
+        pat_empty: 0x000000u32
+        pat_sel: 0x000000u32
+        pat_cursor_bg: 0x000000u32
+        pat_grid: 0x000000u32
+        pat_sep: 0x000000u32
+    }
+}

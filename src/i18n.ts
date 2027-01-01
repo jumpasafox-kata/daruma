@@ -345,9 +345,9 @@ export function setLocale(locale: Locale): void {
  */
 /** Labels of the native desktop menu, keyed by their English source text. */
 const MENU_LABELS = [
-  'About Daruma', 'Hide', 'Hide Others', 'Show All', 'Quit Daruma',
+  'About Daruma Tauri', 'Hide', 'Hide Others', 'Show All', 'Quit Daruma Tauri',
   'Edit', 'Undo', 'Redo', 'Clear Lane…', 'Preferences…',
-  'File', 'Open…', 'Save', 'Save As…', 'Export…', 'Export MIDI…', 'Import MIDI…',
+  'File', 'New', 'Open…', 'Save', 'Save As…', 'Export…', 'Export MIDI…', 'Import MIDI…',
   'View', 'Language', 'Pattern', 'Piano Scroll', 'Arranger', 'Vertical Arranger',
   'Chordomat', 'Snail Keys', 'Piano Keys', 'Euclidean Generator…', 'PolyMetatron…',
   'Automation Canvas…', 'Automation Record', 'New Pattern', 'Duplicate Pattern',

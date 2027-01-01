@@ -1,7 +1,7 @@
 [package]
 name = "daruma"
-version = "0.4.0"
-description = "Daruma — microtonal tracker with native plugin hosting"
+version = "0.5.0"
+description = "Daruma Tauri — microtonal tracker with native plugin hosting"
 edition = "2021"
 
 [build-dependencies]

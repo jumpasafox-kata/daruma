@@ -1,4 +1,4 @@
-//! LADSPA browsing and hosting for Daruma Native.
+//! LADSPA browsing and hosting for Daruma Rusty.
 //!
 //! The plugin ABI follows the public `ladspa.h` header (LGPL-2.1-or-later).
 //! This module is a port of the project's own `native/src/ladspa.rs` binding

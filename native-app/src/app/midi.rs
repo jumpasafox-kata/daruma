@@ -1,4 +1,4 @@
-//! MIDI controller input, live audition and recorded takes for Daruma Native.
+//! MIDI controller input, live audition and recorded takes for Daruma Rusty.
 //!
 //! `edo-host` streams `{"t":"midi"}` events from the machine's input ports.
 //! Note-ons sound on the current instrument's audition voice tracks and, when

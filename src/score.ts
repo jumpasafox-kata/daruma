@@ -179,7 +179,7 @@ export function scoreSVG(song: Song): string {
     `<text x="12" y="18" font-size="15" font-weight="700" fill="#1c2226">${esc(song.title || 'Untitled')}</text>` +
     `<text x="${w - 12}" y="18" text-anchor="end" font-size="9" fill="#5d6a74">${song.bpm} BPM · ${song.tuning.name ?? 'tuning'}${tempoMarks.length ? ` · tempo: ${esc(tempoMarks.join('  '))}` : ''}</text>` +
     systems.join('') +
-    `<text x="12" y="${h - 12}" font-size="8" fill="#8a949a">Daruma score · micro-time and gates from the sequencer</text>` +
+    `<text x="12" y="${h - 12}" font-size="8" fill="#8a949a">Daruma Tauri score · micro-time and gates from the sequencer</text>` +
     `</svg>`
   );
 }

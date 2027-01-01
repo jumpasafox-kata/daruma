@@ -83,10 +83,8 @@
 <filter id="blur16" x="-90%" y="-90%" width="280%" height="280%">
   <feGaussianBlur stdDeviation="16"/></filter>
 </defs>
-<g transform="translate(-55.05 -73.48) scale(1.1075)"><g>
-  <ellipse cx="512" cy="908" rx="308" ry="34" fill="#6c6963" opacity=".18" filter="url(#blur24)"/>
-  <ellipse cx="512" cy="899" rx="214" ry="17" fill="#46443e" opacity=".24" filter="url(#blur12)"/>
-  <ellipse cx="512" cy="893" rx="152" ry="9" fill="#171614" opacity=".32" filter="url(#blur6)"/>
+<g transform="translate(-165.16 -176.45) scale(1.3226)"><g>
+
 
   <path d="M512 156 C 704 156 804 336 804 528 C 804 752 676 888 512 888 C 348 888 220 752 220 528 C 220 336 320 156 512 156 Z" fill="url(#shell)" stroke="#9a9489" stroke-width="3"/>
   <g clip-path="url(#eggClip)">

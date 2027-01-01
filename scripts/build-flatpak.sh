@@ -58,9 +58,12 @@ if [ "$flatpak_arch" != "$host_flatpak_arch" ]; then
   exit 1
 fi
 
-deb=${FLATPAK_DEB:-src-tauri/target/release/bundle/deb/Daruma_${version}_${deb_arch}.deb}
-if [ ! -f "$deb" ]; then
-  echo "flatpak: no $deb_arch .deb at $deb; run 'bun run app:build:linux' on that host first" >&2
+deb=${FLATPAK_DEB:-}
+if [ -z "$deb" ]; then
+  deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' 2>/dev/null | head -n 1)
+fi
+if [ -z "$deb" ] || [ ! -f "$deb" ]; then
+  echo "flatpak: no .deb found; run 'bun run app:build:linux' on that host first" >&2
   exit 1
 fi
 
@@ -92,8 +95,12 @@ dpkg-deb -x "$deb" "$staging/root"
 install -Dm755 "$staging/root/usr/bin/daruma" "$staging/payload/daruma"
 install -Dm755 "$staging/root/usr/bin/edo-host" "$staging/payload/edo-host"
 install -Dm755 "$staging/root/usr/bin/edo-host-wine.exe" "$staging/payload/edo-host-wine.exe"
-install -Dm644 "$staging/root/usr/lib/Daruma/gstreamer-1.0/libgsttauriasset.so" \
-  "$staging/payload/libgsttauriasset.so"
+asset_src=$(find "$staging/root/usr/lib" -path '*/gstreamer-1.0/libgsttauriasset.so' 2>/dev/null | head -n 1)
+if [ -z "$asset_src" ] || [ ! -f "$asset_src" ]; then
+  echo "flatpak: libgsttauriasset.so is missing from $deb" >&2
+  exit 1
+fi
+install -Dm644 "$asset_src" "$staging/payload/libgsttauriasset.so"
 install -Dm644 src-tauri/icons/icon.png "$staging/payload/com.roseaudio.daruma.png"
 tar -C "$staging/payload" -czf "$staging/daruma.tar.gz" .
 rm -rf "$staging/root" "$staging/payload"

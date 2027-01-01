@@ -30,6 +30,7 @@ OUT = ROOT / "src" / "locales" / "en.json"
 # Files whose strings are data or long-form prose, not interface copy.
 SKIP_FILES = {
     "workflow.ts",        # long-form manual and workflow prose (docs/MANUAL.md)
+    "stepfx.ts",          # FX command records, readouts and reference prose
     "score.ts",           # SVG/HTML print output
     "themes.ts",          # colour values
     "daruma-themes.ts",   # colour values
@@ -47,7 +48,7 @@ STOP_TOKENS = set(
     Home Insert PageDown PageUp Shift Space Tab Meta Alt Digit Numpad
     KeyA KeyB KeyC KeyD KeyE KeyF KeyG KeyH KeyI KeyJ KeyK KeyL KeyM KeyN KeyO KeyP KeyQ
     KeyR KeyS KeyT KeyU KeyV KeyW KeyX KeyY KeyZ
-    ABCD DOMContentLoaded AbortError MThd MTrk RIFF DARUMA TRACKER Daruma PolyMetatron
+    ABCD DOMContentLoaded AbortError MThd MTrk RIFF DARUMA TAURI Daruma PolyMetatron
     Audio BPM EDO FX GPL LPB OCT STEP MIDI WAV AU VST3 CLAP OK Hz kHz dB ms CPU UI ID
     API JSON HTML CSS SVG PDF URL HTTP HTTPS TLS SHA macOS Windows Linux GitHub Discord
     YouTube Instagram TikTok Reddit
@@ -73,10 +74,10 @@ HELP_GUIDE_LINES = (
 # are UI values (not names). The source literals stay where they are; these are
 # collected here so they reach the catalog.
 EXTRA_KEYS = (
-    "About Daruma",
+    "About Daruma Tauri",
     "Hide Others",
     "Show All",
-    "Quit Daruma",
+    "Quit Daruma Tauri",
     "Clear Lane…",
     "Preferences…",
     "File",
@@ -305,6 +306,8 @@ def keep_key(k: str, maxlen: int = 320) -> bool:
         return False
     if re.search(r"[<>]", k):
         return False
+    if k in STOP_TOKENS or k in ("DARUMA TAURI", "Daruma Tauri"):
+        return False
     if " " not in k:
         if not re.fullmatch(r"[A-Z][A-Za-z]+…?", k):
             return False
@@ -376,7 +379,7 @@ def index_keys() -> set[str]:
     parser.feed((ROOT / "index.html").read_text(encoding="utf-8"))
     keys = {k for k in parser.keys if keep_key(k, 500)}
     # <title> is outside the body parser view: translate it through the same catalog.
-    for t in ("Daruma — microtonal tracker",):
+    for t in ("Daruma Tauri — microtonal tracker",):
         if keep_key(t, 500):
             keys.add(t)
     return keys
@@ -397,7 +400,7 @@ def ts_keys() -> dict[str, set[str]]:
                 k = normalize(renumber_placeholders(html.unescape(frag)))
                 if not k:
                     continue
-                if k in ("Daruma — microtonal tracker",):
+                if k in ("Daruma Tauri — microtonal tracker",):
                     continue
                 if f in TOKEN_SKIP_FILES and " " not in k:
                     continue
@@ -413,6 +416,11 @@ def catalog() -> list[str]:
         keys |= ks
     keys.update(EXTRA_KEYS)
     keys.update(HELP_GUIDE_LINES)
+    # Command names are interface copy shown in the status line and picker, so
+    # collect them directly from the single FX record source. Their prose and
+    # examples stay English like the manual, which is why stepfx.ts is skipped.
+    stepfx = (ROOT / "src" / "stepfx.ts").read_text(encoding="utf-8")
+    keys.update(re.findall(r"^\s{4}name: '([^']+)',$", stepfx, re.MULTILINE))
     return sorted(keys)
 
 

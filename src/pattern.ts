@@ -43,7 +43,7 @@ import {
   transposeNotesInRows,
   type NoteRef,
 } from './blockops';
-import { fxCode, parseFxCode } from './stepfx';
+import { fxCode, parseFxCode, stepFxInfo } from './stepfx';
 import { cellLengthTicks, cellStartTicks, swingTicks } from './timing';
 import { degreeInfo, noteColumns, noteLabel, type Notation, type Tuning } from './tuning';
 
@@ -116,6 +116,8 @@ export interface PatternHost {
   onStatus(msg: string): void;
   onEdited(): void;
   onCursor(): void;
+  /** Open the FX picker for one cell from the FX… button, F1 or a double-click. */
+  onFxPicker?(row: number, track: number): void;
   /** A chord write raised one track's voice count, so the mixer and host follow. */
   onTrackVoices?(track: number, voices: number): void;
   /** The edit step changed from the keyboard, so the toolbar input follows. */
@@ -599,6 +601,7 @@ export class PatternView {
         .catch((err: unknown) => console.warn('script font failed to load', err));
     }
     canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    canvas.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
     window.addEventListener('mouseup', () => {
       if (this.autoDragRow === null) return;
@@ -768,13 +771,13 @@ export class PatternView {
    * anchor follows, so a block started there is one cell rather than a stretch
    * from wherever the cursor used to be.
    */
-  placeCursor(row: number, track: number): void {
+  placeCursor(row: number, track: number, col = 0): void {
     const pat = this.pattern;
     if (!pat) return;
     this.cursor = {
       row: Math.max(0, Math.min(pat.lines - 1, Math.round(row))),
       track: Math.max(0, Math.min(this.tracks - 1, Math.round(track))),
-      col: 0,
+      col: Math.max(0, Math.min(3, Math.round(col))),
     };
     this.anchor = { row: this.cursor.row, track: this.cursor.track };
     this.ensureVisible(this.cursor.row);
@@ -886,6 +889,27 @@ export class PatternView {
     }
     this.draw();
     this.host.onCursor();
+  }
+
+  /** Double-clicking an FX cell opens the picker for that cell. */
+  private onDoubleClick(e: MouseEvent): void {
+    const pat = this.pattern;
+    if (!pat) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (this.host.autoTarget && x >= this.laneX && x < this.laneX + this.autoW) return;
+    if (x < this.leftW || x >= this.leftW + this.tracks * this.trackW) return;
+    const row = this.scroll + Math.floor(y / this.lineH);
+    if (row < 0 || row >= pat.lines) return;
+    const track = Math.max(0, Math.min(this.tracks - 1, Math.floor((x - this.leftW) / this.trackW)));
+    if (this.colAt(x, track) !== 3) return;
+    this.cursor = { row, track, col: 3 };
+    this.anchor = { row, track };
+    this.ensureVisible(row);
+    this.draw();
+    this.host.onCursor();
+    this.host.onFxPicker?.(row, track);
   }
 
   /**
@@ -1575,6 +1599,7 @@ export class PatternView {
         cell.fx = { cmd: code, val: 0 };
         this.afterEdit();
         this.draw();
+        if (!stepFxInfo(code)) this.host.onStatus(`Unused effect FX ${fxCode(code)}`);
         return true;
       }
     }

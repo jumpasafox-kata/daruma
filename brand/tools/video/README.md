@@ -111,7 +111,7 @@ in the vertical format and 900 px in the horizontal format.
 
 1. Start the frontend: `bun run dev` (port 5177).
 2. Start the audio host: `bun run host`, or the installed app's host
-   (`/Applications/Daruma.app/Contents/MacOS/edo-host --serve --port 8766`).
+   (`/Applications/Daruma Tauri.app/Contents/MacOS/edo-host --serve --port 8766`).
 3. Make `playwright-core` importable and give `capture.mjs` a Chrome binary:
    `bun add -d playwright-core` (or set `NODE_PATH`), and `DARUMA_CHROME=/path/to/Chrome`
    if the browser is not in `~/Library/Caches/ms-playwright/chromium-*`.

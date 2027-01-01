@@ -34,6 +34,7 @@ interface Harness {
   status: string[];
   edited: number;
   step: number;
+  fxPicked: Point[];
 }
 
 function makeView(pat: Pattern, configure?: (song: Song) => void): Harness {
@@ -41,6 +42,7 @@ function makeView(pat: Pattern, configure?: (song: Song) => void): Harness {
   song.patterns = [pat];
   configure?.(song);
   const status: string[] = [];
+  const fxPicked: Point[] = [];
   let edited = 0;
   const host = {
     song,
@@ -59,6 +61,9 @@ function makeView(pat: Pattern, configure?: (song: Song) => void): Harness {
       edited += 1;
     },
     onCursor: () => {},
+    onFxPicker: (row: number, track: number) => {
+      fxPicked.push({ row, track });
+    },
     onTrackVoices: (track: number, voices: number) => {
       song.tracks[track]!.voices = voices;
     },
@@ -80,6 +85,7 @@ function makeView(pat: Pattern, configure?: (song: Song) => void): Harness {
     song,
     pat,
     status,
+    fxPicked,
     get edited() {
       return edited;
     },
@@ -270,6 +276,61 @@ function rowNotes(pat: Pattern, track: number): Array<number | null> {
   check('Shift+End selects the range', cursorOf(h).row === 7 && sel.r0 === 2 && sel.r1 === 7 && sel.t0 === 1 && sel.t1 === 1);
   check('Alt+, lowers the edit step', handle(h, { key: ',', code: 'Comma', altKey: true }) && h.step === 0);
   check('edit step stops at zero', handle(h, { key: ',', code: 'Comma', altKey: true }) && h.step === 0);
+}
+
+// FX column typing, reserved codes and the double-click picker target.
+{
+  const pat = makePattern(1, 4, 'fx-typing');
+  const h = makeView(pat);
+  setCursor(h, 0, 0, 3);
+  check('typing G in the FX column starts Low-pass', handle(h, { key: 'G', code: 'KeyG' }) && pat.rows[0]![0]!.fx?.cmd === 0x10 && pat.rows[0]![0]!.fx?.val === 0);
+  handle(h, { key: '4', code: 'Digit4' });
+  handle(h, { key: '0', code: 'Digit0' });
+  check('the two hex digits fill the byte', pat.rows[0]![0]!.fx?.val === 0x40);
+  check('a supported code does not report an unused effect', !h.status.some((s) => s.includes('Unused effect FX')));
+
+  const kpat = makePattern(1, 2, 'fx-reserved');
+  const kh = makeView(kpat);
+  setCursor(kh, 0, 0, 3);
+  check('reserved K is handled', handle(kh, { key: 'K', code: 'KeyK' }));
+  check('reserved K is stored and commits an edit', kpat.rows[0]![0]!.fx?.cmd === 0x14 && kh.edited === 1);
+  check('reserved K reports the unused effect status', kh.status.includes('Unused effect FX K'));
+  handle(kh, { key: '4', code: 'Digit4' });
+  handle(kh, { key: '0', code: 'Digit0' });
+  check('reserved K still takes its hex byte', kpat.rows[0]![0]!.fx?.val === 0x40);
+
+  const fpat = makePattern(1, 2, 'fx-hex');
+  const fh = makeView(fpat);
+  setCursor(fh, 0, 0, 3);
+  handle(fh, { key: '1', code: 'Digit1' });
+  handle(fh, { key: '2', code: 'Digit2' });
+  handle(fh, { key: '0', code: 'Digit0' });
+  check('existing hex FX typing is unchanged', fpat.rows[0]![0]!.fx?.cmd === 1 && fpat.rows[0]![0]!.fx?.val === 0x20);
+}
+{
+  const pat = makePattern(1, 4, 'fx-dbl');
+  const h = makeView(pat);
+  const v = h.view as unknown as Record<string, unknown>;
+  v.canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 300 }) };
+  v.numW = 0;
+  v.chordW = 0;
+  v.autoW = 0;
+  v.noteW = 30;
+  v.instW = 21;
+  v.volW = 21;
+  v.fxW = 28;
+  v.trackW = 100;
+  v.lineH = 19;
+  v.scroll = 0;
+  const dbl = (x: number, y: number): void =>
+    (v.onDoubleClick as (e: unknown) => void).call(h.view, { clientX: x, clientY: y, preventDefault() {} });
+  dbl(80, 5);
+  check('double-clicking an FX cell calls the picker host', h.fxPicked.length === 1 && h.fxPicked[0]!.row === 0 && h.fxPicked[0]!.track === 0);
+  check('double-clicking an FX cell puts the cursor in the FX column', cursorOf(h).row === 0 && cursorOf(h).track === 0 && cursorOf(h).col === 3);
+  dbl(10, 5);
+  check('double-clicking a note cell does not open the FX picker', h.fxPicked.length === 1);
+  dbl(80, 19 * 2 + 5);
+  check('double-clicking a lower FX cell targets that row', h.fxPicked.length === 2 && h.fxPicked[1]!.row === 2);
 }
 
 // The maps exist and list the new shortcuts the editor handles.

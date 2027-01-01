@@ -23,6 +23,8 @@ const VOICES: usize = 16;
 /// auditions out of 0..16 is what stops a song track's fader, mute or solo from
 /// reaching a controller or the chord wheel.
 pub const MAX_TRACK: usize = 20;
+/// First clip lane: tracker tracks are below this and carry sample commands.
+pub const CLIP_TRACK: usize = 17;
 /// The song's return buses: the summed sends of every track, each through one
 /// filter and back into the mix.
 pub const MAX_RETURN: usize = 4;
@@ -1639,6 +1641,14 @@ struct Voice {
     /// end independently.
     note_gate: u64,
     hz: f32,
+    /// Portamento start and target, interpolated in log frequency over
+    /// `glide_total` frames. `glide_total` is 0 when no glide is running.
+    hz_start: f32,
+    hz_target: f32,
+    glide_left: f32,
+    glide_total: f32,
+    /// A sample's read step at the target pitch; a glide scales it.
+    base_step: f32,
     vel: f32,
     /// A live level for this note from the sequencer's volume column or a step
     /// effect, relative to the velocity it started with. 1 is the note as it
@@ -1722,6 +1732,11 @@ impl Voice {
             trk: 0,
             note_gate: 0,
             hz: 440.0,
+            hz_start: 440.0,
+            hz_target: 440.0,
+            glide_left: 0.0,
+            glide_total: 0.0,
+            base_step: 0.0,
             vel: 0.0,
             vol_scale: 1.0,
             phase: 0.0,
@@ -2040,6 +2055,25 @@ pub struct Synth {
     /// releases the one before it. Above that the track holds a chord, and a new
     /// note past the limit releases the oldest.
     track_voices: [usize; MAX_TRACK],
+    /// A track whose sounding instrument is monophonic holds one voice.
+    track_mono: [bool; MAX_TRACK],
+    /// The last target pitch a track played in this instrument, for glide
+    /// when the previous voice has already ended.
+    last_hz: [f32; MAX_TRACK],
+    /// Per-track pitch offset from the sequencer's slide, arpeggio and detune
+    /// effects, in cents. Applied to every voice of that track at block rate.
+    track_cents: [f32; MAX_TRACK],
+    /// Per-track vibrato as (speed, depth), and each track's LFO phase.
+    track_vib: [(f32, f32); MAX_TRACK],
+    track_lfo: [f32; MAX_TRACK],
+    /// Per-track pan, 0 left to 1 right, applied where this sums a track's
+    /// voices so a pan command reaches the notes already sounding. `track_pan_on`
+    /// keeps a bare Synth (tests, direct callers) unpanned until a pan arrives.
+    track_pan: [f32; MAX_TRACK],
+    track_pan_on: [bool; MAX_TRACK],
+    /// A sample-window command or lane that moves this instrument's future
+    /// notes as well as the voices it is holding. Cleared at transport start.
+    window_override: Option<SampleWindow>,
     /// The instrument's modulation matrix, as the UI last sent it.
     mod_spec: ModSpec,
     /// One-pole coefficient that smooths the level and send depths per sample.
@@ -2083,6 +2117,14 @@ impl Synth {
             dc_r,
             track_gain: [1.0; MAX_TRACK],
             track_voices: [1; MAX_TRACK],
+            track_mono: [false; MAX_TRACK],
+            last_hz: [0.0; MAX_TRACK],
+            track_cents: [0.0; MAX_TRACK],
+            track_vib: [(0.0, 0.0); MAX_TRACK],
+            track_lfo: [0.0; MAX_TRACK],
+            track_pan: [0.5; MAX_TRACK],
+            track_pan_on: [false; MAX_TRACK],
+            window_override: None,
             mod_spec: ModSpec::default(),
             mod_smooth: 1.0 - (-1.0 / (0.004 * sr)).exp(),
             send_level: [[0.0; MAX_RETURN]; MAX_TRACK],
@@ -2157,14 +2199,44 @@ impl Synth {
     }
 
     /// A window move from a lane or a command byte: every sample voice this
-    /// instrument is holding follows it now.
+    /// instrument is holding follows it now, and its future notes start there.
     pub fn set_window(&mut self, win: SampleWindow) {
+        let win = win.clamped();
+        self.window_override = Some(win);
         let sr = self.sr;
         for v in self.voices.iter_mut() {
-            if v.active && v.src {
+            // Clips carry their own window and keep it, like their note launch.
+            if v.active && v.src && v.trk < CLIP_TRACK {
                 v.set_window(win, sr);
             }
         }
+    }
+
+    pub fn window_override(&self) -> Option<SampleWindow> {
+        self.window_override
+    }
+
+    pub fn clear_window_override(&mut self) {
+        self.window_override = None;
+    }
+
+    /// Set one track's pan, 0 left to 1 right. Every voice of that track,
+    /// sounding now or started later, follows it.
+    pub fn set_track_pan(&mut self, trk: usize, pan: f32) {
+        if let Some(p) = self.track_pan.get_mut(trk) {
+            *p = if pan.is_finite() { pan.clamp(0.0, 1.0) } else { 0.5 };
+        }
+        if let Some(on) = self.track_pan_on.get_mut(trk) {
+            *on = true;
+        }
+    }
+
+    /// Set the default pan of every track, used when an instrument loads its
+    /// own pan and until a track gets a pan of its own.
+    pub fn set_all_track_pan(&mut self, pan: f32) {
+        let p = if pan.is_finite() { pan.clamp(0.0, 1.0) } else { 0.5 };
+        self.track_pan = [p; MAX_TRACK];
+        self.track_pan_on = [true; MAX_TRACK];
     }
 
     pub fn active(&self) -> bool {
@@ -2201,6 +2273,8 @@ impl Synth {
         &mut self,
         idx: usize,
         hz: f32,
+        start_hz: f32,
+        glide: f32,
         vel: f32,
         filt: Option<FilterChain>,
         trk: usize,
@@ -2212,7 +2286,16 @@ impl Synth {
         let v = &mut self.voices[idx];
         v.active = true;
         v.trk = trk;
-        v.hz = hz;
+        v.hz = start_hz;
+        v.hz_start = start_hz;
+        v.hz_target = hz;
+        v.glide_total = if glide > 0.5 && (start_hz - hz).abs() > 0.0001 {
+            glide
+        } else {
+            0.0
+        };
+        v.glide_left = v.glide_total;
+        v.base_step = 0.0;
         v.vel = vel;
         v.vol_scale = 1.0;
         v.phase = 0.0;
@@ -2280,20 +2363,65 @@ impl Synth {
         gate: u64,
         amp_cut: Option<f32>,
     ) {
+        self.note_on_gated_cut_glide(hz, vel, filt, trk, gate, amp_cut, 0.0);
+    }
+
+    /// The pitch a gliding note starts from: the newest sounding voice on the
+    /// track, or the last pitch the track played in this instrument. Without a
+    /// previous pitch the note starts at its target.
+    fn glide_start(&self, trk: usize, target: f32, glide: f32) -> f32 {
+        if glide <= 0.5 || trk >= MAX_TRACK {
+            return target;
+        }
+        let mut best_age = 0u64;
+        let mut prev = 0.0f32;
+        for v in self.voices.iter() {
+            if v.active && v.trk == trk && v.stage < 3 && v.age >= best_age {
+                best_age = v.age;
+                prev = v.hz;
+            }
+        }
+        if prev <= 0.0 {
+            prev = self.last_hz.get(trk).copied().unwrap_or(0.0);
+        }
+        if prev > 0.0 && prev.is_finite() {
+            prev
+        } else {
+            target
+        }
+    }
+
+    /// A gated note that glides from the track's previous pitch to `hz` over
+    /// `glide` frames.
+    pub fn note_on_gated_cut_glide(
+        &mut self,
+        hz: f32,
+        vel: f32,
+        filt: Option<FilterChain>,
+        trk: usize,
+        gate: u64,
+        amp_cut: Option<f32>,
+        glide: f32,
+    ) {
+        let glide = if glide.is_finite() { glide.max(0.0) } else { 0.0 };
+        let start_hz = self.glide_start(trk, hz, glide);
         let idx = self.claim_voice();
         self.limit_track(trk, idx);
-        self.start_voice(idx, hz, vel, filt, trk, gate, amp_cut);
+        self.start_voice(idx, hz, start_hz, glide, vel, filt, trk, gate, amp_cut);
+        if trk < MAX_TRACK {
+            self.last_hz[trk] = hz;
+        }
         let (model, vector, sr) = (self.model, self.vector, self.sr);
         if let Some(vector) = vector {
             let note = self.voices[idx]
                 .vector
                 .get_or_insert_with(|| Box::new(VectorNote::new(sr, vector)));
-            note.restart(hz, vector);
+            note.restart(start_hz, vector);
         } else {
             let note = self.voices[idx]
                 .plaits
                 .get_or_insert_with(|| Box::new(PlaitsNote::new(sr, model)));
-            note.restart(hz, model);
+            note.restart(start_hz, model);
         }
     }
 
@@ -2364,6 +2492,14 @@ impl Synth {
         }
     }
 
+    /// A monophonic instrument keeps one voice on its track, whatever the
+    /// track's voice count is.
+    pub fn set_track_mono(&mut self, trk: usize, mono: bool) {
+        if let Some(slot) = self.track_mono.get_mut(trk) {
+            *slot = mono;
+        }
+    }
+
     /// Notes a track is holding, counting neither `keep` nor voices already in
     /// release — a releasing voice no longer occupies the track, which is what
     /// lets a new note land in its place.
@@ -2384,7 +2520,11 @@ impl Synth {
     /// note that is being retriggered, so without this the sustain of a whole run
     /// stacked up into a chord on a mono track.
     fn limit_track(&mut self, trk: usize, keep: usize) {
-        let limit = self.track_voices.get(trk).copied().unwrap_or(1).max(1);
+        let limit = if self.track_mono.get(trk).copied().unwrap_or(false) {
+            1
+        } else {
+            self.track_voices.get(trk).copied().unwrap_or(1).max(1)
+        };
         let mut holding = self.track_holding(trk, keep);
         while holding >= limit {
             let mut oldest = usize::MAX;
@@ -2463,11 +2603,39 @@ impl Synth {
         gate: u64,
         amp_cut: Option<f32>,
     ) {
+        self.note_on_sample_gated_cut_glide(
+            hz, vel, filt, spec, sample, trk, gate, amp_cut, 0.0,
+        );
+    }
+
+    /// A sample note that glides over `glide` frames by scaling its read step.
+    pub fn note_on_sample_gated_cut_glide(
+        &mut self,
+        hz: f32,
+        vel: f32,
+        filt: Option<FilterChain>,
+        spec: &SampleSpec,
+        sample: Option<Arc<SampleBuf>>,
+        trk: usize,
+        gate: u64,
+        amp_cut: Option<f32>,
+        glide: f32,
+    ) {
+        let glide = if glide.is_finite() { glide.max(0.0) } else { 0.0 };
+        let start_hz = self.glide_start(trk, hz, glide);
         let idx = self.claim_voice();
         self.limit_track(trk, idx);
-        self.start_voice(idx, hz, vel, filt, trk, gate, amp_cut);
+        self.start_voice(idx, hz, start_hz, glide, vel, filt, trk, gate, amp_cut);
+        if trk < MAX_TRACK {
+            self.last_hz[trk] = hz;
+        }
         let sr = self.sr;
         self.voices[idx].start_sample(spec, sample, sr);
+        self.voices[idx].base_step = self.voices[idx].step;
+        let target = self.voices[idx].hz_target;
+        if target > 0.0 {
+            self.voices[idx].step *= self.voices[idx].hz / target;
+        }
     }
 
     pub fn release_all(&mut self) {
@@ -2480,6 +2648,10 @@ impl Synth {
 
     pub fn kill_all(&mut self) {
         self.delays.clear();
+        self.last_hz = [0.0; MAX_TRACK];
+        self.track_cents = [0.0; MAX_TRACK];
+        self.track_vib = [(0.0, 0.0); MAX_TRACK];
+        self.track_lfo = [0.0; MAX_TRACK];
         for v in self.voices.iter_mut() {
             v.active = false;
             v.env = 0.0;
@@ -2554,6 +2726,30 @@ impl Synth {
                 duck.gain = gain;
                 duck
             });
+        }
+    }
+
+    /// Pitch offset for one track, from FX 1/2/0/E. The voice keeps its own
+    /// target pitch; the offset multiplies it when the block renders, so a
+    /// slide moves the note that is already sounding.
+    pub fn set_track_bend(&mut self, trk: usize, cents: f32) {
+        if let Some(slot) = self.track_cents.get_mut(trk) {
+            *slot = if cents.is_finite() { cents } else { 0.0 };
+        }
+    }
+
+    /// Vibrato for one track, as FX 4xy asks for. A zero depth stops the LFO
+    /// and returns its phase to the top.
+    pub fn set_track_vib(&mut self, trk: usize, speed: f32, depth: f32) {
+        if let Some(slot) = self.track_vib.get_mut(trk) {
+            let s = if speed.is_finite() { speed.max(0.0) } else { 0.0 };
+            let d = if depth.is_finite() { depth.max(0.0) } else { 0.0 };
+            *slot = (s, d);
+        }
+        if let Some(phase) = self.track_lfo.get_mut(trk) {
+            if !(depth > 0.0) {
+                *phase = 0.0;
+            }
         }
     }
 
@@ -2698,11 +2894,69 @@ impl Synth {
         let (base_cutoff, base_res) = (self.amp.cutoff, self.amp.res);
         let model = self.model;
         let spec = &self.mod_spec;
+        // Track-level pitch effects: one multiplier per track for the whole
+        // block, and the vibrato phase advanced by the block's own time.
+        let mut track_pitch = [1.0f32; MAX_TRACK];
+        let mut track_pan_gains = [(1.0f32, 1.0f32); MAX_TRACK];
+        for trk in 0..MAX_TRACK {
+            if self.track_pan_on[trk] {
+                let p = self.track_pan[trk].clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2;
+                track_pan_gains[trk] = (p.cos(), p.sin());
+            }
+            let (speed, depth) = self.track_vib[trk];
+            let mut cents = self.track_cents[trk];
+            if depth > 0.0 {
+                let phase = self.track_lfo[trk] + speed * frames as f32 / self.sr;
+                self.track_lfo[trk] = phase - phase.floor();
+                cents += (self.track_lfo[trk] * std::f32::consts::TAU).sin() * depth;
+            }
+            if cents != 0.0 && cents.is_finite() {
+                track_pitch[trk] = 2.0f32.powf(cents / 1200.0);
+            }
+        }
         self.delays.begin(frames);
         let delays = &mut self.delays;
         for v in self.voices.iter_mut() {
             if !v.active {
                 continue;
+            }
+            if v.glide_left > 0.0 && v.glide_total > 0.0 {
+                let remaining = (v.glide_left - frames as f32).max(0.0);
+                let progress = 1.0 - remaining / v.glide_total;
+                let ratio = (v.hz_target / v.hz_start).max(1e-6);
+                v.hz = if remaining <= 0.0 {
+                    v.hz_target
+                } else {
+                    v.hz_start * ratio.powf(progress)
+                };
+                v.glide_left = remaining;
+                let vector = v.vector.is_some();
+                if !vector {
+                    if let Some(p) = v.plaits.as_mut() {
+                        p.set_pitch(v.hz);
+                    }
+                }
+                if let Some(note) = v.vector.as_mut() {
+                    note.set_pitch(v.hz);
+                }
+                if v.smp.is_some() && v.hz_target > 0.0 {
+                    v.step = v.base_step * v.hz / v.hz_target;
+                }
+            }
+            // Track bend and vibrato multiply the voice's current pitch,
+            // including any glide in progress. The oscillator, vector figure
+            // and sample read step all follow the same effective frequency.
+            let mul = track_pitch[v.trk.min(MAX_TRACK - 1)];
+            let eff_hz = v.hz * mul;
+            if v.vector.is_some() {
+                if let Some(note) = v.vector.as_mut() {
+                    note.set_pitch(eff_hz);
+                }
+            } else if let Some(p) = v.plaits.as_mut() {
+                p.set_pitch(eff_hz);
+            }
+            if v.smp.is_some() && v.hz_target > 0.0 {
+                v.step = v.base_step * eff_hz / v.hz_target;
             }
             let mut vals = [0.0f32; MOD_SRC_COUNT];
             let lfo2_oct = v.mods.lfo2_oct;
@@ -2798,7 +3052,7 @@ impl Synth {
                 out.start.clamp(-1.0, 1.0),
                 out.end.clamp(-1.0, 1.0),
             );
-            let hz = v.hz;
+            let hz = eff_hz;
             for stage in v.stages.iter_mut() {
                 stage.retune(self.sr, frames, hz);
             }
@@ -2897,10 +3151,9 @@ impl Synth {
                     let sm = self.mod_smooth;
                     v.mods.level += (v.mods.level_target - v.mods.level) * sm;
                     let tr = v.trk.min(MAX_TRACK - 1);
-                    let xl = out_l * v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
-                    let xr = out_r * v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
-                    l += xl;
-                    r += xr;
+                    let level = v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
+                    let xl = out_l * level;
+                    let xr = out_r * level;
                     if tapped {
                         let mono = (xl + xr) * 0.5;
                         for ret in 0..MAX_RETURN {
@@ -2915,6 +3168,9 @@ impl Synth {
                             }
                         }
                     }
+                    let (pl, pr) = track_pan_gains[tr];
+                    l += xl * pl;
+                    r += xr * pr;
                     continue;
                 }
                 // A sample voice reads its buffer; an oscillator voice runs its
@@ -2973,8 +3229,6 @@ impl Synth {
                 let level = v.env * v.vel * v.vol_scale * 0.22 * fader[tr] * v.mods.level;
                 let xl = out_l * level;
                 let xr = out_r * level;
-                l += xl;
-                r += xr;
                 // Sends are post-fader and mono: the return decides where the
                 // copy sits, so the track's own pan is not carried along.
                 if tapped {
@@ -2991,6 +3245,9 @@ impl Synth {
                         }
                     }
                 }
+                let (pl, pr) = track_pan_gains[tr];
+                l += xl * pl;
+                r += xr * pr;
             }
             out_l[i] = l;
             out_r[i] = r;
@@ -3138,6 +3395,45 @@ impl ChainRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_glide_ramps_from_the_previous_pitch_to_the_target() {
+        let mut s = Synth::new(48_000.0);
+        let mut l = vec![0.0f32; 256];
+        let mut r = vec![0.0f32; 256];
+        s.note_on(220.0, 1.0, None, 0);
+        s.render(256, &mut l, &mut r);
+        s.note_on_gated_cut_glide(440.0, 1.0, None, 0, 0, None, 2400.0);
+        let idx = (0..VOICES)
+            .find(|&i| s.voices[i].active && s.voices[i].glide_total > 0.0)
+            .expect("the gliding voice");
+        assert!((s.voices[idx].hz - 220.0).abs() < 0.01);
+        s.render(256, &mut l, &mut r);
+        let mid = s.voices[idx].hz;
+        assert!(mid > 230.0 && mid < 430.0, "mid-flight pitch {mid}");
+        for _ in 0..12 {
+            s.render(256, &mut l, &mut r);
+        }
+        assert!(
+            (s.voices[idx].hz - 440.0).abs() < 0.01,
+            "settled at {}",
+            s.voices[idx].hz
+        );
+        assert_eq!(s.voices[idx].glide_left, 0.0);
+    }
+
+    #[test]
+    fn a_mono_instrument_holds_one_voice_on_its_track() {
+        let mut s = Synth::new(48_000.0);
+        s.set_track_voices(0, 8);
+        s.note_on(220.0, 1.0, None, 0);
+        s.set_track_mono(0, true);
+        s.note_on(330.0, 1.0, None, 0);
+        let holding = (0..VOICES)
+            .filter(|&i| s.voices[i].active && s.voices[i].trk == 0 && s.voices[i].stage < 3)
+            .count();
+        assert_eq!(holding, 1, "mono track held {holding} voices");
+    }
 
     /// A note replacing another on the same track leaves one note holding the
     /// track and the old one releasing; a note on another track is untouched.
@@ -4070,6 +4366,66 @@ mod tests {
     }
 
     #[test]
+    fn track_bend_and_vibrato_move_the_built_in_voice() {
+        let sine = InstModel {
+            engine: 13,
+            harmonics: 0.0,
+            timbre: 0.0,
+            morph: 0.0,
+            aux: 0.0,
+            decay: 0.5,
+            colour: 0.5,
+        };
+        let run = |bend: f32, vib: Option<(f32, f32)>| -> Vec<f32> {
+            let mut s = Synth::new(SR);
+            s.set_model(sine);
+            s.set_amp(AmpSpec {
+                a: 0.001,
+                d: 0.01,
+                s: 1.0,
+                r: 3.0,
+                cutoff: 16_000.0,
+                res: 0.0,
+            });
+            s.note_on(440.0, 1.0, None, 0);
+            s.set_track_bend(0, bend);
+            if let Some((speed, depth)) = vib {
+                s.set_track_vib(0, speed, depth);
+            }
+            let mut out = Vec::new();
+            let (mut l, mut r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+            for _ in 0..80 {
+                s.render(256, &mut l, &mut r);
+                out.extend_from_slice(&l);
+            }
+            out
+        };
+        let base = run(0.0, None);
+        let fb = freq_of(&base[4096..]);
+        assert!((fb - 440.0).abs() < 15.0, "base pitch {fb}");
+        let up = run(700.0, None);
+        let fu = freq_of(&up[4096..]);
+        let want_up = 440.0 * 2.0f32.powf(700.0 / 1200.0);
+        assert!((fu - want_up).abs() < want_up * 0.05, "bent up {fu} want {want_up}");
+        let down = run(-700.0, None);
+        let fd = freq_of(&down[4096..]);
+        let want_down = 440.0 * 2.0f32.powf(-700.0 / 1200.0);
+        assert!((fd - want_down).abs() < want_down * 0.05, "bent down {fd} want {want_down}");
+        // Vibrato swings the same voice around A440 while the note holds.
+        let vib = run(0.0, Some((8.0, 100.0)));
+        let (mut lo, mut hi) = (f32::INFINITY, 0.0f32);
+        let w = 4096usize;
+        let mut i = 4096usize;
+        while i + w <= vib.len() {
+            let f = freq_of(&vib[i..i + w]);
+            lo = lo.min(f);
+            hi = hi.max(f);
+            i += 2048;
+        }
+        assert!(hi - lo > 15.0, "vibrato stayed flat at {lo}..{hi} Hz");
+    }
+
+    #[test]
     fn a_track_step_filter_reaches_only_its_track() {
         let mut s = Synth::new(48_000.0);
         s.note_on(4_000.0, 1.0, None, 0);
@@ -4838,6 +5194,36 @@ mod tests {
         assert!(
             rms_all(&after) > 0.05,
             "the held note ignored the window move: {:.4}",
+            rms_all(&after)
+        );
+    }
+
+    #[test]
+    fn a_live_window_move_leaves_clip_lane_voices_alone() {
+        let frames = 4800;
+        let mut synth = Synth::new(SR);
+        synth.note_on_sample(
+            440.0,
+            1.0,
+            None,
+            &spec(1.0, frames, None),
+            Some(half_silent(frames)),
+            CLIP_TRACK + 1,
+        );
+        let mut l = vec![0.0f32; 256];
+        let mut r = vec![0.0f32; 256];
+        for _ in 0..2 {
+            synth.render(256, &mut l, &mut r);
+        }
+        synth.set_window(frames_window(2400.0, 4800.0, frames as f32));
+        let mut after = Vec::new();
+        for _ in 0..2 {
+            synth.render(256, &mut l, &mut r);
+            after.extend_from_slice(&l);
+        }
+        assert!(
+            rms_all(&after) < 0.001,
+            "a clip voice followed the tracker window move: {:.4}",
             rms_all(&after)
         );
     }

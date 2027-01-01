@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Daruma
+Name=Daruma Tauri
 Comment=Microtonal tracker with native plugin hosting
 Exec=daruma %F
 Icon=com.roseaudio.daruma

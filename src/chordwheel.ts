@@ -93,6 +93,8 @@ export class ChordWheel {
   private holdOn = false;
   /** The shape id currently latched by Hold, or null. */
   private heldId: string | null = null;
+  /** The shape id nearest the keys selected in Snail Keys or Piano Keys, or null. */
+  private linkedId: string | null = null;
   /** A short note in the panel, such as who took the shared sound voices. */
   private notice = '';
   private noticeTimer = 0;
@@ -186,6 +188,8 @@ export class ChordWheel {
       openLibrary: () => void;
       /** Fit Chordomat and Snail Keys inside the screen. */
       fit: () => void;
+      /** The linked selection changed in Snail Keys or Piano Keys; refresh every picker. */
+      linksChanged?: () => void;
     },
   ) {
     this.el = document.createElement('div');
@@ -482,6 +486,25 @@ export class ChordWheel {
     this.draw();
   }
 
+  /** The shape the wheel shows: the hovered slot, else the held shape while Hold is on, else the chosen one. */
+  private focusSlotId(): string | null {
+    return this.slots[this.hover]?.id ?? (this.holdOn ? this.heldId : null) ?? this.current()?.id ?? null;
+  }
+
+  /** The chord this window shows now, for the linked keys in Snail Keys and Piano Keys. */
+  focusChord(): ResolvedChord | null {
+    if (!this.open) return null;
+    const id = this.focusSlotId();
+    return id ? this.resolve(id) : null;
+  }
+
+  /** Mark the shape matching the keys selected in the other pickers, or clear it. */
+  setLinked(id: string | null): void {
+    if (id === this.linkedId) return;
+    this.linkedId = id;
+    if (this.open) this.draw();
+  }
+
   /**
    * Release any held sound and turn Hold off; Stop or another picker calls this.
    * With `by`, a short note says which picker took the shared sound voices
@@ -681,6 +704,7 @@ export class ChordWheel {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.opts.linksChanged?.();
   }
 
   get isOpen(): boolean {
@@ -834,6 +858,7 @@ export class ChordWheel {
       const isSel = slot.id === selected;
       const isHover = i === this.hover;
       const isHeld = this.holdOn && slot.id !== null && slot.id === this.heldId;
+      const isLinked = slot.id !== null && slot.id === this.linkedId;
       const shape = slot.id ? (shapes.get(slot.id)?.shape ?? null) : null;
       const isBroken = slot.id !== null && unspellable.has(slot.id);
       ctx.beginPath();
@@ -852,6 +877,17 @@ export class ChordWheel {
         ctx.strokeStyle = accent2;
         ctx.lineWidth = 2;
         ctx.stroke();
+      }
+      if (isLinked) {
+        // A dashed outer ring marks the shape nearest the keys selected in
+        // Snail Keys or Piano Keys.
+        ctx.beginPath();
+        ctx.arc(slot.cx, slot.cy, SLOT + 10, 0, Math.PI * 2);
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = accent2;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       if (shape) {
@@ -874,7 +910,7 @@ export class ChordWheel {
         ctx.fillText('—', slot.cx, slot.cy - 3);
       }
 
-      ctx.fillStyle = isSel ? panel : isHover ? text : isHeld ? accent2 : dim;
+      ctx.fillStyle = isSel ? panel : isHover ? text : isHeld || isLinked ? accent2 : dim;
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -883,7 +919,7 @@ export class ChordWheel {
 
     // Centre: the figure of the shape under the pointer, else the held shape,
     // else the chosen one.
-    const focusId = this.slots[this.hover]?.id ?? (this.holdOn ? this.heldId : null) ?? selected;
+    const focusId = this.focusSlotId();
     const focus = focusId ? (shapes.get(focusId)?.shape ?? null) : null;
     const fixed = [...CHORDS.map((c) => c.id)].filter((id) => broken(id)).length;
     const canScale = shapes.get(SCALE_CHORD_ID) !== null;
@@ -902,6 +938,7 @@ export class ChordWheel {
       ctx.fillText('no chord', CENTER, CENTER);
     }
     this.showInfo(focus, focusId ? (shapes.get(focusId)?.root ?? 0) : 0);
+    this.opts.linksChanged?.();
   }
 }
 

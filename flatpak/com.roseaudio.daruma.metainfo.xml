@@ -3,14 +3,14 @@
   <id>com.roseaudio.daruma</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-proprietary</project_license>
-  <name>Daruma</name>
+  <name>Daruma Tauri</name>
   <summary>Microtonal tracker with native plugin hosting</summary>
   <developer id="com.roseaudio">
     <name>Rose Audio</name>
   </developer>
   <description>
     <p>
-      Daruma is a microtonal tracker with any-EDO tuning. It has a pattern-based
+      Daruma Tauri is a microtonal tracker with any-EDO tuning. It has a pattern-based
       sequencer, a piano roll, a chord library and native CLAP plugin hosting.
     </p>
     <p>
@@ -34,7 +34,7 @@
     <release version="0.3.1" date="2026-12-27">
       <description>
         <p>
-          Adds the Guide keyboard map to Daruma Native, with Mac and PC
+          Adds the Guide keyboard map to Daruma Rusty, with Mac and PC
           layouts, and block selection, clipboard, duplicate and transform
           keys on the Pattern tab.
         </p>

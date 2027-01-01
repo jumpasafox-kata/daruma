@@ -38,13 +38,16 @@ colours, the distribution decision still to be made, and the conventions that bi
   Finder, and `src-tauri`'s `dock_tests` fails if either file stops being the 1024 px
   icon art. Tauri 2 has no app-icon setter of its own — the command makes the same
   AppKit call Tauri makes for the development icon, on the main thread.
-- **The icon is laid out on the macOS grid.** With no plate, the doll has to fill the
-  shape box himself: `icon_art()` maps his silhouette (`ART_BOX`, antenna to feet)
-  onto the 824-of-1024 box (`ICON_BOX`), which is what makes him read at a plate's
-  size in the Dock. `ICON_RAISE` lifts him 14 px so the contact shadow stays inside
-  the canvas. Change the artwork's geometry and `ART_BOX` has to follow — the layout
-  is measured from `EGG`, not eyeballed. The marks are **not** on this grid and must
-  not be: they are drawn at their own size in the window and the sheets.
+- **The icons are laid out on the macOS grid, enlarged for the Dock.** With no plate,
+  each mascot fills the shape box himself. All three bundle icons (Daruma, Daruma B-type,
+  Daruma Rusty) use `ICON_BOX = (20, 20, 1004, 1004)` — a 984 px box with 20 px of
+  canvas margin — because the older 824-of-1024 box looked small beside full-bleed
+  Dock tiles. `icon_art()` maps each theme's silhouette (`ART_BOX` for Daruma and
+  Daruma B-type, `RUSTY_ART_BOX` for the crab) into that box, applies `ICON_RAISE = 6.0`,
+  and drops the loose ground shadow (`shadow=False`) only for bundle icons. Change
+  the artwork's geometry and the theme's art box has to follow — the layout is
+  measured from the artwork, not eyeballed. The marks are **not** on this grid and
+  must not be: they are drawn at their own size in the window and the sheets.
 - `brand/tools/build.py` is the only source of truth for the artwork. Edit the Python,
   never the generated SVGs or PNGs.
 - `inspiration/` is Iconfactory freeware (Amora etc.), reference only. **Never ship

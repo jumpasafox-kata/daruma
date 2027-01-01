@@ -45,9 +45,12 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-deb=${1:-src-tauri/target/release/bundle/deb/Daruma_${version}_${arch}.deb}
-if [ ! -f "$deb" ]; then
-  echo "check-linux-package: no package at $deb" >&2
+deb=${1:-}
+if [ -z "$deb" ]; then
+  deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' 2>/dev/null | head -n 1)
+fi
+if [ -z "$deb" ] || [ ! -f "$deb" ]; then
+  echo "check-linux-package: no package found in src-tauri/target/release/bundle/deb" >&2
   echo "check-linux-package: build it with 'bun run app:build:linux'" >&2
   exit 1
 fi
@@ -56,13 +59,14 @@ deb=$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")
 field() { dpkg-deb --field "$deb" "$1"; }
 
 echo "checking $deb"
-[ "$(field Package)" = "daruma" ] && ok "package name daruma" || bad "package name is $(field Package)"
+[ "$(field Package)" = "daruma-tauri" ] && ok "package name daruma-tauri" || bad "package name is $(field Package)"
 [ "$(field Version)" = "$version" ] && ok "version $version" || bad "version is $(field Version), expected $version"
 [ "$(field Architecture)" = "$arch" ] && ok "architecture $arch" || bad "architecture is $(field Architecture), expected $arch"
 [ "$(field Section)" = "sound" ] && ok "section sound" || bad "section is $(field Section)"
-[ "$(basename "$deb")" = "Daruma_${version}_${arch}.deb" ] \
-  && ok "file name matches the package" \
-  || bad "file name is $(basename "$deb"), expected Daruma_${version}_${arch}.deb"
+case "$(basename "$deb")" in
+  *_"${version}"_"${arch}".deb) ok "file name matches the package" ;;
+  *) bad "file name is $(basename "$deb"), expected version $version and arch $arch" ;;
+esac
 
 # The sidecar's runtime libraries plus Tauri's WebKit/GTK dependencies. Keep
 # this list in sync with src-tauri/tauri.linux.conf.json and Tauri's defaults.
@@ -118,9 +122,9 @@ check_elf() {
 app="$tmp/root/usr/bin/daruma"
 sidecar="$tmp/root/usr/bin/edo-host"
 winehost="$tmp/root/usr/bin/edo-host-wine.exe"
-asset="$tmp/root/usr/lib/Daruma/gstreamer-1.0/libgsttauriasset.so"
-desktop="$tmp/root/usr/share/applications/Daruma.desktop"
-icon512="$tmp/root/usr/share/icons/hicolor/512x512/apps/daruma.png"
+asset=$(find "$tmp/root/usr/lib" -path '*/gstreamer-1.0/libgsttauriasset.so' 2>/dev/null | head -n 1)
+desktop=$(find "$tmp/root/usr/share/applications" -maxdepth 1 -name '*.desktop' 2>/dev/null | head -n 1)
+icon512=$(find "$tmp/root/usr/share/icons/hicolor/512x512/apps" -maxdepth 1 -name '*.png' 2>/dev/null | head -n 1)
 
 check_elf "$app"
 check_elf "$sidecar"
@@ -137,10 +141,10 @@ if [ -f "$winehost" ]; then
 else
   bad "missing usr/bin/edo-host-wine.exe"
 fi
-[ -f "$desktop" ] && ok "desktop entry is present" || bad "desktop entry is missing"
-[ -f "$icon512" ] && ok "512 px icon is present" || bad "512 px icon is missing"
+[ -n "$desktop" ] && [ -f "$desktop" ] && ok "desktop entry is present" || bad "desktop entry is missing"
+[ -n "$icon512" ] && [ -f "$icon512" ] && ok "512 px icon is present" || bad "512 px icon is missing"
 
-icon_count=$(find "$tmp/root/usr/share/icons/hicolor" -path '*/apps/daruma.png' 2>/dev/null | wc -l | tr -d ' ')
+icon_count=$(find "$tmp/root/usr/share/icons/hicolor" -path '*/apps/*.png' 2>/dev/null | wc -l | tr -d ' ')
 case "$icon_count" in
   ''|*[!0-9]*) bad "could not count the icons" ;;
   *)
@@ -168,9 +172,10 @@ check_needed "$app" libsoup-3.0.so.0
 check_needed "$sidecar" libX11.so.6
 check_needed "$sidecar" libasound.so.2
 
-if [ -f "$desktop" ]; then
+if [ -n "$desktop" ] && [ -f "$desktop" ]; then
+  grep -q '^Name=Daruma Tauri$' "$desktop" && ok "desktop Name=Daruma Tauri" || bad "desktop Name is missing"
   grep -q '^Exec=daruma' "$desktop" && ok "desktop Exec=daruma" || bad "desktop Exec is missing"
-  grep -q '^Icon=daruma' "$desktop" && ok "desktop Icon=daruma" || bad "desktop Icon is missing"
+  grep -q '^Icon=' "$desktop" && ok "desktop Icon is set" || bad "desktop Icon is missing"
   grep -q '^MimeType=.*application/x-daruma-project' "$desktop" \
     && ok "desktop declares the project MIME type" \
     || bad "desktop does not declare the project MIME type"

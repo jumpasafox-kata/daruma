@@ -278,9 +278,9 @@ fn build_menu() -> BuiltMenu {
     };
 
     let about = PredefinedMenuItem::about(
-        Some(&tr("About Daruma")),
+        Some(&tr("About Daruma Rusty")),
         Some(AboutMetadata {
-            name: Some("Daruma Native".into()),
+            name: Some("Daruma Rusty".into()),
             version: Some(env!("CARGO_PKG_VERSION").into()),
             credits: Some("Microtonal tracker sequencer · GPL-3.0-or-later".into()),
             ..Default::default()
@@ -290,9 +290,9 @@ fn build_menu() -> BuiltMenu {
     let hide = PredefinedMenuItem::hide(Some(&tr("Hide")));
     let hide_others = PredefinedMenuItem::hide_others(Some(&tr("Hide Others")));
     let show_all = PredefinedMenuItem::show_all(Some(&tr("Show All")));
-    let quit = PredefinedMenuItem::quit(Some(&tr("Quit Daruma")));
+    let quit = PredefinedMenuItem::quit(Some(&tr("Quit Daruma Rusty")));
     let app_menu = Submenu::with_items(
-        "Daruma Native",
+        "Daruma Rusty",
         true,
         &[
             &about,
@@ -312,7 +312,7 @@ fn build_menu() -> BuiltMenu {
         &tr("File"),
         true,
         &[
-            &item(MenuAction::NewProject, "New Project", cmd(Code::KeyN)),
+            &item(MenuAction::NewProject, "New", cmd(Code::KeyN)),
             &item(MenuAction::Open, "Open…", cmd(Code::KeyO)),
             &sep(),
             &item(MenuAction::Save, "Save", cmd(Code::KeyS)),
@@ -488,14 +488,14 @@ impl NativeApp {
                 return;
             }
             MenuAction::NewProject => {
-                // Ask on the start screen before discarding unsaved edits.
-                if self.dirty {
-                    self.close_floating_windows();
-                    self.welcome_pending = Some(WelcomeAction::NewProject);
-                    self.show_welcome = true;
+                // File > New opens the start screen; unsaved edits ask there.
+                self.close_floating_windows();
+                self.welcome_pending = if self.dirty {
+                    Some(WelcomeAction::NewProject)
                 } else {
-                    self.new_project();
-                }
+                    None
+                };
+                self.show_welcome = true;
                 return;
             }
             MenuAction::Open => {

@@ -109,10 +109,14 @@ for (const [id, label] of buttons) {
   check(`${label} button exists`, Boolean(m));
   check(`${label} button stays visible in the desktop shell`, Boolean(m) && !/menu-only/.test(m![0]));
   check(`${label} button has its own icon`, Boolean(m) && /<svg class="tb-icon"/.test(m![0]));
-  check(`${label} button keeps a label span for sync`, Boolean(m) && m![0].includes(`<span class="tb-label">${label}</span>`));
+  if (id === 'btn-generate') {
+    check(`${label} button keeps a label span`, Boolean(m) && m![0].includes(`<span class="tb-label">${label}</span>`));
+  } else {
+    check(`${label} button is icon-only`, Boolean(m) && !m![0].includes('tb-label') && m![0].includes(`aria-label="${label}"`));
+  }
 }
 check('Chordomat button uses its Lissajous icon distinct from the others', (html.match(/<svg class="tb-icon"/g) ?? []).length >= 3 && html.includes('M12 12 L14.7 13.8') && html.includes('M12 10.5 L12.4 10.4') && html.includes('M12 4 L18.93 8'));
-check('Chordomat renames only its label span', main.includes("querySelector<HTMLElement>('.tb-label')") && main.includes("else chordBtn.textContent = text"));
+check('Chordomat keeps its dynamic title and aria-label without text', main.includes("chordBtn.setAttribute('aria-label', text)") && !main.includes("querySelector<HTMLElement>('.tb-label')"));
 check('Spiral button follows the open window', main.includes("onOpen: (open) => spiralBtn.classList.toggle('on', open)"));
 check('Spiral entry paths stay wired', main.includes("$('btn-spiral')") && main.includes('toggleSpiralKeyboard') && main.includes("id === 'pattern-spiral'"));
 check(
@@ -142,6 +146,10 @@ check('shared voices hand over with a note in each window', chordwheel.includes(
 check('Chordomat and Snail Keys fit inside the screen', floating.includes('cw-fit') && floating.includes('moveTo') && main.includes('function fitPickerPair') && chordwheel.includes('frameRect') && spiral.includes('frameRect') && workflow.includes('fits them again'));
 check('Piano Keys stays open beside the pickers', !main.includes('only the piano gives way') && main.includes('Piano Keys stays open beside Chordomat and Snail Keys') && spiral.includes('closest(\'.chord-wheel\')') && chordwheel.includes('#btn-chord, #btn-spiral, #btn-piano'));
 
+// Linked highlights: each open picker contributes its selection, the other
+// windows draw it, and the wheel rings the shape a held chord spells.
+check('Chordomat, Snail Keys and Piano Keys share their selections', chordwheel.includes('focusChord(): ResolvedChord | null') && chordwheel.includes('setLinked(id: string | null)') && spiral.includes('setLinked(degrees: number[])') && spiral.includes('selectedKeys(): number[]') && main.includes('refreshPickerLinks = () =>') && main.includes('spiral.setLinked([...tones, ...pianoKeys])') && main.includes('piano.setLinked([...tones, ...spiralKeys])') && main.includes('chordWheel.setLinked(linkedWheelShape(spiralKeys, pianoKeys))') && main.includes('linksChanged: () => refreshPickerLinks()'));
+check('linked keys and shapes draw in their own style', chordwheel.includes('const isLinked = slot.id !== null && slot.id === this.linkedId') && chordwheel.includes('ctx.setLineDash([4, 3])') && spiral.includes('const isLinked = this.linked.some') && spiral.includes('ctx.globalAlpha = k.black ? 0.5 : 0.36') && workflow.includes('dashed ring round the matching or nearest shape'));
 check('manual explains the held chord card', workflow.includes('Lissajous signature') && workflow.includes('Return writes') || workflow.includes('Return commits'));
 check('manual lists Return in the spiral keys', workflow.includes("'Shift+Enter', 'Return'"));
 

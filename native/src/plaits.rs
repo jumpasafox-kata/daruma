@@ -149,6 +149,11 @@ impl PlaitsNote {
         self.at = BLOCK;
     }
 
+    /// Retune this note without retriggering it, for portamento.
+    pub fn set_pitch(&mut self, hz: f32) {
+        self.mods.note = Self::note_for(hz);
+    }
+
     /// A live edit of the instrument's voice reaches the note that is sounding.
     pub fn apply(&mut self, model: InstModel) {
         let model = model.clamped();

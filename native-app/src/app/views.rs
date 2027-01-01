@@ -252,17 +252,10 @@ impl NativeApp {
                 if btn(ui, "+ Oct", false).on_hover_text("Transpose up one octave").clicked() {
                     transpose = Some(dpo);
                 }
-                let chord_label = match self.chord_wheel.selected.as_deref() {
-                    Some(id) => match self.chord_shape_for_id(id, self.chord_root()) {
-                        Some(shape) => format!("Chord {}", shape.name),
-                        None => "Chord -".to_string(),
-                    },
-                    None => "Chordomat".to_string(),
-                };
-                if tool_icon_button(
+                if tool_icon_only_button(
                     ui,
                     ToolIcon::Chordomat,
-                    &chord_label,
+                    "Chordomat",
                     self.chord_wheel.open,
                     "Chordomat (Cmd+K): every shape drawn as its Lissajous signature; clicking one writes the whole chord on the selected track",
                 )
@@ -270,7 +263,7 @@ impl NativeApp {
                 {
                     self.toggle_chord_wheel();
                 }
-                if tool_icon_button(
+                if tool_icon_only_button(
                     ui,
                     ToolIcon::SnailKeys,
                     "Snail Keys",
@@ -281,7 +274,7 @@ impl NativeApp {
                 {
                     self.toggle_spiral();
                 }
-                if tool_icon_button(
+                if tool_icon_only_button(
                     ui,
                     ToolIcon::PianoKeys,
                     "Piano Keys",

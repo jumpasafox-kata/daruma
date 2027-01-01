@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Distribution art for Daruma: document icons, volume icon, DMG backdrop, Info.plist.
+"""Distribution art for Daruma Tauri: document icons, volume icon, DMG backdrop, Info.plist.
 
     python3 brand/tools/distribution.py
 
@@ -26,7 +26,6 @@ BRAND = build.BRAND
 DIST = os.path.join(BRAND, "dist")
 PNG = os.path.join(DIST, "png")
 EGG = build.EGG
-DEFS = build.DEFS
 
 DOC_SIZES = (16, 32, 64, 128, 256, 512, 1024)
 
@@ -139,7 +138,7 @@ def bg_svg():
 <rect x="16" y="16" width="628" height="388" fill="none" stroke="#eae5da" stroke-width="2"/>
 
 <text x="330" y="50" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
-      font-size="11" letter-spacing="5.5" fill="#8d867b">DARUMA</text>
+      font-size="11" letter-spacing="5.5" fill="#8d867b">DARUMA TAURI</text>
 <rect x="60" y="70" width="540" height="1" fill="url(#rule)"/>
 
 <path d="M252 190 H 392" stroke="#b3271e" stroke-width="2" stroke-linecap="round" opacity=".55"/>
@@ -147,12 +146,12 @@ def bg_svg():
       stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
 
 <text x="330" y="326" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
-      font-size="13.5" fill="#4e4a43">Drag Daruma to Applications</text>
+      font-size="13.5" fill="#4e4a43">Drag Daruma Tauri to Applications</text>
 <text x="330" y="348" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
       font-size="10.5" fill="#94908a">It runs from there, not from this window.</text>
 
 <text x="330" y="400" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
-      font-size="9.5" letter-spacing="2" fill="#ada699">DARUMA 0.1.0</text>
+      font-size="9.5" letter-spacing="2" fill="#ada699">DARUMA TAURI</text>
 </svg>"""
 
 
@@ -161,8 +160,8 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>          <string>com.daruma.app</string>
-    <key>CFBundleName</key>                <string>Daruma</string>
-    <key>CFBundleDisplayName</key>         <string>Daruma</string>
+    <key>CFBundleName</key>                <string>Daruma Tauri</string>
+    <key>CFBundleDisplayName</key>         <string>Daruma Tauri</string>
     <key>CFBundleExecutable</key>          <string>Daruma</string>
     <key>CFBundleIconFile</key>            <string>Daruma</string>
     <key>CFBundlePackageType</key>         <string>APPL</string>
@@ -172,7 +171,7 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
     <key>LSApplicationCategoryType</key>   <string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key>     <true/>
 
-    <!-- What Daruma opens. Renaming a UTI after release breaks every saved file. -->
+    <!-- What Daruma Tauri opens. Renaming a UTI after release breaks every saved file. -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -322,7 +321,7 @@ def write_page():
 
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Daruma — distribution</title>
+<title>Daruma Tauri — distribution</title>
 <style>
   :root {{ --paper:#f7f5f0; --ink:#1b1a18; --dim:#6f6a61; --line:#ddd8ce; --red:#b3271e; }}
   * {{ box-sizing:border-box; }}
@@ -377,7 +376,7 @@ def write_page():
   p.note {{ font-size:13.5px; line-height:1.55; color:#4c4842; margin:10px 0 0; max-width:660px; }}
 </style></head><body>
 <div class="wrap">
-<p class="kicker">Daruma &nbsp;·&nbsp; distribution</p>
+<p class="kicker">Daruma Tauri &nbsp;·&nbsp; distribution</p>
 <h1>Out of the folder, into Applications</h1>
 <p class="lede">One disk image, one drag. The volume carries its own icon, the window is a still
 frame with exactly one instruction, and both Daruma file types are declared in the bundle so the
@@ -386,11 +385,11 @@ Finder paints them before the app has ever run.</p>
 <h2>The mounted volume</h2>
 <div class="finder">
   <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
-    <span class="title">Daruma 0.1.0</span></div>
+    <span class="title">Daruma Tauri 0.1.0</span></div>
   <div class="canvas">
     <img class="bg" src="{bg}" alt="">
-    <div class="slot app"><img src="{app}" alt="Daruma app icon"></div>
-    <div class="slotname appname">Daruma</div>
+    <div class="slot app"><img src="{app}" alt="Daruma Tauri app icon"></div>
+    <div class="slotname appname">Daruma Tauri</div>
     <div class="slot apps">{folder}</div>
     <div class="slotname appsname">Applications</div>
   </div>
@@ -399,7 +398,7 @@ Finder paints them before the app has ever run.</p>
 <code>dist/make-dmg.sh</code>. The Applications folder here is a symlink, drawn in system grey —
 that icon comes from macOS, not from us.</p>
 
-<h2>What Daruma opens</h2>
+<h2>What Daruma Tauri opens</h2>
 <div class="files">
   <div class="file"><img width="64" height="64" src="{doc64}" alt="">
     <div class="fmeta"><div class="fname">night-drive.drmi</div>
@@ -425,7 +424,7 @@ eye is the one thing that has to survive every size.</p>
   <tr><td>com.daruma.project</td><td>.drmi, .drma</td><td>application/x-daruma-project</td><td>public.data</td></tr>
   <tr><td>com.daruma.bank</td><td>.drbi</td><td>application/x-daruma-bank</td><td>public.data</td></tr>
 </table>
-<p class="note">Exported, not imported: Daruma is the owner of both. The MIME types mirror what
+<p class="note">Exported, not imported: Daruma Tauri is the owner of both. The MIME types mirror what
 goes over a network, so a <code>.drmi</code> posted to a server still arrives as a Daruma project.
 Renaming an identifier after release orphans every file ever saved with the old one.</p>
 

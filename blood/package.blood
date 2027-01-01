@@ -1,11 +1,15 @@
 Package {
-    name: "daruma"
-    version: "0.4.0"
-    entry: "daruma.main"
+    name: "darumaz"
+    version: "0.5.0"
+    entry: "darumaz.gui.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
     windows: Windows {
-        icon: "daruma-blood.ico"
-        product: "Daruma in Blood"
-        description: "Daruma microtonal tracker core and renderer"
+        icon: "darumaz.ico"
+        product: "Daruma B-type"
+        description: "Daruma B-type microtonal tracker, written in Blood"
         copyright: "GPL-3.0-or-later, Rose and Daruma contributors"
     }
 }

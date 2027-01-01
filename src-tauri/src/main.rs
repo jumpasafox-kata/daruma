@@ -1,4 +1,4 @@
-//! Desktop shell for Daruma.
+//! Desktop shell for Daruma Tauri.
 //!
 //! The UI is the same static build the browser uses; this process only gives it
 //! a window and owns the lifecycle of the native audio host (`edo-host`), which
@@ -116,12 +116,12 @@ fn host_is_listening() -> bool {
 /// Run the macOS host from a helper app outside the main bundle.
 ///
 /// LaunchServices takes the enclosing bundle's identity for any UI process
-/// started from inside `Daruma.app`. A host at `Contents/MacOS/edo-host` that
-/// opens AppKit for plugin editors therefore registers as a second "Daruma".
+/// started from inside `Daruma Tauri.app`. A host at `Contents/MacOS/edo-host` that
+/// opens AppKit for plugin editors therefore registers as a second "Daruma Tauri".
 /// An AppleScript quit then goes to the host: its AppKit terminate exits the
 /// host, the shell never gets the event, and the supervisor starts the host
 /// again. The helper app below has its own bundle id, so `tell application
-/// "Daruma"` is the shell and its quit path stops the host and exits. Being a
+/// "Daruma Tauri"` is the shell and its quit path stops the host and exits. Being a
 /// real bundle (not a bare file) also gives hosted AU editors the main bundle
 /// they expect. Its executable and plist are replaced under per-process names
 /// and renamed into place, so a running or second instance is never written
@@ -133,8 +133,8 @@ fn macos_sidecar_copy(bundled: &Path, name: &str) -> Option<PathBuf> {
     static COPY: OnceLock<Option<PathBuf>> = OnceLock::new();
     COPY.get_or_init(|| {
         let home = std::env::var_os("HOME")?;
-        let support = PathBuf::from(home).join("Library/Application Support/Daruma");
-        let helper = support.join("Daruma Host.app");
+        let support = PathBuf::from(home).join("Library/Application Support/Daruma Tauri");
+        let helper = support.join("Daruma Tauri Host.app");
         let macos = helper.join("Contents/MacOS");
         if let Err(e) = std::fs::create_dir_all(&macos) {
             note(&format!("could not create {}: {e}", macos.display()));
@@ -166,11 +166,11 @@ fn macos_sidecar_copy(bundled: &Path, name: &str) -> Option<PathBuf> {
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleDisplayName</key><string>Daruma Host</string>
+    <key>CFBundleDisplayName</key><string>Daruma Tauri Host</string>
     <key>CFBundleExecutable</key><string>{name}</string>
     <key>CFBundleIdentifier</key><string>com.roseaudio.daruma.host</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>Daruma Host</string>
+    <key>CFBundleName</key><string>Daruma Tauri Host</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>{version}</string>
     <key>CFBundleVersion</key><string>{version}</string>
@@ -223,9 +223,9 @@ fn sidecar_path() -> Option<PathBuf> {
 /// rebuild, which is what makes a crash report readable afterwards.
 fn log_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
-    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/Daruma");
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/Daruma Tauri");
     #[cfg(windows)]
-    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Daruma/logs");
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Daruma Tauri/logs");
     #[cfg(all(unix, not(target_os = "macos")))]
     let dir = PathBuf::from(std::env::var_os("HOME")?).join(".local/state/daruma");
     std::fs::create_dir_all(&dir).ok()?;
@@ -474,7 +474,7 @@ fn intel_ready(path: &Path) -> Result<(), String> {
     let archs = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() || !archs.split_whitespace().any(|a| a == "x86_64") {
         return Err(format!(
-            "this build of Daruma has no Intel audio host ({}), so Rosetta cannot run one",
+            "this build of Daruma Tauri has no Intel audio host ({}), so Rosetta cannot run one",
             archs.trim()
         ));
     }
@@ -516,7 +516,7 @@ async fn host_arch(
         other => return Err(format!("unknown audio host architecture: {other}")),
     };
     if state.shutting_down.load(Ordering::Relaxed) {
-        return Err("Daruma is quitting".into());
+        return Err("Daruma Tauri is quitting".into());
     }
     if intel {
         let path = sidecar_path().ok_or("the audio host is missing from this app")?;
@@ -533,7 +533,7 @@ async fn host_arch(
     if guard.is_none() && host_is_listening() {
         return Err(
             format!(
-                "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma, so its architecture is not the app's to change"
+                "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma Tauri, so its architecture is not the app's to change"
             )
                 .into(),
         );
@@ -630,7 +630,7 @@ async fn host_arch(
         other => return Err(format!("unknown audio host backend: {other}")),
     };
     if state.shutting_down.load(Ordering::Relaxed) {
-        return Err("Daruma is quitting".into());
+        return Err("Daruma Tauri is quitting".into());
     }
     if wine {
         if wine_host_path().is_none() {
@@ -650,7 +650,7 @@ async fn host_arch(
     let mut guard = state.child.lock().unwrap();
     if guard.is_none() && host_is_listening() {
         return Err(format!(
-            "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma, so its plugin host is not the app's to change"
+            "another audio host is already serving 127.0.0.1:{HOST_PORT}; it was started outside Daruma Tauri, so its plugin host is not the app's to change"
         ));
     }
     state.wine.store(wine, Ordering::Relaxed);
@@ -696,7 +696,7 @@ fn describe(status: &ExitStatus) -> String {
 /// Watch the host and bring it back if it dies. The UI notices the socket drop
 /// by itself and reconnects; this side only has to make sure a host is there.
 ///
-/// The port may already be someone else's — a second Daruma, or `bun run host`
+/// The port may already be someone else's — a second Daruma Tauri, or `bun run host`
 /// during development. That host serves this app's window just as well, so the
 /// supervisor says so once and leaves it alone rather than spawning a sidecar
 /// that would die on the app's bind, count as a crash and run out of restarts.
@@ -844,7 +844,7 @@ fn build_menu_with(
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let l = |key: &str| labels.get(key).cloned().unwrap_or_else(|| key.to_string());
-    let about = PredefinedMenuItem::about(handle, Some(l("About Daruma").as_str()), None)?;
+    let about = PredefinedMenuItem::about(handle, Some(l("About Daruma Tauri").as_str()), None)?;
     // Hide and Hide Others are macOS window-menu items. Linux has no
     // equivalent, and asking for one there fails the whole menu build.
     #[cfg(not(target_os = "linux"))]
@@ -855,10 +855,10 @@ fn build_menu_with(
     // and a menu the app cannot build is a window that never opens.
     #[cfg(target_os = "macos")]
     let show_all = PredefinedMenuItem::show_all(handle, Some(l("Show All").as_str()))?;
-    let quit = PredefinedMenuItem::quit(handle, Some(l("Quit Daruma").as_str()))?;
+    let quit = PredefinedMenuItem::quit(handle, Some(l("Quit Daruma Tauri").as_str()))?;
     let app_menu = Submenu::with_items(
         handle,
-        "Daruma",
+        "Daruma Tauri",
         true,
         &[
             &about,
@@ -906,6 +906,13 @@ fn build_menu_with(
 
     // MIDI in and out: the tuning travels as pitch bends, which is what lets a
     // song leave this app and still be the music it was written as.
+    let new_project = MenuItem::with_id(
+        handle,
+        "new-project",
+        l("New"),
+        true,
+        Some("CmdOrCtrl+N"),
+    )?;
     let open = MenuItem::with_id(handle, "open", l("Open…"), true, Some("CmdOrCtrl+O"))?;
     let save = MenuItem::with_id(handle, "save", l("Save"), true, Some("CmdOrCtrl+S"))?;
     // Save As is its own item because it does its own thing: it names a file in
@@ -933,6 +940,7 @@ fn build_menu_with(
         l("File"),
         true,
         &[
+            &new_project,
             &open,
             &PredefinedMenuItem::separator(handle)?,
             &save,
@@ -1636,7 +1644,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build Daruma")
+        .expect("failed to build Daruma Tauri")
         .run(|handle, event| {
             // Finder opening a .drmi: queue the path before waking the page, so
             // a launch-time open is not lost to the page still loading.

@@ -1,6 +1,6 @@
 //! Restarting the audio host under Rosetta for an Intel-only plugin.
 //!
-//! Daruma Native normally connects to the edo-host that the bundle launcher
+//! Daruma Rusty normally connects to the edo-host that the bundle launcher
 //! started. When a plugin has no arm64 slice, the arm64 host cannot load it.
 //! This module stops that host and starts the same binary through
 //! `/usr/bin/arch -x86_64`. The new host watches this process and exits with
@@ -118,7 +118,7 @@ fn stop_host(old_pid: Option<u32>, port: u16) {
 /// Stop the connected host and start edo-host under Rosetta on the same port.
 #[cfg(target_os = "macos")]
 pub fn restart_under_rosetta(old_pid: Option<u32>, port: u16) -> Result<String, String> {
-    let host = host_binary().ok_or("edo-host was not found beside Daruma Native")?;
+    let host = host_binary().ok_or("edo-host was not found beside Daruma Rusty")?;
     if !has_x86_64_slice(&host) {
         return Err(format!(
             "{} has no Intel slice, so Rosetta cannot run it",

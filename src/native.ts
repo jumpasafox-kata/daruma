@@ -1816,6 +1816,8 @@ export function toHostMessage(m: Msg, at: number): Record<string, unknown> | nul
       return { t: 'vib', inst, trk, speed: m.speed, depth: m.depth, at };
     case 'vol':
       return { t: 'vol', inst, trk, v: m.v, at };
+    case 'pan':
+      return { t: 'pan', inst, trk, v: m.v, at };
     // A step filter on an empty row: the host re-filters only this track's
     // sounding voices. The chain already carries the step stage at its head.
     case 'tfilt':
@@ -1849,6 +1851,7 @@ export function toHostMessage(m: Msg, at: number): Record<string, unknown> | nul
         loop: m.loop,
         loopStart: m.loopStart,
         loopEnd: m.loopEnd,
+        at,
       };
     default:
       return null;

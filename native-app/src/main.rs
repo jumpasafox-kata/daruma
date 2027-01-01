@@ -1,4 +1,4 @@
-//! Daruma Native — the Rust desktop app forked from the HTML interface.
+//! Daruma Rusty — the Rust desktop app forked from the HTML interface.
 //!
 //! The native app edits the same `.drmi` projects and plays them through the
 //! same `edo-host` audio process. It is its own crate and binary, so the web
@@ -38,7 +38,7 @@ fn main() {
     };
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "daruma-native — native Rust desktop app for Daruma\n\n\
+            "daruma-native — Daruma Rusty, the native Rust desktop app\n\n\
              USAGE:\n  daruma-native [--open FILE.drmi]\n  daruma-native --check FILE.drmi\n  daruma-native --ladspa-paths | --ladspa-scan | --ladspa-probe FILE\n\n\
              The audio host (edo-host) must run for playback: `bun run host`.\n\
              One window runs at a time: --open FILE goes to the window that is already open."
@@ -132,11 +132,11 @@ fn main() {
             .with_app_id(settings::APP_ID)
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([1040.0, 640.0])
-            .with_title("Daruma Native"),
+            .with_title("Daruma Rusty"),
         ..Default::default()
     };
     if let Err(e) = eframe::run_native(
-        "Daruma Native",
+        "Daruma Rusty",
         options,
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);

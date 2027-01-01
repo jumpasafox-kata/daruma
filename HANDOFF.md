@@ -6,8 +6,12 @@ working tree is the current state.
 
 ## What this project is
 
-Tauri v2 desktop app, `productName: Daruma`, identifier `com.roseaudio.daruma`
-(`src-tauri/tauri.conf.json`). Frontend is TypeScript + Vite in `src/`, served on
+Tauri v2 desktop app, **Daruma Tauri** (`productName: Daruma Tauri`), identifier
+`com.roseaudio.daruma` (`src-tauri/tauri.conf.json`). The native Rust desktop
+app in `native-app/` is **Daruma Rusty**. Legacy identifiers
+(`com.roseaudio.daruma`, `com.roseaudio.daruma.native`), the `daruma` and
+`daruma-native` executable names, and the native release archive slugs stay for
+compatibility. Frontend is TypeScript + Vite in `src/`, served on
 127.0.0.1:5177 in dev. A Rust sidecar `native/` (binary `edo-host`) is named
 `src-tauri/binaries/edo-host-<target-triple><.exe>` by `scripts/sidecar.mjs` and
 bundled next to the app. Vite dev server, `bun run dev`.
@@ -54,40 +58,310 @@ recess is part of the face. Only the paint changes between states.
 There is **no plate behind the doll anywhere** — the icon used to sit on a white
 rounded tile and now sits on transparency, like the marks.
 
-### The icon is laid out on the macOS grid
+### The icons are laid out on the macOS grid
 
-Without a plate the doll is the whole icon, so he has to fill the shape box the
-system's drawings fill: 824 of the 1024 canvas, centred, 100 px of margin for a
-shadow. `ART_BOX` (220, 144, 804, 888 — egg plus antenna, *not* the contact shadow)
-and `ICON_BOX` (100, 100, 924, 924) give `icon_art()` its scale, and `ICON_RAISE`
-lifts the result 14 px so the shadow under the feet still fits. Measured on
-the 1024 icon: silhouette 80.8% of the canvas tall (the grid box exactly), width
-63.5%, shadow ending 16 px above the bottom edge. Laid out at its natural size the
-doll was 744 px — 73% — which is why he read small in the Dock.
+Without a plate the mascot is the whole icon, so it has to fill the shape box
+the Dock expects. All three bundle icons (Daruma, Daruma B-type and Daruma Rusty) now
+use `ICON_BOX = (20, 20, 1004, 1004)` — a 984 px box with only 20 px of canvas
+margin. This is larger than the old 824-of-1024 macOS grid box because
+transparent silhouettes read small beside full-bleed rounded-square Dock tiles.
+`ART_BOX` (220, 144, 804, 888 — egg plus antenna) and `RUSTY_ART_BOX`
+(36, 24, 988, 994 — the whole crab) give `icon_art()` its scale, and
+`ICON_RAISE = 6.0` lifts the result slightly. The bundle icons drop the loose
+ground contact shadow (`shadow=False`) so the art can sit close to the edge;
+the window mascot and export marks keep their contact shadow. Measured alpha
+boxes on the 1024 px PNGs: Daruma (123, 12)–(901, 1024), 76% × 99%; Daruma B-type
+(117, 14)–(907, 1006), 77% × 97%; Daruma Rusty (47, 10)–(977, 994), 91% × 96%.
+The Daruma solid body ends at y=1001; the faint last rows are soft filter
+alpha from the original doll art. The marks are deliberately **not** on the
+grid: the window mascot and the export sheets draw the doll at his own size.
 
-The marks are deliberately **not** on the grid: the window's mascot and the export
-sheets draw the doll at his own size.
+### The Daruma B-type app icon
 
-### The Blood app icon
+Daruma B-type (the Blood-language build, formerly named Daruma in Blood) has its own
+redesigned app icon so it reads apart from Daruma, drawn from classic red daruma
+toys and bold sumi-ink daruma prints: a round red shell with a heavy ink
+outline, a cream face plate, thick arched brown ink brows, a curled moustache,
+gold whisker fans on both lower sides, a brushed dream kanji (夢) on the chest
+and a small gold finial. The first eye is painted in ink on the doll's left
+(`cx="624"`, viewer's right), with an inner ink ring, a deep pupil and a star
+glint; the viewer's-left socket (`cx="400"`) stays visibly blank ivory with a
+recessed ring. Both eyes keep `r="112"` and their original centres. The egg silhouette, finial, feet, shared `ICON_BOX` grid and no-plate rule stay
+shared with Daruma. In `build.py`, the `DARUMAZ` theme (`traditional`) selects
+`darumaz_eye` and `darumaz_bot`; the standard Daruma icon and its measured
+colours are unchanged, and `main()` asserts one blank socket, one painted eye
+and both eye markers in `darumaz-icon.svg`. `darumaz_bot` still handles
+`closed` (both ivory), `idle`/`playing` (first eye only) and `achieved` (both
+painted) for later work; only the idle icon is generated now.
 
-The Daruma-in-Blood build has its own app icon so it reads apart from Daruma: the
-same doll, the same one-eyed mascot rule, the same icon grid and no plate, but in a
-red lacquer shell (the `BLOOD` theme in `build.py`). Only the shell palette and the
-empty socket's enamel change; the red eye and tick stay the state colour, and the
-empty socket is a recess in the red enamel, not a second pale eye. The standard
-Daruma icon and its measured colours are unchanged.
+### The Daruma Rusty app icon and start screen
 
-`build.py` writes `brand/daruma-blood-icon.svg`, the 16–1024 PNG ladder
-`brand/png/daruma-blood-icon-*.png`, `brand/DarumaBlood.icns`,
-`brand/DarumaBlood.ico` and `brand/daruma-blood-preview.html` (both icons side by
-side). `sync-icons.sh` copies `DarumaBlood.ico` to `blood/daruma-blood.ico`, which
+Daruma Rusty uses a crab-shaped daruma doll to honour the tradition of rust: an
+oxidised copper-orange iron carapace and claws, verdigris-green patina pincers,
+arms and four jointed legs per side, eye stalks, a cream daruma face plate,
+heavy iron brows, a curled moustache and a patina crab mouth. The first eye is
+painted in ember rust on the doll's left (the viewer's right, `cx=630`); the
+viewer's-left socket (`cx=394`) stays blank ivory. `build.py` defines the
+`RUSTY` theme, `RUSTY_BODY`, `RUSTY_ART_BOX`, `_limb`, `rusty_eye` and
+`rusty_bot`, and writes `brand/daruma-rusty-icon.svg`, the 16–1024 PNG ladder
+`brand/png/daruma-rusty-icon-*.png`, `brand/DarumaRusty.icns`,
+`brand/DarumaRusty.ico` and `brand/daruma-rusty-preview.html` (hero, ladder and a
+Dock strip with all three icons). `main()` asserts one blank socket and one
+painted eye in the Rusty SVG. `scripts/install-native-app.sh` copies
+`brand/DarumaRusty.icns` into `Daruma Rusty.app/Contents/Resources/icon.icns`;
+the bundle icon has no plate.
+
+The native start screen (`welcome_overlay` in `native-app/src/app/panels.rs`)
+is also the Daruma Rusty splash. A warm iron/parchment hero band holds a large
+218 pt crab painted by `native-app/src/app/rusty_art.rs` (the same design as
+the icon, inside a rust halo with a patina ring and eight rivets), the
+WELCOME TO / DARUMA RUSTY title and the three start cards below. The top-bar
+mascot calls the same painter at 38 pt. Existing translations, Close/Esc and
+the unsaved-discard behaviour are unchanged.
+
+`build.py` writes `brand/darumaz-icon.svg`, the 16–1024 PNG ladder
+`brand/png/darumaz-icon-*.png`, `brand/Darumaz.icns`,
+`brand/Darumaz.ico` and `brand/darumaz-preview.html` (both icons side by
+side). All three app icons share the larger `ICON_BOX` (20, 20, 1004, 1004) so
+they fill the Dock tile. `sync-icons.sh` copies `Darumaz.ico` to `blood/darumaz.ico`, which
 `blood/package.blood` names in its `windows` block for a Windows build to embed in
-the executable. On macOS, `scripts/install-blood-app.sh` (`bun run blood:install`)
-builds the CLI, installs `Daruma in Blood.app` to `/Applications` with
-`DarumaBlood.icns` and a launcher that opens Terminal at the CLI usage and a
-shell prompt, and copies `daruma-blood` to `~/.local/bin/daruma-blood`. The
+the executable. The mirror sync copies `brand/Darumaz.icns` and
+`brand/Darumaz.ico` to the mirror's `assets/`; do not edit those copies. On macOS, `scripts/install-blood-app.sh` (`bun run blood:install`)
+builds the native Blood window (`darumaz.gui.main`, using `pkg/ui`), installs
+`Daruma B-type.app` to `/Applications` with `Darumaz.icns` and bundle id
+`com.roseaudio.darumaz`, and copies the Blood CLI
+(`darumaz.main`) to `~/.local/bin/darumaz`. It replaces the old
+`Daruma in Blood.app` and `daruma-blood` CLI when installing to `/Applications`.
+The old Cocoa/Terminal launcher is gone: the window is now a real native app,
+so LaunchServices, Spotlight and the Dock see a normal app. The install script
+needs the Xcode Command Line Tools because `pkg/ui` compiles native C. The
 Windows executable has not been built here, so the embedded icon is checked on
 the first Windows build.
+
+The Blood window launches with a washi-paper splash screen (`draw_splash`,
+`paint_splash_daruma` in `blood/gui.blood`). A 33 ms timer (`splash_tick`) runs
+from the first window turn through a custom `ui.app.Runner` loop: over ticks 6–64
+a gold-handled brush sweeps a sumi-ink pupil and inner ring into the
+viewer's-right eye while the viewer's-left eye stays blank ivory; the finished
+doll holds until tick 102 (about 3.4 s), then the tracker opens. Clicking
+anywhere or pressing Esc, Space or Enter sends `SplashSkip`. The splash uses
+only canvas strokes, discs and a small rounded-rect helper (no image widget),
+draws the same red daruma, cream face plate, brows, moustache, gold whisker
+fans and chest kanji as the icon at a 0.54 scale about the eye line, keeps the
+same eye centres and radius as the icon, and does not paint a second eye; the
+export and save dialogs are unchanged and still keep their second-eye behaviour
+for a later pass.
+
+Daruma B-type's Blood code has one home: `blood/` in this repository, and the
+`edo-host` source has one home in `native/` here. The public repository
+<https://github.com/jumpasafox-kata/darumaz> is a generated mirror, not a second
+home. Edit this repository, then run `bun run blood:sync`
+(`python3 scripts/sync-darumaz.py [--check|--push] [target]`) to copy `blood/`,
+`native/` and `scripts/build-edo-host.sh` as `build-edo-host.sh`, the red icons
+as `assets/Darumaz.icns` and `assets/Darumaz.ico`, the shared
+`scripts/install-blood-app.sh` as `install.sh`, `examples/demo-31edo.drmi`, the
+LICENSE and the mirror docs in `packaging/darumaz/` into a checkout of the
+mirror. `bun run blood:sync:check` fails if the mirror has drifted. The mirror
+does not commit an `edo-host` binary or need an installed Daruma Tauri app: it builds
+`native/target/release/edo-host` from source with `sh build-edo-host.sh` on
+Intel or Apple Silicon, and `install.sh` calls that script and bundles the
+result. Building and installing from source needs Rust 1.92 or newer with
+`cargo` on PATH, in addition to Blood and the Xcode Command Line Tools. The
+installer also copies `edo-host` to `~/.local/share/darumaz/edo-host` for
+custom-folder app and CLI use; `blood/host.blood` checks `DARUMAZ_HOST`, then
+local source builds, then that per-user copy, then the app bundles. The
+Blood window has ten tabs: Pattern, Scroll (vertical interactive canvas piano
+roll: clickable keyboard header, track chips, beat/octave guides, note and chord
+bars with faint inactive tracks, click/drag write and gate sizing, bar move and
+edge resize (top moves the head, bottom sizes the gate), Option-click attack,
+Shift-click erase and right-drag or Shift-drag sweep erase, Cmd-click multi-select,
+wheel row scroll, Shift-wheel pitch octave, Cmd-wheel zoom, scrollbar, Delete,
+Option+Up/Down transpose and Cmd+A; the same geometry and edit rules live in
+`blood/scroll.blood`), Arranger (order list with
+move/remove per slot, timeline canvas with clip/video/tempo lanes, clip gain
+controls and tempo lane; video lane shows the clip block from `startRow` for
+its duration with a preview head, plus video load/relink/remove, start row
+(±4 or at cursor), offset (±0.1 s), reference audio switch and an ffmpeg frame
+preview at the cursor or clicked row), Mixer (master, track
+faders/pan/mute/solo, four sends, VCA assignment, voices, per-track swing
+override, solo-safe, returns with gain/pan/cutoff/resonance, VCAs and audio
+lanes), Chords, Snail, Tuning, Sound (instrument list with
+New/Duplicate/Remove, oscillator vs sample source, eight legacy waves, 24
+Plaits engines and seven macros, ADSR/filter/gain/pan, FM, glide and mono, 15
+vector shapes with per-shape parameter counts (6–10), labels, ranges, steps
+and defaults, readouts for inserts/zones/plugin/mod/automation), Rhythm
+(Euclid lines with pulses, steps, rotation, note, velocity and fill pattern;
+seeded 5/8, 3/8, 7/16 polyrhythm) and Studio (Timing, Audio, Load, Routing,
+Control, Tempo & groove, Duplicator, Score). All 79 Daruma themes (12 Daruma,
+67 Renoise) are in `blood/themes.blood`; the chosen theme saves in
+`~/Daruma B-type.theme`. Four windows open from the toolbar: Preferences (theme
+picker, palette swatch, engine/host status, side-panel restore), Guide (seven
+workflow steps and a quick reference), Piano Keys (two tuning octaves, octave,
+velocity, shared REC and Length, Root controls, Hold, Clear, Write held chord,
+click to write) and Export (project summary, paths, Save/Render/Play). The
+Chordomat window is a 904x660 floating picker: a 480x480 canvas wheel of 19
+slots (17 shapes, empty `scl` scale chord, and no-chord slot) with slot and
+centre Lissajous figures, HOLD, REC and FIT chips, full interval/ratio/mood
+readout, Root/Voice/Voicing/Length controls, Save voicing and Library buttons.
+Hovering a slot for 240 ms auditions a rendered one-chord clip via `edo-host` +
+`afplay` (fallback Blood renderer); Hold latches the slot and replays a 6.5 s
+clip; REC with playback records the rested chord at the transport playhead
+(using song tempo/order through `pattern_playhead_at`) without moving the
+cursor; click writes at the cursor and advances the row (undo snapshots cover
+both); arrows step slots while Chordomat is the front picker; Enter writes; Esc
+closes it when it is in front. The Chord library modal saves voicings (including
+custom cents shapes with inversion and spread), builds progressions with 13
+common per-step root motions (`chords.motion_choices`, `root_for_motion`,
+`progression_roots`, ported from Rust), saves/loads/removes progressions and
+writes them two ways: Write to pattern puts each step on the following rows from
+the cursor on the selected track, and Add copies to order/Rust `place_progression`
+appends one copied pattern per step (chord at row 0) and appends each copy to
+the order. Both writes take one undo snapshot. `~/Daruma B-type.chords` uses v2 lines
+`V|shape|root|inv|open|escapedLabel|cents`, `P|escapedName` and
+`S|prog|shape|root|inv|open|escapedLabel|cents|motion` (labels keep UTF-8;
+only `%`, `|`, CR and LF are percent-escaped); old
+`shape|root|inversion|open|label` lines still load, and shape 18 is the `scl`
+scale-chord sentinel while 19 marks custom cents.
+The Instrument panel has its own `blood/voicefig.blood` module: short engine
+tags, readouts, wavetable bank/row names, scan mapping, and canvas painters for
+all 24 engine figures and all 15 vector figures (each inside the 256-stroke
+budget, checked by unit tests). Engine 13 draws the real Plaits wavetable
+frames from `blood/wavetable_data.blood`, generated by
+`scripts/wavetable-data.py` (192 frames x 128 i16 samples; bank D uses the
+native x101 frame permutation). `blood/vectorfig.blood` ports the fifteen
+native vector shape formulas from `native/src/vector.rs`; the vector painter
+samples one phase cycle at a fixed clock (0.42 s, drive 0.2) and joins the
+points, so live clock motion and Butterfly's Whiny/Pitch phase gate are not
+animated; Nyquist raises its point count with the scan rate inside the stroke
+budget. Tests check wavetable sample values and default-frame parity for all
+fifteen shapes against native output. The wavetable figure draws Timbre across
+and Morph up/down (matching native `voicefig.rs`), while a drag on the figure
+sets Morph from X and Timbre from Y. The Sound tab has a Wave / model window (modal
+18) with 24 Plaits engines, 15 vector figures and 8 legacy waves; selecting an
+engine stores its model and clears a vector, selecting a vector loads that
+shape's defaults and keeps the stored model, and a legacy wave clears both
+(`set_instrument_engine`, `set_instrument_vector_shape`,
+`set_instrument_model_macro` in `song.blood`). The Sound tab draws the current
+engine figure with engine tag, readout and H/T/M footer, or the vector figure
+when a vector is stored; on engine 13 (wavetable) dragging across the figure
+sets Morph (X) and Timbre (Y) with one undo snapshot per drag
+(`VoiceScan`/`VoiceScanEnd`). The instrument header renames inline
+(`set_instrument_name`); consecutive edits stay in one undo step until another
+action, a different instrument, or a two-second pause opens a new one
+(`apply_instrument_rename`). A hosted plugin switches the Sound tab to a Plugin
+sound-source card (Plugin window, Parameters, Change plugin, Internal synth,
+gain and pan) and the header chip reads PLUGIN.
+The FX tab editors live in `song.blood` (`HostedInsert`, `hosted_inserts`,
+`add_hosted_insert`, `remove_hosted_insert`, `move_hosted_insert`,
+`set_hosted_insert_on`, `set_hosted_insert_active`, `set_hosted_insert_state`,
+capped at `MAX_INSERT_PLUGINS = 4`). Insert devices are stored in the
+instrument raw `fx` list as `kind: plugin` objects with `pluginId`,
+`pluginName`, `uid`, `on` (bypass), `active` (loaded) and optional
+`pluginState`; reorder swaps with the nearest hosted plugin device so filters
+and sidechain devices keep their positions. The FX tab shows each slot card
+with ON/OFF, Up, Down, Bypass, Remove, Window and Params. Params opens modal 11
+in insert mode (`param_fx_slot = slot`): Reload parameters (`ParamReload`)
+reads that insert's list, Value -2% / +2% writes the host state back through
+`set_hosted_insert_state`, and Open native editor targets the insert
+(`FxInsertEditor`). The sheet title names the FX slot and plugin; opening
+modal 11 through `OpenModal` resets `param_fx_slot` to -1 for the instrument
+target. The card
+also has + Effect… which opens modal 10 in effect mode
+(`plugin_mode = 1`) with effect-only filtering and Add to FX chain. Both
+browser modes filter by name, maker and format (not plugin id) and have AU,
+CLAP, VST3, VST2, LADSPA format chips (`plugin_matches_browser`); opening the
+window resets the filter, format, selection and message for its mode.
+`first_plugin_visible` returns `list.len()` when no row matches, so no hidden
+row is selected or added. `PluginAssign` also checks visibility, the add
+button fades when nothing matches or the chain is full, and `OpenPluginMode`
+refuses to open effect mode at 4/4. `fx_msg` clears when the instrument or
+project changes. Undo and Redo reload an open parameter sheet so its values
+match the restored state. The host script emits `fxins` (with saved
+state) and `fxbypass` messages for up to four active inserts, and
+`native/src/main.rs` handles both in `run_message` so offline edo-host renders
+load the chain.
+The toolbar has Undo and Redo over the last 50 song and Euclid edits; opening a
+project or starting a new demo clears the history, and non-editing messages
+skip history.
+
+Snail Keys and Piano Keys are connected to Chordomat through shared state in
+`blood/gui.blood`: one `picker_rec` flag (REC writes only when armed and the
+transport plays on the selected pattern; stopped REC writes nothing), one root,
+one `chord_len`, and linked shape matching through `chords.held_chord_match`
+(ported from Rust's max-voice, `class_distance` and 60/12-cent tolerance rules).
+Snail Keys is the curved spiral on a canvas (up to three laps, capped at 96
+keys), with clickable keys that set the shared root and write a note (or toggle
+held keys while HOLD is on), hover dwell recording at the playhead with REC,
+Shift+Return held-key toggle, Return commit at the cursor, amber lap-start dots,
+Root/Length controls, a held-chord name + signature + open-in-Chordomat card
+and keys lit from Chordomat and Piano Keys. Piano Keys draws two octaves with
+hover marks, linked-key wash, held-chord markers/name/open-in-Chordomat card,
+shared Root/Length/REC/HOLD controls, click-to-write at the cursor or playhead,
+and Write held chord at the cursor. Keys selected in Snail Keys or Piano Keys
+name the shape rung by Chordomat's dashed linked ring. Opening the second of
+Chordomat and Snail Keys, or pressing FIT, tiles them with the ported Rust
+`tile_picker_pair` rule (side by side, stacked, or opposite edges with Snail
+Keys 44 px lower). Transport playback ticks every 40 ms and advances `play_row`
+through the order with wall-clock time; pickers show the playhead target,
+and REC writes read `Clock.now()` at the moment of the write and push undo
+snapshots for both `ChordTick` and `SnailTick` writes.
+Side panels fold like the main app: Chords shapes, Tuning
+library and Sound instrument list on the left, Pattern Inspector, Scroll Track
+instrument and Snail Key info on the right. The Tuning tab holds a
+127-tuning library: 22 EDO presets, 7 historic
+systems, 8 maqamat and all 90 scales and 9 keyboard maps of Sevish's Tunings
+Pack v1.1, embedded as `.scl`/`.kbm` text and generated into `blood/sevish.blood`
+by `scripts/build-sevish-blood.py`. All 21 Daruma notations and the historic
+tuning systems come from `src/tuning.ts` via `scripts/build-notations-blood.py`.
+Effect commands (`fx` on each cell) are read, saved and editable as presets in
+Tracker, and `edo-host` renders arpeggio, pitch slides, detune, vibrato, volume
+slides, A, fades and G–J filters/drive (filters/drive on the built-in synth).
+Pan, sample-window and song-flow commands stay in the project, and the Blood
+fallback renderer still ignores step effects. Full projects keep every
+Tauri field across a save (samples, zones, clips, audio lanes, video, plugin
+slots and state, vector shapes, Plaits models, modulation, VCA data and extra
+fx), and Sound edits model/vector/source data in that raw tree. When `edo-host`
+is found (built from source by `scripts/build-edo-host.sh` or the mirror's
+`build-edo-host.sh` at `native/target/release`, or bundled in `Daruma B-type.app` by
+`scripts/install-blood-app.sh`), Render WAV, Play and
+`darumaz render --engine host` build a host script and render through
+the real engine: Plaits voices, vector shapes, samples and zones, clips on
+lanes 17/18/19, hosted AU/CLAP/VST3 plugins with saved state, modulation,
+filtermangler inserts, returns and VCA gains. Without the host the Blood
+renderer stays as the fallback. The former Tauri windows are modal pages in the Blood window with a
+Windows toolbar row: tuning editor with Scala export and Drift list, Save As,
+Help, MIDI take (record through `edo-host --midi-take`, import and export),
+plugin manager, parameter sheet, PolyMetatron generator, chord library,
+automation canvas (drag to draw, also inline in the Sound tab for the selected voice and pattern) and native plugin editors (separate
+`edo-host --editor` windows). Audio lanes record the default input through
+`edo-host --capture` (macOS HAL input AudioUnit, mono 16-bit WAV, stop file and
+ten-minute cap), import 16-bit PCM WAV, punch-trim captured takes to the lane's
+in/out rows (starting playback at the cursor), and edit clips (start, length,
+gain, pitch, stretch, mode, grain, trim, fades, crossfade, sample, lane,
+normalize, duplicate, remove) in the Blood
+window; clip creation/trimming, duplicator stack editing, the chase switch, MIDI
+import/export and SVG/PDF score export are also there. Studio Routing audio
+edges, duplicator stacks and fader/send/volume/filter automation reach
+`edo-host`. The Blood window now has editable title, pattern-name, Save As and transport
+fields, a compact Pattern header and action rows, block selection/clipboard,
+a folded More drawer for block transforms and row edits, the left rail Order
+card with slot move/remove, and fixed keyboard shortcuts.
+Still absent: live MIDI-learn arming, the learnable shortcut editor,
+follow/loop toggles and live automation auto-record (playback is one-shot),
+chase playback, and sample-window/loop automation rendering. Pattern automation curves render for
+fader, send, volume, cutoff, filter cut and resonance. Video is kept, listed by `inspect` and drawn in Arranger
+where it can be loaded, relinked, removed, moved, trimmed and previewed as a
+frame through ffmpeg/ffprobe, but the Blood window does not play video or its
+reference audio during transport; kijambiya/sidechain/plugin fx, audio routing and automation lanes
+are not all rendered yet. Pattern automation curves are
+preserved across save/load, copied by pattern duplicate, drawn and edited in
+the Sound tab and Automation window, and rendered by edo-host. Track swing overrides, solo-safe,
+glide and mono are passed to `edo-host`; glide renders on its built-in and sampler voices, while
+hosted plugins keep their own portamento. The Blood fallback renders solo-safe and track swing,
+while glide and mono are host-only. The `blood test` suite
+has 111 tests. Nine World Scales
+files list measured pitches twice; `parse_scl` and the generated catalogue
+collapse equal steps to one entry (Slendro becomes its 5 distinct pitches).
 
 ## Source of truth
 
@@ -96,15 +370,15 @@ the Python, not the SVG.
 
 - `EGG`, `defs(theme)` — shell, gradients, filters (form light, inner occlusion,
   brushed bezel, lens caustics, contact shadow); `DARUMA` is the warm-neutral
-  palette, `BLOOD` the red lacquer one
+  palette, `DARUMAZ` the bold sumi-ink red print one
 - `eye(cx, cy, r, state, painted=True, theme=DARUMA)` — bezel and glass, then the
   enamel dome or the empty socket
 - `bot(state, theme=DARUMA)` — body. States: `closed`, `idle`, `playing`, `achieved`
 - `icon_svg`, `mark_svg`, `MONO` — app icon (the mark, sized for a bundle), mark, menu bar
 - 47 PNGs at 16–1024: 40 Daruma (marks at 512 and 128, the 128 being the one the
-  app copies into `public/`) and 7 `daruma-blood-icon-*` for the Blood app icon;
-  `Daruma.icns`, `Daruma.ico`, `DarumaBlood.icns`, `DarumaBlood.ico`,
-  `brand/daruma-preview.html`, `brand/daruma-blood-preview.html`
+  app copies into `public/`) and 7 `darumaz-icon-*` for the Daruma B-type app icon;
+  `Daruma.icns`, `Daruma.ico`, `Darumaz.icns`, `Darumaz.ico`,
+  `brand/daruma-preview.html`, `brand/darumaz-preview.html`
 
 Geometry invariants, verified by measuring red lens centres in the exported PNGs
 (idle `311`, achieved `199 + 311` at 512 px):
@@ -356,8 +630,8 @@ RUSTC="$(rustup which rustc)" cargo check --target x86_64-pc-windows-msvc
   `edo-host.exe` beside `daruma.exe`, and a `tauri dev` run falls back to
   `native/target/release/edo-host.exe`.
 - The host is spawned with `CREATE_NO_WINDOW` (its console would otherwise sit
-  behind the window) and logs to `%LOCALAPPDATA%\Daruma\logs\host.log` instead of
-  `~/Library/Logs/Daruma`.
+  behind the window) and logs to `%LOCALAPPDATA%\Daruma Tauri\logs\host.log` instead of
+  `~/Library/Logs/Daruma Tauri`.
 - `Child::kill` replaces SIGTERM on quit: Windows has no signal to send, and the
   system releases the WASAPI stream when the process ends.
 - A crash does not leave the host behind. The shell passes its own process id
@@ -630,13 +904,13 @@ The image's plist is now redundant for registration: the app registers its own t
 
 ### The macOS host runs from a helper app
 
-The shell copies the audio host into `~/Library/Application Support/Daruma/Daruma
+The shell copies the audio host into `~/Library/Application Support/Daruma Tauri/Daruma Tauri
 Host.app` (bundle `com.roseaudio.daruma.host`, `LSUIElement`) and runs it from there.
-A UI process started from inside `Daruma.app` takes the enclosing bundle's identity
-in LaunchServices, so an in-bundle host registers as a second "Daruma". An
+A UI process started from inside `Daruma Tauri.app` takes the enclosing bundle's identity
+in LaunchServices, so an in-bundle host registers as a second "Daruma Tauri". An
 AppleScript quit then terminates the host alone; the shell never sees the event and
 the supervisor starts the host again. The helper has its own id, so `tell application
-"Daruma"` is the shell: its `Exit` handler stops the host and the app exits. A real
+"Daruma Tauri"` is the shell: its `Exit` handler stops the host and the app exits. A real
 helper bundle also gives hosted AU editors the main bundle they expect. The host
 leads its own process group and a stop signals the group, so scan probes and sandbox
 helpers go with it; the listening socket is close-on-exec, so a probe cannot keep the
@@ -677,7 +951,7 @@ Loading an Intel-only plugin into the arm64 host fails in `dlopen` with an
 architecture error. The host flags the `assign` reply (only on failure) and the
 `fxins` reply with `intel: true`. The Tauri page then calls `host_arch intel`,
 and `onHostRestarted` re-scans, restores the song and chains, and loads the
-plugin on the Rosetta host. Daruma Native (`native-app/`) does the switch
+plugin on the Rosetta host. Daruma Rusty (`native-app/`) does the switch
 itself: `host_proc.rs` stops the host by the `pid` in its `hello` reply and
 starts it through `/usr/bin/arch -x86_64`; the link worker reconnects and
 `sync_host_session` resends the session. `scripts/build-native-app.sh` builds
@@ -686,7 +960,7 @@ is universal; the Rosetta probe needs that universal binary (`arch -x86_64` on
 an arm64-only copy fails). An Intel-only AU still loads natively (macOS serves
 it out of process) and uses the switch only for its editor, as before. Rosetta
 must be installed; without it the switch refuses and the status line says so.
-Measured on this Mac: Daruma Native `--open` with an instrument on LIRA-8's
+Measured on this Mac: Daruma Rusty `--open` with an instrument on LIRA-8's
 Intel-only VST3 (`vst3:/Library/Audio/Plug-Ins/VST3/LIRA-8.vst3|…`) connected
 to the arm64 host, the host failed with the wrong-architecture `dlopen` error,
 the app started pid 19242 under Rosetta on 8766, the host log read
@@ -1408,7 +1682,7 @@ xcrun notarytool store-credentials daruma-notary \
 
 SIGN=1 SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
   NOTARY_PROFILE="daruma-notary" \
-  LAYOUT=1 ./brand/dist/make-dmg.sh /path/to/Daruma.app 1.0.0
+  LAYOUT=1 ./brand/dist/make-dmg.sh "/path/to/Daruma Tauri.app" 1.0.0
 ```
 
 Order: sign nested code (frameworks, dylibs, XPC, nested `.app`) then the bundle with
@@ -1473,7 +1747,7 @@ that exists was built from a placeholder app, so notarizing it would notarize a 
 - `register_preview` serves one file, so the HTML sheets inline their images as base64.
   They are 170–700 KB as a result.
 - `preview_screenshot` refuses to overwrite an existing PNG — delete first.
-- `tauri build --bundles dmg` **deletes** `target/release/bundle/macos/Daruma.app`
+- `tauri build --bundles dmg` **deletes** `target/release/bundle/macos/Daruma Tauri.app`
   when it finishes ("Cleaning …"). Copy the app out of the mounted DMG, or build
   `--bundles app` for the copy you keep in `/Applications`.
 - Patch scripts using a heredoc with nested triple quotes broke silently once

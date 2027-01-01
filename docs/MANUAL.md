@@ -24,6 +24,8 @@ Type a phrase, then decide how fast the rows pass.
 
 The four pattern columns are Note, Instrument (hex), Volume (hex) and FX. Put the cursor in the note column and use the computer-keyboard note map, or play a MIDI controller.
 
+Double-click an FX cell, press FX… in the Pattern toolbar, or press F1 in the FX column to open the searchable FX reference and picker. Choose a command, set its value or use an example, then press Enter or Insert to write it as one undo step; Esc cancels.
+
 0 writes a note cut and 1 writes a note off. Step in the transport sets how many rows the cursor advances after a written note; Step 0 keeps it in place.
 
 The Scroll view (⌘3) shows the same cells as bars: time runs down, the tuning across, and a bar lasts until the next event or gate on its track. Adding a note on another pitch gates the bars already sounding there at their current end, and every scroll edit that adds, moves or removes an event holds the notes before it at their current ends, so editing one note never changes the length of another. A drawn gate snaps to whole ticks from the note’s own start; moving a bar keeps its length, clamped at the pattern end; a note without an explicit gate stops at the next event’s micro-timed or swung frame. Click an empty cell to write, and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, ⌥-click below its head adds an attack, and right-drag erases. The grid and the scroll are two readings of one pattern, not two songs.
@@ -32,7 +34,7 @@ Enter moves on without writing. Tab changes track. Shift plus the arrows extends
 
 The Ops menu under the pattern transforms the selected block: Reverse, Invert, Glissando and Humanize. They act on the rectangle, not just the cursor, and each is one undo step.
 
-**Keys:** Z–M / Q–P · 0 · 1 · Enter · Tab · Shift+arrows · ⌘C · ⌘V · Ops
+**Keys:** Z–M / Q–P · 0 · 1 · Enter · Tab · Shift+arrows · ⌘C · ⌘V · Ops · FX… · F1
 
 ### 3. Shape a chord
 
@@ -66,7 +68,7 @@ Pressing Return with Hold on commits the held keys as one chord cell on the curs
 
 Its rec switch records the hovered key at the playhead, and with Hold on it records the whole held chord at the playhead each time the held set changes. The row’s notes — chord voices included — stay lit while you navigate the sequence, so Snail Keys is also a readout of the pattern.
 
-Chordomat, Snail Keys and Piano Keys can stay open together: opening one does not close the others, clicking in any of their windows leaves the rest open, and each keeps its own position, Hold and readout. Opening the second picker fits Chordomat and Snail Keys inside the screen — side by side, stacked, or against opposite edges — and the ⤢ button in either titlebar fits them again; the places are remembered. All three share the four audition voices, so auditioning or holding a sound in one turns the others’ Hold off so their switches match what sounds, and the window that lost Hold shows a short note naming the picker that took the sound. With both pickers open, [ ] { } always walk Snail Keys, arrows walk Chordomat, and Return commits Snail Keys’ held chord while its Hold is on and picks the wheel’s shape otherwise.
+Chordomat, Snail Keys and Piano Keys can stay open together: opening one does not close the others, clicking in any of their windows leaves the rest open, and each keeps its own position, Hold and readout. Opening the second picker fits Chordomat and Snail Keys inside the screen — side by side, stacked, or against opposite edges — and the ⤢ button in either titlebar fits them again; the places are remembered. All three share the four audition voices, so auditioning or holding a sound in one turns the others’ Hold off so their switches match what sounds, and the window that lost Hold shows a short note naming the picker that took the sound. With both pickers open, [ ] { } always walk Snail Keys, arrows walk Chordomat, and Return commits Snail Keys’ held chord while its Hold is on and picks the wheel’s shape otherwise. While the picker windows are open together, each window lights what the others select: the chord Chordomat shows (hovered, held or chosen, with its inversion and voicing) lights its keys in Snail Keys and Piano Keys; keys held in Snail Keys or Piano Keys while Hold is on, else the hovered key, light in the other keyboard, and a held chord draws a dashed ring round the matching or nearest shape on Chordomat’s wheel.
 
 **Keys:** ⌘J · [ · ] · { · } · Shift+Enter · Return · Esc · rec · hold
 
@@ -180,6 +182,8 @@ A sample instrument’s zones are key ranges over the sample bank. Edit opens th
 
 Projects save as .drmi (the primary document) or .drma (the legacy alias); sample banks use .drbi. A project carries its sample audio inside the document.
 
+File → New (⌘N) opens the start screen: start a new project, open a file, or load the built-in demo.
+
 Export can write the project, a MIDI file with pitch bends for the tuning, and a WAV bounce. Stems write one WAV per track. A bounce needs the native host; the sheet reports that before it starts.
 
 ## Keymap
@@ -189,8 +193,9 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | Keys | Action |
 | --- | --- |
 | Space | Play / stop |
-| F1 | Open the Guide (workflow, manual and keymap) |
+| F1 | Open the Guide; in the FX column, open the FX reference at the current command |
 | Esc | Stop; close the open sheet or picker |
+| ⌘N | Open the start screen to start a new project |
 | ⌘S | Save the project |
 | ⇧⌘S | Save As |
 | ⌘O | Open a project |
@@ -229,6 +234,9 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 | Enter | Advance without writing |
 | 0 / 1 | Note cut / note off in the note column |
 | Z–M, Q–P | Write the computer-keyboard note map |
+| Double-click FX cell / FX… | Open the FX picker for that cell or the cursor cell |
+| FX picker ↑ ↓ / ← → | Choose a command result; Enter, Insert or Use example writes it, Esc cancels |
+| / | In the FX picker or FX reference, move to the search box |
 | Delete / Backspace | Clear the cursor field |
 | ⌘C / ⌘X / ⌘V | Copy / cut / paste the selected cells |
 | ⌘D | Duplicate the cell at the next edit step, or the selected block directly below (overwrites rows below; clips at the pattern end) |
@@ -291,31 +299,43 @@ Export can write the project, a MIDI file with pitch bends for the tuning, and a
 
 ## Effect commands
 
-| Command | Action |
-| --- | --- |
-| `0xy` | Arpeggio +x/+y degrees |
-| `1xx` | Pitch slide up (cents/tick) |
-| `2xx` | Pitch slide down (cents/tick) |
-| `3xx` | Portamento (xx ticks) |
-| `4xy` | Vibrato speed x, depth y |
-| `5xy` | Volume slide up x / down y |
-| `6xx` | Panning (00–FF) |
-| `7xx` | Sample end (position 00–FF) |
-| `8xx` | Loop start (position 00–FF) |
-| `9xx` | Sample start (position 00–FF) |
-| `Dxx` | Loop end (position 00–FF) |
-| `Axx` | Set volume (00–40 = 0–100%, 41–80 = 100–200%) |
-| `Exx` | Detune ±cents |
-| `Bxx` | Jump order |
-| `Cxx` | Break row |
-| `Fxx` | Set speed / tempo |
-| `Gxx` | Low-pass at a cutoff (20 Hz–20 kHz) |
-| `Hxx` | High-pass at a cutoff (20 Hz–20 kHz) |
-| `Ixx` | Band-pass at a cutoff (20 Hz–20 kHz) |
-| `Jxx` | Drive into the soft clip (00–FF) |
-| `Lxx` | Fade out over xx ticks (0 = one row) |
+### Reading an FX code
 
-A step effect that sets a value — the pitch slides, vibrato, the volume slide, pan, the A volume, detune, the G–J filters and drive, and the L fade — holds from its row until the next note on the track. The note that follows ends it and returns the value to the note’s own or the instrument’s. Arpeggio, glide, the sample-window commands and the song commands stay on their row. A song saved before this rule keeps one-row effects; a new song holds them. The Song panel’s **Hold step effects** switch turns the rule on for an older song, and Undo turns it back.
+- Cxx means one command character and two hex digits. Commands G–L are codes 16–21 (K is reserved).
+- xy splits the byte into high and low nibbles: x is the high nibble and y is the low nibble.
+- Fxx: 01–1F sets speed in ticks per row; 20–FF sets tempo in BPM. Here 20 is hex, or 32 in decimal.
+- Hold rule: with Hold step effects on, value effects last until the next note. Old songs without fxHold use one-row effects until the switch is turned on.
+- 00 can mean “repeat the held byte”, a real value (silence, 20 Hz, one-row fade) or “do nothing”. Each entry states its own meaning.
+- One FX command fits in a cell. Bxx and Cxx act at pattern end and can be placed on different tracks or rows.
+- K and M–V are reserved: the FX column stores them, but they have no playback and the picker never offers them.
+
+| Code | Command | Value and range | Example | Timing |
+| --- | --- | --- | --- | --- |
+| `0xy` | Arpeggio | x, y: degree offsets 0–F each | `037`: root, +3 degrees, +7 degrees over three ticks; `05C`: root, +5 degrees, +12 degrees over three ticks | Row only |
+| `1xx` | Pitch slide up | 00–FF cents per tick | `110`: +16 cents per tick; `1FF`: +255 cents per tick (maximum) | Holds |
+| `2xx` | Pitch slide down | 00–FF cents per tick | `220`: −32 cents per tick; `2FF`: −255 cents per tick (maximum) | Holds |
+| `3xx` | Glide | 00–FF ticks to target note; 00 uses instrument Glide | `310`: 16-tick glide from the previous note; `300`: use the instrument's Glide time | Note start |
+| `4xy` | Vibrato | x: speed 0–F; y: depth 0–F | `448`: speed 4, depth 8; `4FF`: maximum speed and depth | Holds |
+| `5xy` | Volume slide | x: up 0–F; y: down 0–F | `504`: down 4/48 ≈ 8.3% of full level per tick; `540`: up 4/48 ≈ 8.3% of full level per tick | Holds |
+| `6xx` | Pan | 00 left, 80 centre, FF right | `680`: centre; `600`: left; `6FF`: right | Holds |
+| `7xx` | Sample end | 00–FF = 0–100% of buffer | `7C0`: end at 75% of the buffer; `7FF`: end at 100% of the buffer | Window state |
+| `8xx` | Loop start | 00–FF = 0–100% of buffer | `880`: loop start near 50%; does not enable looping; `800`: loop start at 0% of the buffer | Window state |
+| `9xx` | Sample start | 00–FF = 0–100% of buffer | `980`: start at 50% of the buffer; `9FF`: start at 100% of the buffer | Window state |
+| `Axx` | Volume | 00 silence, 40 100%, 80 200%; above 80 clamps | `A40`: 100% of the note level; `A80`: 200% of the note level; `A00`: silence | Holds |
+| `Bxx` | Jump order | 00–FF zero-based order slot | `B02`: jump to order slot 2 at pattern end; `B00`: jump to order slot 0 at pattern end | Pattern end |
+| `Cxx` | Break row | 00–FF zero-based row | `C10`: continue at row 16 of the next pattern; `C00`: continue at row 0 of the next pattern | Pattern end |
+| `Dxx` | Loop end | 00–FF = 0–100% of buffer | `DC0`: loop end at 75% of the buffer; `DFF`: loop end at 100% of the buffer | Window state |
+| `Exx` | Detune | 00–FF = −128 to +127 cents; 80 is 0 | `E88`: +8 cents; `E78`: −8 cents; `E80`: 0 cents (no detune) | Holds |
+| `Fxx` | Speed / tempo | 01–1F speed 1–31 ticks/row; 20–FF tempo 32–255 BPM | `F06`: speed 6 ticks per row; `F84`: tempo 132 BPM | When read |
+| `Gxx` | Low-pass | 00–FF cutoff, 20 Hz–20 kHz exponential | `G40`: ≈ 113 Hz; `G80`: ≈ 641 Hz; `GFF`: 20 kHz | Holds |
+| `Hxx` | High-pass | 00–FF cutoff, 20 Hz–20 kHz exponential | `H80`: ≈ 641 Hz; `HFF`: 20 kHz | Holds |
+| `Ixx` | Band-pass | 00–FF cutoff, 20 Hz–20 kHz exponential | `I80`: ≈ 641 Hz; `IFF`: 20 kHz | Holds |
+| `Jxx` | Drive | 00–FF = 0–100% into soft clip | `J80`: ≈ 50% drive; `JFF`: 100% drive (full soft clip) | Holds |
+| `Lxx` | Fade out | 00–FF ticks to silence; 00 = one row | `L10`: 16-tick fade to silence; `L00`: one-row fade (uses the current speed); `LFF`: 255-tick fade to silence | Holds until silent |
+
+A step effect that sets a value — the pitch slides, vibrato, the volume slide, pan, the A volume, detune, the G–J filters and drive, and the L fade — holds from its row until the next note on the track. The note that follows ends it and returns the value to the note’s own or the instrument’s. Arpeggio, glide, the sample-window commands and the song commands stay on their row. A song saved before this rule keeps one-row effects; a new song holds them. The Song panel’s **Hold step effects** switch turns the rule on for an older song, and Undo turns it back. The `edo-host` renderer plays arpeggio, pitch slides, detune, vibrato, volume slides, A, fades and G–J filters/drive, pan, the sample-window commands, and song flow (B/C jumps and breaks, F speed and tempo); the Blood fallback renderer ignores step effects.
+
+In the app, the Guide’s **FX** tab shows the same records as a searchable reference. Double-click an FX cell, press **FX…** in the Pattern toolbar, or press F1 in the FX column to open it as a picker; the picker writes one effect at the cursor and closes, leaving one undo step. The FX column still accepts typed codes; K and M–V stay typeable and saved, report “Unused effect FX K” in the status line, and never appear in the picker.
 
 ## The pattern grid
 

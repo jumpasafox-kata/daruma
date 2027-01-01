@@ -1,0 +1,126 @@
+/// Vector-shape specifications for Daruma B-type, ported from `VECTOR_SHAPES` in
+/// `src/song.ts`: fifteen Sternmull-style figures. Each shape has its own
+/// parameter count, labels, ranges, steps and defaults, so editing a saved
+/// parameter never clamps it into another shape's range.
+namespace darumaz.vector
+
+pub struct VectorParam {
+    pub label: str
+    pub min: f64
+    pub max: f64
+    pub step: f64
+    pub default_value: f64
+}
+
+fn vp(label: str, min: f64, max: f64, step: f64, def: f64) -> VectorParam {
+    VectorParam { label: label.clone(), min: min, max: max, step: step, default_value: def }
+}
+
+fn z() -> VectorParam {
+    vp("", 0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn shape_count() -> u64 {
+    15
+}
+
+fn clamp_shape(shape: u64) -> u64 {
+    if shape >= shape_count() { shape_count() - 1 } else { shape }
+}
+
+pub fn param_count(shape: u64) -> u64 {
+    let c = [6u64, 6, 7, 6, 7, 10, 8, 8, 8, 8, 10, 9, 8, 8, 10]
+    c[clamp_shape(shape)]
+}
+
+/// The full specification of one parameter of one shape. Out-of-range shape
+/// or parameter indexes fall back to the first shape's first parameter.
+pub fn param_spec(shape: u64, idx: u64) -> VectorParam {
+    let s = clamp_shape(shape)
+    let list = if s == 0 {
+        [vp("First", 3.0, 12.0, 1.0, 3.0), vp("Count", 1.0, 12.0, 1.0, 7.0), vp("Circles", 0.0, 0.95, 0.01, 0.15), vp("Zoom", 0.02, 0.98, 0.01, 0.5), vp("Rotate", -1.0, 1.0, 0.01, 0.0), vp("Triangle", 0.0, 1.0, 0.01, 0.5), z(), z(), z(), z()]
+    } else if s == 1 {
+        [vp("Point", 0.0, 1.0, 0.01, 0.5), vp("Catheti", 0.0, 1.0, 0.01, 0.5), vp("Hypotenuse", 0.0, 1.0, 0.01, 0.5), vp("Rotate", 0.0, 1.0, 0.01, 0.25), vp("Zoom", 0.0, 1.0, 0.01, 0.5), vp("Phase", 0.0, 1.0, 0.01, 0.25), z(), z(), z(), z()]
+    } else if s == 2 {
+        [vp("Density", 1.0, 12.0, 1.0, 5.0), vp("Triangle", 0.02, 0.98, 0.01, 0.5), vp("Bow", 0.0, 1.0, 0.01, 0.45), vp("Split", 0.0, 1.0, 0.01, 0.75), vp("Squeeze", 0.0, 1.0, 0.01, 0.55), vp("Sunrise", 0.0, 1.0, 0.01, 0.3), vp("Shape", 0.0, 1.0, 0.01, 0.88), z(), z(), z()]
+    } else if s == 3 {
+        [vp("Scan freq", 0.0, 100.0, 0.1, 9.5), vp("Pitch x", 0.0, 100.0, 0.1, 5.0), vp("Samples", 1.0, 100.0, 1.0, 20.0), vp("Dots", 0.0, 1.0, 0.01, 0.2), vp("Phase", 0.0, 1.0, 0.01, 0.0), vp("Artifact", 0.0, 1.0, 0.01, 0.0), z(), z(), z(), z()]
+    } else if s == 4 {
+        [vp("Round", 0.0, 1.0, 0.01, 0.5), vp("Fly", 0.0, 1.0, 0.01, 0.5), vp("Flower", 0.0, 1.0, 0.01, 0.5), vp("Speed", 0.0, 10.0, 0.01, 0.5), vp("Flutter", 0.0, 1.0, 0.01, 0.03), vp("Whiny", 0.0, 10.0, 0.01, 0.5), vp("Pitch", -12.0, 12.0, 0.01, 12.0), z(), z(), z()]
+    } else if s == 5 {
+        [vp("Grow", 0.0, 1.0, 0.01, 0.5), vp("Count", 1.0, 12.0, 1.0, 5.0), vp("Width", 0.02, 1.0, 0.01, 0.45), vp("Cap", 0.0, 1.0, 0.01, 0.6), vp("Stem", 0.0, 1.0, 0.01, 0.5), vp("Spread", 0.0, 1.0, 0.01, 0.5), vp("Wobble", 0.0, 1.0, 0.01, 0.3), vp("Speed", 0.0, 4.0, 0.01, 0.5), vp("Sharp", 0.0, 1.0, 0.01, 0.5), vp("Kick", 0.0, 1.0, 0.01, 0.2)]
+    } else if s == 6 {
+        [vp("Size", 0.05, 1.0, 0.01, 0.4), vp("Rate", 0.1, 8.0, 0.01, 1.5), vp("Density", 1.0, 10.0, 1.0, 4.0), vp("Rise", 0.0, 1.0, 0.01, 0.5), vp("Wobble", 0.0, 1.0, 0.01, 0.4), vp("Swirl", 0.0, 1.0, 0.01, 0.3), vp("Bright", 0.0, 1.0, 0.01, 0.5), vp("Scatter", 0.0, 1.0, 0.01, 0.4), z(), z()]
+    } else if s == 7 {
+        [vp("Rings", 1.0, 8.0, 1.0, 4.0), vp("Count", 1.0, 12.0, 1.0, 5.0), vp("Radius", 0.1, 1.0, 0.01, 0.6), vp("Twist", 0.0, 1.0, 0.01, 0.3), vp("Orbit", 0.0, 2.0, 0.01, 0.7), vp("Spread", 0.0, 1.0, 0.01, 0.5), vp("Pulse", 0.0, 1.0, 0.01, 0.3), vp("Spin", -1.0, 1.0, 0.01, 0.2), z(), z()]
+    } else if s == 8 {
+        [vp("Arms", 1.0, 8.0, 1.0, 3.0), vp("Twist", 0.5, 12.0, 0.01, 3.0), vp("Curl", 0.0, 1.0, 0.01, 0.5), vp("Skew", -1.0, 1.0, 0.01, 0.2), vp("Warp", 0.0, 1.0, 0.01, 0.4), vp("Echo", 0.0, 1.0, 0.01, 0.3), vp("Zoom", 0.1, 1.0, 0.01, 0.7), vp("Spin", -2.0, 2.0, 0.01, 0.5), z(), z()]
+    } else if s == 9 {
+        [vp("Bounce", 1.0, 8.0, 1.0, 3.0), vp("Drop", 0.0, 1.0, 0.01, 0.5), vp("Elastic", 0.0, 1.0, 0.01, 0.4), vp("Ratio", 1.0, 8.0, 0.01, 2.5), vp("Squash", 0.0, 1.0, 0.01, 0.4), vp("Spin", 0.0, 1.0, 0.01, 0.3), vp("Damping", 0.0, 1.0, 0.01, 0.3), vp("Gravity", 0.0, 1.0, 0.01, 0.5), z(), z()]
+    } else if s == 10 {
+        [vp("Sweep", 0.1, 6.0, 0.01, 1.2), vp("Rings", 1.0, 8.0, 1.0, 4.0), vp("Tunnels", 1.0, 8.0, 1.0, 3.0), vp("Beam", 0.0, 1.0, 0.01, 0.7), vp("Trail", 0.0, 1.0, 0.01, 0.5), vp("Spread", 0.0, 1.0, 0.01, 0.5), vp("Pulse", 0.0, 1.0, 0.01, 0.4), vp("Fade", 0.0, 1.0, 0.01, 0.5), vp("Kick", 0.0, 1.0, 0.01, 0.2), vp("Spin", -1.0, 1.0, 0.01, 0.2)]
+    } else if s == 11 {
+        [vp("Depth", 1.0, 5.0, 1.0, 3.0), vp("Twist", 0.25, 8.0, 0.01, 2.0), vp("Scale", 0.2, 0.9, 0.01, 0.55), vp("Rotate", 0.0, 1.0, 0.01, 0.35), vp("Branches", 1.0, 4.0, 1.0, 2.0), vp("Drift", 0.0, 1.0, 0.01, 0.3), vp("Echo", 0.0, 1.0, 0.01, 0.4), vp("Warp", 0.0, 1.0, 0.01, 0.3), vp("Spin", -1.0, 1.0, 0.01, 0.2), z()]
+    } else if s == 12 {
+        [vp("Glyph", 0.0, 5.0, 1.0, 0.0), vp("Size", 0.2, 1.0, 0.01, 0.7), vp("Slant", -1.0, 1.0, 0.01, 0.25), vp("Space", 0.1, 1.0, 0.01, 0.5), vp("Repeat", 1.0, 6.0, 1.0, 3.0), vp("Jitter", 0.0, 1.0, 0.01, 0.1), vp("Weight", 0.0, 1.0, 0.01, 0.5), vp("Echo", 0.0, 1.0, 0.01, 0.2), z(), z()]
+    } else if s == 13 {
+        [vp("Stars", 4.0, 64.0, 1.0, 24.0), vp("Speed", 0.1, 6.0, 0.01, 1.2), vp("Spread", 0.2, 1.0, 0.01, 0.7), vp("Depth", 0.0, 1.0, 0.01, 0.5), vp("Warp", 0.0, 1.0, 0.01, 0.3), vp("Twinkle", 0.0, 1.0, 0.01, 0.4), vp("Spin", -1.0, 1.0, 0.01, 0.1), vp("Jitter", 0.0, 1.0, 0.01, 0.3), z(), z()]
+    } else {
+        [vp("Spread", 0.0, 1.0, 0.01, 0.4), vp("Fine", 0.0, 1.0, 0.01, 0.5), vp("Odd", 0.0, 1.0, 0.01, 0.6), vp("Even", 0.0, 1.0, 0.01, 0.4), vp("Tilt", 0.0, 1.0, 0.01, 0.5), vp("Phase", 0.0, 1.0, 0.01, 0.25), vp("Shimmer", 0.0, 1.0, 0.01, 0.2), vp("Stereo", 0.0, 1.0, 0.01, 0.5), vp("Focus", 0.0, 1.0, 0.01, 0.5), vp("Bloom", 0.0, 1.0, 0.01, 0.3)]
+    }
+    let i = if idx < list.len() { idx } else { 0 }
+    list[i].clone()
+}
+
+/// The default parameter list of a shape, in its own units and ranges.
+pub fn defaults(shape: u64) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    let n = param_count(shape)
+    let i: u64 = 0
+    while i < n {
+        out.push(param_spec(shape, i).default_value)
+        i += 1
+    }
+    out
+}
+
+// ---- tests -----------------------------------------------------------------
+
+test "vector specs match the fifteen shapes, counts and special ranges" {
+    assert shape_count() == 15
+    assert param_count(0) == 6
+    assert param_count(3) == 6
+    assert param_count(5) == 10
+    assert param_count(11) == 9
+    assert param_count(14) == 10
+    assert param_count(99) == 10
+    // Kepler-Bouwkamp First is a count 3..12, not 0..1.
+    let first = param_spec(0, 0)
+    assert first.label == "First"
+    assert first.min == 3.0
+    assert first.max == 12.0
+    assert first.step == 1.0
+    assert first.default_value == 3.0
+    // Nyquist-Shannon scan dials.
+    let scan = param_spec(3, 0)
+    assert scan.label == "Scan freq"
+    assert scan.max == 100.0
+    assert scan.default_value == 9.5
+    let pitch = param_spec(3, 1)
+    assert pitch.default_value == 5.0
+    // Butterfly Pitch runs -12..12.
+    let bp = param_spec(4, 6)
+    assert bp.label == "Pitch"
+    assert bp.min == -12.0
+    assert bp.max == 12.0
+    assert bp.default_value == 12.0
+    // Starfield Stars up to 64.
+    let stars = param_spec(13, 0)
+    assert stars.max == 64.0
+    assert stars.default_value == 24.0
+    assert param_spec(0, 99).label == "First"
+    let d = defaults(0)
+    assert d == [3.0, 7.0, 0.15, 0.5, 0.0, 0.5]
+    assert defaults(12).len() == 8
+    assert defaults(14).len() == 10
+}

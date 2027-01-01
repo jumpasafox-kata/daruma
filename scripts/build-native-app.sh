@@ -14,7 +14,16 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
-VERSION=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+VERSION=$(python3 - <<'PY'
+import json, pathlib, re
+p = pathlib.Path("package.json")
+if p.is_file():
+    print(json.loads(p.read_text())["version"])
+else:
+    text = pathlib.Path("native-app/Cargo.toml").read_text()
+    print(re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1))
+PY
+)
 OS=$(uname -s)
 ARCH=$(uname -m)
 case "$OS" in
@@ -31,7 +40,7 @@ esac
 
 echo "Building daruma-native $VERSION for $PLATFORM-$ARCH_NAME"
 if [ "$PLATFORM" = "macos" ]; then
-  # The host is universal so Daruma Native can restart it under Rosetta for an
+  # The host is universal so Daruma Rusty can restart it under Rosetta for an
   # Intel-only plugin. Homebrew's rustc has no x86_64 std: rustup's stable does.
   HOST_RUSTC="$(rustup which --toolchain stable rustc)"
   for target in aarch64-apple-darwin x86_64-apple-darwin; do

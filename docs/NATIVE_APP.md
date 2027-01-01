@@ -1,9 +1,12 @@
-# Daruma Native
+# Daruma Rusty
 
-`daruma-native` is the native Rust desktop app, forked from the HTML interface.
-It is its own binary (`native-app/`), separate from the Tauri webview app. The
-HTML web app still ships: `daruma-web-<version>.tar.gz` holds the static web
-build, and the project page keeps working as a website.
+Daruma Rusty is the native Rust desktop app, forked from the HTML interface. Its
+executable is `daruma-native` (`native-app/`), separate from Daruma Tauri. The
+macOS app bundle is `Daruma Rusty.app`, with its own crab-daruma icon
+(`brand/DarumaRusty.icns`). The executable, settings IDs, and release archive
+names keep `daruma-native` for compatibility. The HTML web app still
+ships: `daruma-web-<version>.tar.gz` holds the static web build, and the project
+page keeps working as a website.
 
 ## What it does
 
@@ -20,13 +23,15 @@ more Daruma palettes (eight dark: Sumi, Koyo, Rin, Matcha, Yoru, Ume, Tide,
 Carbon; four light: Washi, Sakura, Sora, Kogane). A theme applies at once and is
 saved.
 
-At launch without a file the app opens on a start screen: a mascot hero, **New
-project**, **Open project…** and a built-in **Techno 01** demo compiled into the
-binary (the docs file is never written), plus a discard prompt when the open
-song has unsaved edits. Click the mascot in the top bar to return to it.
-Escape closes it. `--open FILE` skips the start screen.
+At launch without a file the app opens on its start screen, which is also the
+Daruma Rusty splash: a warm iron/parchment hero band with a large crab-daruma
+mascot inside a rust halo and patina ring, the WELCOME TO / DARUMA RUSTY title,
+**New project**, **Open project…** and a built-in **Techno 01** demo compiled
+into the binary (the docs file is never written), plus a discard prompt when
+the open song has unsaved edits. Click the mascot in the top bar to return to
+it. Escape closes it. `--open FILE` skips the start screen.
 
-- **Top bar**: the Daruma mascot (click for the start screen), Play / Stop,
+- **Top bar**: the crab-daruma mascot (click for the start screen), Play / Stop,
   BPM, speed (ticks per row), current octave, step size, EDIT, FOLLOW, LOOP,
   PAT LOOP, master gain with a live master peak meter, Undo / Redo, Open, Save,
   Save As, Language, Guide and Prefs. The right side shows the current order and
@@ -130,8 +135,10 @@ Escape closes it. `--open FILE` skips the start screen.
   removes it; removing the last point drops the stored curve. Curves are stored
   on the pattern, so they save, duplicate and undo with it; shortening the
   pattern trims points past the new last row.
-- **Chordomat**: `Cmd+K` or the signature icon button in the Pattern toolbar
-  opens the floating chord wheel. Every shape is drawn as its Lissajous
+- **Chordomat**: `Cmd+K` or the signature icon-only button in the Pattern toolbar
+  opens the floating chord wheel; its name is on the window titlebar. Snail Keys
+  and Piano Keys toolbar buttons are also icon-only, with their names on their
+  windows. Every shape is drawn as its Lissajous
   signature in the loaded tuning, with the selected or hovered figure enlarged
   in the centre. The centre figure is live: it eases into a new shape when the
   focus moves, and while the chord sounds it gains a slow, soft glow. It has no
@@ -162,7 +169,13 @@ Escape closes it. `--open FILE` skips the start screen.
   switches match what sounds, and the window that lost HOLD shows a short note
   naming the picker that took the sound. They also share one REC switch: each
   picker's REC pill shows the same state, and toggling it in any window arms
-  recording for all of them. With both pickers open, `[` / `]`
+  recording for all of them. While the picker windows are open together,
+  each window lights what the others select: the chord Chordomat shows
+  (hovered, held or chosen, with its inversion and voicing) lights its keys in
+  Snail Keys and Piano Keys; keys held in Snail Keys or Piano Keys while Hold
+  is on, else the hovered key, light in the other keyboard, and a held chord
+  draws a dashed ring round the
+  matching or nearest shape on Chordomat's wheel. With both pickers open, `[` / `]`
   and `{` / `}` walk Snail Keys, arrows walk Chordomat, and Return commits
   Snail Keys' held chord while its HOLD is on and picks the wheel's shape
   otherwise. Escape closes all open pickers.
@@ -205,7 +218,11 @@ Escape closes it. `--open FILE` skips the start screen.
   chord cell, Velocity in the volume column, the shared Length as the gate).
   Piano Keys stays open beside Chordomat and Snail Keys and shares the four
   audition voices with them; when another window takes the sound, Hold turns
-  off and the footer names the picker that took it.
+  off and the footer names the picker that took it. While the picker windows
+  are open together, keys held in Piano Keys while Hold is on, else the hovered
+  key, light in Snail Keys; keys held in Snail Keys while Hold is on, else the
+  hovered key, light here; and the chord Chordomat shows
+  lights its keys on the board and the overview strip.
 - **Euclidean generator**: `Cmd+E` or Pattern → Euclidean Generator… opens the
   Euclid tab of the shared rhythm window. Each line picks a track, pulses,
   steps, rotation, a note name or degree and a velocity; its preview shows the
@@ -529,11 +546,12 @@ Other behaviour:
 
 On macOS the app installs a native menu bar that follows the desktop shell:
 
-- **Daruma Native**: About Daruma (name, version and credits), Services,
-  Hide, Hide Others, Show All and Quit Daruma.
-- **File**: New Project (`Cmd+N`), Open… (`Cmd+O`), Save (`Cmd+S`), Save As…
-  (`Cmd+Shift+S`) and Close Window (`Cmd+W`). New Project and Open ask on the
-  start screen before discarding unsaved edits.
+- **Daruma Rusty**: About Daruma Rusty (name, version and credits), Services,
+  Hide, Hide Others, Show All and Quit Daruma Rusty.
+- **File**: New (`Cmd+N`), Open… (`Cmd+O`), Save (`Cmd+S`), Save As…
+  (`Cmd+Shift+S`) and Close Window (`Cmd+W`). New opens the start screen, where
+  you start a new project, open a file or load the built-in demo. New and Open
+  ask on the start screen before discarding unsaved edits.
 - **Edit**: Undo (`Cmd+Z`), Redo (`Cmd+Shift+Z`), Cut (`Cmd+X`), Copy
   (`Cmd+C`), Paste (`Cmd+V`), Select All (`Cmd+A`), Clear Lane…
   (`Cmd+Backspace`) and Settings… (`Cmd+,`; the Preferences window). Cut,
@@ -610,7 +628,7 @@ the in-window toolbar and shortcuts remain.
 | `Return` | Snail Keys open with HOLD on: commit the held keys as one chord cell and advance the row (the hovered key when none are held) |
 | `HOLD` switch | Chordomat or Snail Keys open: hold the chosen chord or rested-on/clicked key(s) until toggled off or Stop; in Snail Keys, clicks toggle held keys and Return commits the held chord |
 | `REC` switch | Chordomat, Snail Keys or Piano Keys open: one shared record switch; while the transport runs, write what the picker rests on or holds at the playhead |
-| `Cmd+N` | New project (asks before discarding unsaved edits) |
+| `Cmd+N` | Open the start screen to start a new project (asks before discarding unsaved edits) |
 | `Cmd+,` | Open Settings (Preferences) |
 | `Cmd+Backspace` | Clear the current track lane (note, instrument, volume and FX) |
 | `Cmd+P` | Open the plugin browser for the current instrument |
@@ -759,7 +777,9 @@ record; only resting on a shape does, and nothing is written while the
 transport is stopped. Sample instruments send the
 same zone and PaulStretch payload as a written note. Arrow keys walk the ring
 and audition the same way; `Enter` writes the focused shape; `Esc` closes the
-wheel without releasing a held chord.
+wheel without releasing a held chord. While Snail Keys or Piano Keys are open,
+the keys of the shape the wheel shows light in both, and a held chord in either
+keyboard draws a dashed ring round its matching or nearest shape here.
 
 Clicking a shape writes the whole chord into one cell on the selected track at
 the cursor row:
@@ -816,11 +836,11 @@ song, so it travels between projects; changes save immediately.
 
 ```
 bun run host          # terminal 1: start edo-host
-bun run native:run    # terminal 2: open Daruma Native on the start screen
+bun run native:run    # terminal 2: open Daruma Rusty on the start screen
 bun run native:run -- --open "docs/Techno 01.drmi"
 ```
 
-To install Daruma Native as an app bundle for the current user:
+To install Daruma Rusty as the `Daruma Rusty.app` bundle for the current user:
 
 ```
 sh scripts/install-native-app.sh                 # into /Applications
@@ -836,7 +856,7 @@ quits. A document opened this way sends its chains and hosted plugins to the
 host as soon as the connection comes up, before Play. The bundle is ad-hoc
 signed; macOS Gatekeeper still rejects it if it is copied to another Mac.
 
-Daruma Native keeps one window, because `edo-host` holds one set of plugin
+Daruma Rusty keeps one window, because `edo-host` holds one set of plugin
 slots. Opening another `.drmi` while the app is running sends the file to the
 open window instead of starting a second process: the song replaces the one
 in that window (after the start screen asks before discarding unsaved edits),

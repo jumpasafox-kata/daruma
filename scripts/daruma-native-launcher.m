@@ -1,4 +1,4 @@
-// Daruma Native launcher for the macOS app bundle.
+// Daruma Rusty launcher for the macOS app bundle.
 //
 // Finder opens a .drmi file by sending an Apple Event to the bundle, not by
 // adding the path to argv. This small accessory app receives those document
@@ -84,7 +84,7 @@ static BOOL portIsOpen(uint16_t port) {
   if ([self hostListening]) return;
   NSString *hostPath = [self.macOSDir stringByAppendingPathComponent:@"edo-host"];
   if (![[NSFileManager defaultManager] isExecutableFileAtPath:hostPath]) {
-    NSLog(@"Daruma Native: edo-host is missing at %@", hostPath);
+    NSLog(@"Daruma Rusty: edo-host is missing at %@", hostPath);
     return;
   }
   NSTask *task = [[NSTask alloc] init];
@@ -104,7 +104,7 @@ static BOOL portIsOpen(uint16_t port) {
   };
   NSError *err = nil;
   if (![task launchAndReturnError:&err]) {
-    NSLog(@"Daruma Native: could not start edo-host: %@", err);
+    NSLog(@"Daruma Rusty: could not start edo-host: %@", err);
     return;
   }
   self.host = task;
@@ -137,7 +137,7 @@ static BOOL portIsOpen(uint16_t port) {
   };
   NSError *err = nil;
   if (![task launchAndReturnError:&err]) {
-    NSLog(@"Daruma Native: could not start daruma-native: %@", err);
+    NSLog(@"Daruma Rusty: could not start daruma-native: %@", err);
     return;
   }
   [self.children addObject:task];
@@ -311,7 +311,7 @@ static BOOL portIsOpen(uint16_t port) {
                    });
     return;
   }
-  NSLog(@"Daruma Native: the open window did not answer the open request for %@", path);
+  NSLog(@"Daruma Rusty: the open window did not answer the open request for %@", path);
 }
 
 - (void)queueOpenPaths:(NSArray<NSString *> *)paths {

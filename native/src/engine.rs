@@ -9,7 +9,7 @@ use crate::plaits::InstModel;
 use crate::plugin::Plugin;
 use crate::rt::{Consumer, Producer};
 use crate::synth::{
-    AmpSpec, ChainRunner, Duck, FilterChain, FilterStage, SampleBuf, SampleSpec, SampleWindow,
+    AmpSpec, ChainRunner, Duck, FilterChain, FilterStage, SampleBuf, SampleSpec, SampleWindow, CLIP_TRACK,
     SmpLfo, Stage, Synth, MAX_RETURN,
 };
 use crate::vector::{drive_step, VectorModel};
@@ -76,6 +76,11 @@ pub enum EvKind {
         /// A cutoff automation lane opens this voice's own Sound filter for the
         /// note; `None` keeps the instrument cutoff.
         cut: Option<f32>,
+        /// Portamento length in frames; 0 starts at the target pitch.
+        glide: f32,
+        /// True when the instrument is monophonic: the note replaces the track's
+        /// older notes.
+        mono: bool,
         /// Degree and sample-zone pitch for a scheduled note. A tuning change
         /// re-pitches queued notes through this; live notes have no degree.
         tune: Option<NoteTune>,
@@ -105,6 +110,11 @@ pub enum EvKind {
         inst: usize,
         trk: usize,
         v: f32,
+    },
+    /// Per-track pan, 0 left to 1 right, from a tracker pan command or reset.
+    Pan {
+        trk: usize,
+        pan: f32,
     },
     /// A step filter or drive for one track, on a row with no note: the voices
     /// it is already holding are re-filtered in place. Only the internal synth
@@ -241,7 +251,8 @@ impl EvKind {
             | EvKind::Tempo { .. }
             | EvKind::TrackChain { .. }
             | EvKind::InstrumentChain { .. }
-            | EvKind::Window { .. } => None,
+            | EvKind::Window { .. }
+            | EvKind::Pan { .. } => None,
         }
     }
 }
@@ -322,6 +333,11 @@ pub enum Cmd {
         tr: usize,
         ret: usize,
         level: f32,
+    },
+    /// One track's pan, 0 left to 1 right, applied live and to future notes.
+    Pan {
+        trk: usize,
+        pan: f32,
     },
     /// Which VCA a track's fader runs through; `MAX_VCA` or more is none.
     Vca {
@@ -546,10 +562,15 @@ fn soft_limit(x: f32) -> f32 {
 
 impl InstSlot {
     fn new(sr: f32, max_block: usize) -> Self {
+        let mut synth = Synth::new(sr);
+        // The engine applied the instrument pan on the bus before the internal
+        // synth took over per-track panning; start every track at centre pan
+        // gains in both places so a bare engine matches the old level.
+        synth.set_all_track_pan(0.5);
         Self {
             name: "Internal synth".into(),
             plugin: None,
-            synth: Synth::new(sr),
+            synth,
             sr,
             plugin_chain: ChainRunner::new(sr),
             note_hz: 440.0,
@@ -679,19 +700,35 @@ impl InstSlot {
         spec: Option<SampleSpec>,
         sample: Option<Arc<SampleBuf>>,
         cut: Option<f32>,
+        glide: f32,
+        mono: bool,
     ) {
+        if mono && self.plugin.is_some() {
+            self.note_off_gate(Some(trk), 0);
+        }
+        self.synth.set_track_mono(trk, mono);
         // The note sounding is what keytrack follows, on the plugin's audio as
         // much as on the built-in voice.
         self.note_hz = hz;
         self.note_trk = trk;
         // A slot in sample mode never falls back to the saw: a degree no zone
         // covers is silence, in both engines.
+        // A window command on this instrument moves future tracker notes too.
+        // Clip lanes (17 and above) carry their own window and keep it.
+        let mut spec = spec;
+        if trk < CLIP_TRACK {
+            if let Some(win) = self.synth.window_override() {
+                if let Some(s) = spec.as_mut() {
+                    s.win = win;
+                }
+            }
+        }
         if src {
             match spec {
                 Some(spec) => self
                     .synth
-                    .note_on_sample_gated_cut(hz, vel, filt, &spec, sample, trk, gate, cut),
-                None => self.synth.note_on_sample_gated_cut(
+                    .note_on_sample_gated_cut_glide(hz, vel, filt, &spec, sample, trk, gate, cut, glide),
+                None => self.synth.note_on_sample_gated_cut_glide(
                     hz,
                     vel,
                     filt,
@@ -707,6 +744,7 @@ impl InstSlot {
                     trk,
                     gate,
                     cut,
+                    glide,
                 ),
             }
             return;
@@ -714,7 +752,8 @@ impl InstSlot {
         // The internal synth is the fallback only: a slot with a plugin must not
         // also sound the built-in voice.
         if self.plugin.is_none() {
-            self.synth.note_on_gated_cut(hz, vel, filt, trk, gate, cut);
+            self.synth
+                .note_on_gated_cut_glide(hz, vel, filt, trk, gate, cut, glide);
             return;
         }
         // A project loaded without a chain push still gets its devices on the
@@ -796,6 +835,7 @@ impl InstSlot {
         if let Some(slot) = self.track_cents.get_mut(trk) {
             *slot = cents;
         }
+        self.synth.set_track_bend(trk, cents);
         let m = self.vib_offset(trk);
         let notes = &self.notes;
         if let Some(p) = self.plugin.as_mut() {
@@ -814,6 +854,7 @@ impl InstSlot {
         if let Some(v) = self.track_vib.get_mut(trk) {
             *v = (speed, depth.max(0.0));
         }
+        self.synth.set_track_vib(trk, speed, depth);
         if let Some(phase) = self.track_lfo.get_mut(trk) {
             if depth <= 0.0 {
                 *phase = 0.0;
@@ -934,6 +975,9 @@ pub struct Engine {
     samples: HashMap<String, Arc<SampleBuf>>,
     /// Per-track mute/solo result, as computed by the UI.
     pub track_audible: [bool; MAX_TRACK],
+    /// Per-track pan overrides from pan messages. `None` follows the
+    /// instrument's own pan, as the sequencer resets a track to.
+    track_pan: [Option<f32>; MAX_TRACK],
     /// The gate token each track's current attack was scheduled with. A future
     /// note-off carrying an older token is ignored by `apply_ev`.
     pub gates: [u64; MAX_TRACK],
@@ -958,6 +1002,21 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Pan for one track, 0 left to 1 right. Every instrument synth keeps a
+    /// per-track pan, so the command reaches the track's held voices whatever
+    /// instrument slot they live in; a plugin's single bus follows its newest
+    /// note's track.
+    pub fn set_track_pan(&mut self, trk: usize, pan: f32) {
+        if trk >= MAX_TRACK {
+            return;
+        }
+        let pan = if pan.is_finite() { pan.clamp(0.0, 1.0) } else { 0.5 };
+        self.track_pan[trk] = Some(pan);
+        for slot in self.insts.iter_mut() {
+            slot.synth.set_track_pan(trk, pan);
+        }
+    }
+
     pub fn new(sr: f32, max_block: usize) -> Self {
         Self {
             sr,
@@ -989,6 +1048,7 @@ impl Engine {
             peaks: [0.0; MAX_INST],
             samples: HashMap::new(),
             track_audible: [true; MAX_TRACK],
+            track_pan: [None; MAX_TRACK],
             gates: [0; MAX_TRACK],
             live_frames: 0,
             max_block,
@@ -1140,8 +1200,16 @@ impl Engine {
                 if let Some(slot) = self.insts.get_mut(inst) {
                     slot.gain = gain.clamp(0.0, 2.0);
                     slot.pan = pan.clamp(0.0, 1.0);
+                    // The internal synth pans each voice per track, so its
+                    // default track pan is the instrument pan. A track that
+                    // already has its own pan keeps it.
+                    for trk in 0..MAX_TRACK {
+                        let p = self.track_pan[trk].unwrap_or(slot.pan);
+                        slot.synth.set_track_pan(trk, p);
+                    }
                 }
             }
+            Cmd::Pan { trk, pan } => self.set_track_pan(trk, pan),
             Cmd::TrackAudible { tr, on } => {
                 if tr < MAX_TRACK {
                     let was = self.track_audible[tr];
@@ -1213,7 +1281,13 @@ impl Engine {
                     // The source's ramp is locked to the transport; start it at
                     // the top on every run rather than wherever it was parked.
                     self.insts[i].synth.reset_transport();
+                    // A command window and pan belong to the run that sent them.
+                    // Timed events arrive after Start, so offline scripts seed
+                    // fresh; a later Mix restores each instrument's own pan.
+                    self.insts[i].synth.clear_window_override();
+                    self.insts[i].synth.set_all_track_pan(0.5);
                 }
+                self.track_pan = [None; MAX_TRACK];
             }
             Cmd::Stop => {
                 self.playing = false;
@@ -1441,6 +1515,10 @@ impl Engine {
                 }
                 return;
             }
+            EvKind::Pan { trk, pan } => {
+                self.set_track_pan(*trk, *pan);
+                return;
+            }
             _ => {}
         }
         let Some(inst) = ev.kind.inst() else { return };
@@ -1490,6 +1568,8 @@ impl Engine {
                 gate,
                 filt,
                 cut,
+                glide,
+                mono,
                 ..
             } => slot.note_on(
                 *hz,
@@ -1501,6 +1581,8 @@ impl Engine {
                 spec,
                 sample,
                 *cut,
+                *glide,
+                *mono,
             ),
             EvKind::NoteOff { trk, gate, .. } => slot.note_off_gate(Some(*trk), *gate),
             EvKind::Bend { trk, cents, .. } => slot.bend(*trk, *cents),
@@ -1514,7 +1596,8 @@ impl Engine {
             | EvKind::Tempo { .. }
             | EvKind::TrackChain { .. }
             | EvKind::InstrumentChain { .. }
-            | EvKind::Window { .. } => {}
+            | EvKind::Window { .. }
+            | EvKind::Pan { .. } => {}
         }
     }
 
@@ -1661,6 +1744,7 @@ impl Engine {
         let keys = self.keys;
         let playing = self.playing;
         let tempo_bpm = self.tempo_bpm;
+        let track_pan = self.track_pan;
         let mut next_keys = [0.0f32; KEY_COUNT];
         for (inst, slot) in self.insts.iter_mut().enumerate() {
             slot.synth.set_keys(&keys);
@@ -1675,7 +1759,15 @@ impl Engine {
                 continue;
             }
             let gain = slot.gain;
-            let (gl, gr) = pan_gains(slot.pan);
+            // The internal synth applies its per-track pan while summing its
+            // voices, so its bus keeps unity here. A plugin's single bus follows
+            // the newest note's track pan, or the instrument pan until one is set.
+            let (gl, gr) = if has_plugin {
+                let p = track_pan[slot.note_trk.min(MAX_TRACK - 1)].unwrap_or(slot.pan);
+                pan_gains(p)
+            } else {
+                (1.0, 1.0)
+            };
 
             // Vibrato is applied to the pitch bend at block rate, which is far
             // above any musical LFO rate. Each track runs its own LFO, because
@@ -2144,6 +2236,8 @@ mod tests {
                     sample: None,
                     cut: None,
                     tune: None,
+glide: 0.0,
+                mono: false,
                 },
             });
             let mut l = vec![0.0f32; 256];
@@ -2226,6 +2320,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         });
         // Level of what the song outputs over a stretch of blocks.
@@ -2265,6 +2361,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         });
         let keyed = level(&mut eng, 30);
@@ -2403,10 +2501,10 @@ mod tests {
             rms_slice(&l[n / 2..])
         };
         let dry = rms_slice(&sig[n / 2..]);
-        slot.note_on(110.0, 1.0, 0, 0, None, false, None, None, None);
+        slot.note_on(110.0, 1.0, 0, 0, None, false, None, None, None, 0.0, false);
         let low = run(&mut slot);
         slot.plugin_chain.reset();
-        slot.note_on(3_520.0, 1.0, 0, 0, None, false, None, None, None);
+        slot.note_on(3_520.0, 1.0, 0, 0, None, false, None, None, None, 0.0, false);
         let high = run(&mut slot);
         eprintln!("plugin loop keytrack: 110 Hz {low:.4}, 3520 Hz {high:.4}, dry {dry:.4}");
         assert!(low < dry * 0.2, "low note left {low:.4} of {dry:.4}");
@@ -2439,6 +2537,69 @@ mod tests {
         let (note, cents) = nearest_note(hz);
         assert_eq!(note, 69);
         assert!((cents + 38.71).abs() < 0.02, "residual {cents}");
+    }
+
+    #[test]
+    fn a_pan_event_moves_a_tracks_voices_left_and_right() {
+        fn sides(pan: Option<f32>) -> (f32, f32) {
+            let mut eng = Engine::new(48_000.0, 256);
+            eng.apply_cmd(Cmd::Master(1.0));
+            eng.apply_cmd(Cmd::Mix { inst: 0, gain: 1.0, pan: 0.5 });
+            eng.apply_cmd(Cmd::Start);
+            eng.push_ev(Ev {
+                at: 0,
+                kind: EvKind::NoteOn {
+                    inst: 0,
+                    trk: 0,
+                    hz: 220.0,
+                    vel: 1.0,
+                    gate: 0,
+                    filt: None,
+                    src: false,
+                    sample: None,
+                    cut: None,
+                    glide: 0.0,
+                    mono: false,
+                    tune: None,
+                },
+            });
+            if let Some(p) = pan {
+                eng.push_ev(Ev {
+                    at: 0,
+                    kind: EvKind::Pan { trk: 0, pan: p },
+                });
+            }
+            let mut l = vec![0.0f32; 256];
+            let mut r = vec![0.0f32; 256];
+            let mut left = Vec::new();
+            let mut right = Vec::new();
+            for block in 0..40 {
+                l.fill(0.0);
+                r.fill(0.0);
+                eng.render(&mut l, &mut r);
+                if block >= 20 {
+                    left.extend_from_slice(&l);
+                    right.extend_from_slice(&r);
+                }
+            }
+            (rms_slice(&left), rms_slice(&right))
+        }
+        let (centre_l, centre_r) = sides(None);
+        assert!(centre_l > 0.001);
+        assert!(
+            (centre_l - centre_r).abs() < centre_l * 0.01,
+            "centre should be balanced: {centre_l} vs {centre_r}"
+        );
+        let (left_l, left_r) = sides(Some(0.0));
+        assert!(
+            left_l > centre_l * 0.5 && left_r < left_l * 0.01,
+            "hard left: {left_l} vs {left_r}, centre {centre_l}"
+        );
+        let (right_l, right_r) = sides(Some(1.0));
+        assert!(
+            right_r > centre_r * 0.5 && right_l < right_r * 0.01,
+            "hard right: {right_l} vs {right_r}, centre {centre_r}"
+        );
     }
 
     #[test]
@@ -2527,6 +2688,8 @@ mod tests {
                     sample: None,
                     cut: None,
                     tune: None,
+glide: 0.0,
+                mono: false,
                 },
             });
             let mut l = [0.0f32; 256];
@@ -2572,6 +2735,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         };
         eng.push_ev(note(0));
@@ -2618,6 +2783,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         };
         eng.push_ev(note(1));
@@ -2679,6 +2846,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         }
     }
@@ -2821,6 +2990,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         });
         eng.render(&mut l, &mut r);
@@ -2904,6 +3075,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         });
         let mut l = [0.0f32; 256];
@@ -2954,6 +3127,8 @@ mod tests {
                     sample_root: None,
                     sample_tune: 0.0,
                 }),
+glide: 0.0,
+            mono: false,
             },
         });
         eng.push_ev(Ev {
@@ -2973,6 +3148,8 @@ mod tests {
                     sample_root: Some(12.0),
                     sample_tune: 0.0,
                 }),
+glide: 0.0,
+            mono: false,
             },
         });
         eng.push_ev(Ev {
@@ -2988,6 +3165,8 @@ mod tests {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         });
 

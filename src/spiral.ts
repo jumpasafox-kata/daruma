@@ -93,6 +93,8 @@ export class SpiralKeyboard {
   private noticeTimer = 0;
   /** The shape the held-chord name opens in Chordomat, when there is one. */
   private heldLinkId: string | null = null;
+  /** Degrees selected in Chordomat or Piano Keys, drawn as linked keys. */
+  private linked: number[] = [];
   private keys: SpiralKey[] = [];
   private hover = -1;
   /** Dwell timer for the audition, and the key already sounding. */
@@ -224,6 +226,8 @@ export class SpiralKeyboard {
       showInChordomat?: (id: string) => void;
       /** Fit Chordomat and Snail Keys inside the screen. */
       fit: () => void;
+      /** The linked selection changed in Chordomat or Piano Keys; refresh every picker. */
+      linksChanged?: () => void;
     },
   ) {
     this.el = document.createElement('div');
@@ -525,6 +529,22 @@ export class SpiralKeyboard {
     this.draw();
   }
 
+  /** Highlight keys selected in Chordomat or Piano Keys, in a linked style. */
+  setLinked(degrees: number[]): void {
+    const next = [...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0))].sort((a, b) => a - b);
+    if (next.length === this.linked.length && next.every((d, i) => Math.abs(d - this.linked[i]!) < 1e-9)) return;
+    this.linked = next;
+    if (this.open) this.refresh();
+  }
+
+  /** The keys this window selects for the other pickers: held keys, else the hovered key. */
+  selectedKeys(): number[] {
+    if (!this.open) return [];
+    if (this.holdOn) return [...new Set(this.held)];
+    const key = this.layout()[this.hover];
+    return key ? [key.degree] : [];
+  }
+
   /**
    * Release every held key and turn Hold off; Stop or another picker calls this.
    * With `by`, a short note says which picker took the shared sound voices
@@ -633,15 +653,21 @@ export class SpiralKeyboard {
   refresh(): void {
     if (!this.open) return;
     const before = this.origin;
+    const beforeKeys = this.layout();
+    const hovered = this.hover >= 0 ? (beforeKeys[this.hover]?.degree ?? null) : null;
     this.syncRange();
-    // Follow the sequence cursor when it lands on a new degree, but leave a key
-    // the pointer is resting on alone when an edit only changes the row's notes.
-    // A moved window re-indexes the keys, so the hover has to be re-found too.
+    // Follow the sequence cursor when it lands on a new degree. When a linked
+    // key moves the window instead, re-find the hovered degree in the new keys
+    // rather than jumping to the cursor; an edit that only changes the row's
+    // notes leaves the hover alone.
     const here = Math.max(0, this.current());
-    if (here !== this.shownHere || this.origin !== before) {
-      const at = this.layout().findIndex((k) => k.degree === here);
+    const keys = this.layout();
+    if (here !== this.shownHere) {
+      const at = keys.findIndex((k) => k.degree === here);
       this.hover = at >= 0 ? at : -1;
       this.shownHere = here;
+    } else if (this.origin !== before) {
+      this.hover = hovered === null ? -1 : keys.findIndex((k) => Math.abs(k.degree - hovered) < 1e-9);
     }
     this.draw();
   }
@@ -658,7 +684,8 @@ export class SpiralKeyboard {
     const here = Math.max(0, this.current());
     const notes = this.opts.notes().filter((n) => Number.isFinite(n) && n >= 0);
     const held = this.holdOn ? this.held.filter((n) => Number.isFinite(n) && n >= 0) : [];
-    const all = [here, ...notes, ...held];
+    const linked = this.linked.filter((n) => Number.isFinite(n) && n >= 0);
+    const all = [here, ...notes, ...held, ...linked];
     const min = Math.min(...all);
     const max = Math.max(...all);
     const room = Math.max(1, Math.min(TURNS * d + 1, MAX_KEYS) - 1);
@@ -694,6 +721,7 @@ export class SpiralKeyboard {
     this.open = false;
     this.el.classList.add('hidden');
     this.opts.onOpen?.(false);
+    this.opts.linksChanged?.();
   }
 
   get isOpen(): boolean {
@@ -828,7 +856,8 @@ export class SpiralKeyboard {
     const here = Math.max(0, at);
     const chosen = focus.degree === here;
     const inRow = rowNotes.has(focus.degree);
-    root.textContent = chosen ? 'at the cursor' : inRow ? 'in this row' : 'under the pointer';
+    const isLinked = this.linked.some((d) => Math.abs(d - focus.degree) < 1e-9);
+    root.textContent = chosen ? 'at the cursor' : inRow ? 'in this row' : isLinked ? 'linked key' : 'under the pointer';
     const octave = Math.floor(focus.degree / t.divisions);
     const inOctave = focus.degree % t.divisions;
     name.textContent = noteName(t, focus.degree);
@@ -953,6 +982,7 @@ export class SpiralKeyboard {
       const isHere = k.degree === here;
       const isSequenced = sequenced.has(k.degree);
       const isHeld = this.holdOn && this.held.some((d) => Math.abs(d - k.degree) < 1e-9);
+      const isLinked = this.linked.some((d) => Math.abs(d - k.degree) < 1e-9);
       const thick = k.black ? BLACK_THICK : KEY_THICK;
       ctx.save();
       ctx.translate(k.x, k.y);
@@ -966,8 +996,15 @@ export class SpiralKeyboard {
       // once without hiding the key under the pointer.
       ctx.fillStyle = isHover ? accent : isHeld || isSequenced ? accent2 : k.black ? black : white;
       ctx.fill();
-      ctx.strokeStyle = isHover || isHeld || isSequenced || isHere ? accent : k.black ? black : '#b9b4aa';
-      ctx.lineWidth = isHere || isHover || isHeld || isSequenced ? 2 : 1;
+      if (isLinked && !isHover && !isHeld && !isSequenced) {
+        // A linked key keeps its key colour with a wash of the accent over it.
+        ctx.globalAlpha = k.black ? 0.5 : 0.36;
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = isHover || isHeld || isSequenced || isHere || isLinked ? accent : k.black ? black : '#b9b4aa';
+      ctx.lineWidth = isHere || isHover || isHeld || isSequenced || isLinked ? 2 : 1;
       ctx.stroke();
       ctx.restore();
 
@@ -1000,14 +1037,17 @@ export class SpiralKeyboard {
     const count = sequenced.size;
     const held = this.holdOn ? ` · ${this.held.length} held` : '';
     const lit = count > 0 ? ` · ${count} sequenced key${count === 1 ? '' : 's'} lit` : '';
+    const linkedCount = this.linked.filter((d) => keys.some((k) => Math.abs(k.degree - d) < 1e-9)).length;
+    const linked = linkedCount > 0 ? ` · ${linkedCount} linked` : '';
     const holdHint = this.holdOn
       ? 'click toggles keys · Return writes the held chord'
       : 'click or Shift+Enter writes';
     this.foot.textContent = focus
-      ? `octave to a lap · ${octaves} lap${octaves === 1 ? '' : 's'} shown${lit}${held} · ${holdHint} · [ ] walk, { } octave`
-      : `rest on a key to hear it${lit}${held} · [ ] walk the spiral, { } an octave · ${holdHint} · arrows move the sequence, Esc closes`;
+      ? `octave to a lap · ${octaves} lap${octaves === 1 ? '' : 's'} shown${lit}${held}${linked} · ${holdHint} · [ ] walk, { } octave`
+      : `rest on a key to hear it${lit}${held}${linked} · [ ] walk the spiral, { } an octave · ${holdHint} · arrows move the sequence, Esc closes`;
     this.syncWrite();
     this.showInfo(focus, here);
     this.showHeldInfo(t);
+    this.opts.linksChanged?.();
   }
 }

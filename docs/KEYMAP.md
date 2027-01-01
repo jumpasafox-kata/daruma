@@ -11,8 +11,9 @@ Keyboard maps: [Mac](../public/keyboard-map-mac.svg) · [PC](../public/keyboard-
 | Keys | Action |
 | --- | --- |
 | Space | Play / stop |
-| F1 | Open the Guide (workflow, manual and keymap) |
+| F1 | Open the Guide; in the FX column, open the FX reference at the current command |
 | Esc | Stop; close the open sheet or picker |
+| ⌘N | Open the start screen to start a new project |
 | ⌘S | Save the project |
 | ⇧⌘S | Save As |
 | ⌘O | Open a project |
@@ -51,6 +52,9 @@ Keyboard maps: [Mac](../public/keyboard-map-mac.svg) · [PC](../public/keyboard-
 | Enter | Advance without writing |
 | 0 / 1 | Note cut / note off in the note column |
 | Z–M, Q–P | Write the computer-keyboard note map |
+| Double-click FX cell / FX… | Open the FX picker for that cell or the cursor cell |
+| FX picker ↑ ↓ / ← → | Choose a command result; Enter, Insert or Use example writes it, Esc cancels |
+| / | In the FX picker or FX reference, move to the search box |
 | Delete / Backspace | Clear the cursor field |
 | ⌘C / ⌘X / ⌘V | Copy / cut / paste the selected cells |
 | ⌘D | Duplicate the cell at the next edit step, or the selected block directly below (overwrites rows below; clips at the pattern end) |

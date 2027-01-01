@@ -7,6 +7,7 @@
 #[cfg(target_os = "macos")]
 mod au;
 mod arch;
+mod capture;
 mod clap;
 #[cfg(target_os = "macos")]
 mod cocoa;
@@ -1122,25 +1123,12 @@ fn parse_paulstretch(v: &serde_json::Value) -> Option<crate::paulstretch::PaulSt
 fn parse_window(v: &serde_json::Value) -> crate::synth::SampleWindow {
     crate::synth::SampleWindow {
         start: jf(v, "start"),
-        end: {
-            // An old payload with no window meant the whole file.
-            let e = jf(v, "end");
-            if e > 0.0 {
-                e
-            } else {
-                1.0
-            }
-        },
+        // An old payload with no window meant the whole file. An explicit
+        // zero edge is real: `700` closes the window at its start.
+        end: if v.get("end").is_some() { jf(v, "end") } else { 1.0 },
         loop_on: v.get("loop").and_then(|x| x.as_bool()).unwrap_or(false),
         loop_start: jf(v, "loopStart"),
-        loop_end: {
-            let e = jf(v, "loopEnd");
-            if e > 0.0 {
-                e
-            } else {
-                1.0
-            }
-        },
+        loop_end: if v.get("loopEnd").is_some() { jf(v, "loopEnd") } else { 1.0 },
     }
     .clamped()
 }
@@ -1245,7 +1233,13 @@ fn run_message(
                 });
             } else {
                 match load_plugin(id, sr, max_block) {
-                    Ok((plug, name)) => {
+                    Ok((mut plug, name)) => {
+                        // Offline scripts can carry the saved preset, as the
+                        // WebSocket bounce request does.
+                        let state = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
+                        if !state.is_empty() {
+                            plug.load_state(&b64_decode(state));
+                        }
                         let where_ = if plug.sandboxed() {
                             format!(
                                 " — sandboxed, {} ms latency",
@@ -1269,6 +1263,47 @@ fn run_message(
                 gain: if gain > 0.0 { gain } else { 0.85 },
                 pan: if v.get("pan").is_some() { pan } else { 0.5 },
             });
+        }
+        // A hosted effect insert loaded from an offline script. The live host
+        // loads inserts over the WebSocket (`fxins`); scripts use the same
+        // install path so a bounce carries the saved chain.
+        "fxins" => {
+            let inst = ju(v, "inst");
+            let slot = ju(v, "slot").min(crate::engine::MAX_INSERTS - 1);
+            let id = v.get("plugin").and_then(|x| x.as_str()).unwrap_or("");
+            if id.is_empty() {
+                emit(Cmd::InsertPlugin {
+                    inst,
+                    slot,
+                    plugin: None,
+                    name: String::new(),
+                });
+            } else {
+                match load_plugin(id, sr, max_block) {
+                    Ok((mut plug, name)) => {
+                        let state = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
+                        if !state.is_empty() {
+                            plug.load_state(&b64_decode(state));
+                        }
+                        log(format!(
+                            "loaded insert '{name}' into instrument {inst} slot {slot}"
+                        ));
+                        emit(Cmd::InsertPlugin {
+                            inst,
+                            slot,
+                            plugin: Some(plug),
+                            name,
+                        });
+                    }
+                    Err(e) => log(format!("insert load failed: {e}")),
+                }
+            }
+        }
+        "fxbypass" => {
+            let inst = ju(v, "inst");
+            let slot = ju(v, "slot").min(crate::engine::MAX_INSERTS - 1);
+            let on = v.get("on").and_then(|x| x.as_bool()).unwrap_or(false);
+            emit(Cmd::InsertBypass { inst, slot, on });
         }
         // An instrument's modulation matrix. Sent on load and whenever the matrix
         // is edited, so a held note follows a moved depth.
@@ -1414,6 +1449,22 @@ fn run_message(
                 sample: v.get("sample").and_then(parse_sample_spec),
                 // A cutoff lane opens this voice's own Sound filter.
                 cut: v.get("cut").and_then(|x| x.as_f64()).map(|x| x as f32),
+                // Portamento length in frames and mono switch, from the script
+                // or the live sequencer's note message.
+                glide: v
+                    .get("glide")
+                    .and_then(|x| x.as_f64())
+                    .filter(|x| x.is_finite())
+                    .unwrap_or(0.0) as f32,
+                mono: v
+                    .get("mono")
+                    .and_then(|x| x.as_bool())
+                    .or_else(|| {
+                        v.get("p")
+                            .and_then(|p| p.get("mono"))
+                            .and_then(|x| x.as_bool())
+                    })
+                    .unwrap_or(false),
                 // Scheduled notes carry their degree so a tuning change can
                 // re-pitch them in the host queue; live notes leave it empty.
                 tune: v.get("deg").and_then(|x| x.as_f64()).map(|degree| NoteTune {
@@ -1481,6 +1532,31 @@ fn run_message(
             tag: v.get("key").and_then(|x| x.as_str()).unwrap_or("").to_string(),
             ps: v.get("ps").and_then(parse_paulstretch),
         }),
+        // A tracker pan command or the reset to an instrument's own pan. A
+        // message with `at` lands on its row; a live knob move lands at once.
+        "pan" => {
+            let tr = if v.get("trk").is_some() {
+                ju(v, "trk")
+            } else {
+                ju(v, "tr")
+            };
+            let trk = tr.min(crate::engine::MAX_TRACK - 1);
+            let pan = if v.get("v").and_then(|x| x.as_f64()).is_some() {
+                jf(v, "v")
+            } else if v.get("pan").and_then(|x| x.as_f64()).is_some() {
+                jf(v, "pan")
+            } else {
+                0.5
+            };
+            if let Some(at) = v.get("at").and_then(|x| x.as_i64()) {
+                emit(Cmd::Event(Ev {
+                    at,
+                    kind: EvKind::Pan { trk, pan },
+                }));
+            } else {
+                emit(Cmd::Pan { trk, pan });
+            }
+        }
         "off" => emit(Cmd::Event(Ev {
             at: ji(v, "at"),
             kind: EvKind::NoteOff {
@@ -3068,6 +3144,252 @@ fn render_mode(
     Ok(())
 }
 
+
+
+/// Dump one plugin's parameters as JSON, optionally set one parameter first and
+/// save the resulting opaque state (base64) for the project to store. This is
+/// the fallback parameter sheet for the Blood app, which has no WebSocket
+/// client in the UI process.
+fn params_mode(
+    id: String,
+    state: String,
+    set: Option<(u32, f32)>,
+    state_out: Option<PathBuf>,
+) -> Result<(), String> {
+    if id.is_empty() {
+        return Err("--params needs a plugin id".into());
+    }
+    let (mut plug, name) = load_plugin(&id, 48000.0, 512)?;
+    if !state.is_empty() {
+        plug.load_state(&b64_decode(&state));
+    }
+    if let Some((pid, value)) = set {
+        match plug.set_parameter(pid, value) {
+            Ok(v) => println!("[params] set {pid} = {v}"),
+            Err(e) => eprintln!("[params] set {pid} failed: {e}"),
+        }
+    }
+    let list = plug.parameters();
+    println!(
+        "{}",
+        serde_json::to_string(&serde_json::json!({ "name": name, "params": list }))
+            .unwrap_or_else(|_| "{}".into())
+    );
+    if let Some(path) = state_out {
+        let encoded = b64_encode(&plug.save_state());
+        std::fs::write(&path, encoded).map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Standalone plugin-editor process for the Blood app: load one saved plugin
+/// into an offline engine, open its native editor window on the main thread,
+/// and exit when the user closes that window. No audio device is opened.
+fn editor_mode(id: String, state: String) -> Result<(), String> {
+    if id.is_empty() {
+        return Err("--editor needs a plugin id".into());
+    }
+    let sr = 48000.0f64;
+    let max_block = 4096usize;
+    shell::ensure_app();
+    let (cmd_tx, cmd_rx) = rt::ring::<Box<Cmd>>(64);
+    let (dead_tx, dead_rx) = rt::ring::<engine::Retired>(256);
+    let mut engine = Engine::new(sr as f32, max_block);
+    engine.attach_rings(cmd_rx, dead_tx);
+    std::thread::Builder::new()
+        .name("edo-recycle-editor".into())
+        .spawn(move || {
+            let mut dead = dead_rx;
+            loop {
+                let mut freed = 0;
+                while let Some(value) = dead.pop() {
+                    drop(value);
+                    freed += 1;
+                }
+                if freed == 0 {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+        })
+        .map_err(|e| format!("recycle thread: {e}"))?;
+    let (mut plug, name) = load_plugin(&id, sr, max_block)?;
+    if !state.is_empty() {
+        plug.load_state(&b64_decode(&state));
+    }
+    engine.apply_cmd(Cmd::SetPlugin {
+        inst: 0,
+        plugin: Some(plug),
+        name: name.clone(),
+    });
+    let shared = Arc::new(Shared::new(cmd_tx));
+    let host = Box::into_raw(Box::new(Host {
+        engine,
+        shared: shared.clone(),
+        recorder: None,
+        scratch: vec![0.0; max_block],
+    }));
+    let host_ptr = SendPtr(host);
+    let shared_ptr = SendPtr(Arc::as_ptr(&shared) as *mut Shared);
+    let editors: Arc<std::sync::Mutex<std::collections::HashMap<usize, shell::editors::EditorWindow>>> =
+        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let editors_bg = editors.clone();
+    let worker = std::thread::Builder::new()
+        .name("edo-editor-open".into())
+        .spawn(move || {
+            // Give the main thread time to enter the window loop before the
+            // first on_main job is queued.
+            std::thread::sleep(Duration::from_millis(180));
+            let opened = match editors_bg.lock() {
+                Ok(mut map) => editor_op(host_ptr, shared_ptr, &mut map, 0, 0, false),
+                Err(_) => serde_json::json!({ "ok": false, "error": "editor list poisoned" }),
+            };
+            if !opened.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+                let err = opened
+                    .get("error")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("could not open editor")
+                    .to_string();
+                eprintln!("[edo-host] editor failed: {err}");
+                shell::post_stop();
+                return;
+            }
+            let size = format!(
+                "{}x{}",
+                opened.get("w").and_then(|x| x.as_u64()).unwrap_or(0),
+                opened.get("h").and_then(|x| x.as_u64()).unwrap_or(0)
+            );
+            println!("[edo-host] editor running for '{name}' ({size}) — close the window to exit");
+            loop {
+                std::thread::sleep(Duration::from_millis(150));
+                let alive = match editors_bg.lock() {
+                    Ok(map) => map.get(&0).map(|w| w.alive.load(Ordering::Relaxed)).unwrap_or(false),
+                    Err(_) => false,
+                };
+                if !alive {
+                    break;
+                }
+            }
+            if let Ok(mut map) = editors_bg.lock() {
+                let _ = editor_op(host_ptr, shared_ptr, &mut map, 0, 0, true);
+            }
+            println!("[edo-host] editor closed");
+            shell::post_stop();
+        })
+        .map_err(|e| format!("editor thread: {e}"))?;
+    shell::run_main();
+    let _ = worker.join();
+    let _ = editors.lock().map(|mut map| map.clear());
+    Ok(())
+}
+
+/// Record live hardware MIDI input for a fixed number of seconds into a
+/// format-0 Standard MIDI File. Works without opening the audio device.
+fn midi_take_mode(out: PathBuf, seconds: f64) -> Result<(), String> {
+    let secs = if seconds > 0.1 { seconds.min(600.0) } else { 4.0 };
+    midi::start();
+    let mut cursor = midi::Cursor::new();
+    let mut notes: Vec<(f64, f64, u8, u8)> = Vec::new();
+    let mut open: Vec<Option<(f64, u8)>> = vec![None; 128];
+    let start = Instant::now();
+    let mut last_report = 0u64;
+    loop {
+        let elapsed = start.elapsed().as_secs_f64();
+        for ev in cursor.take() {
+            if ev.cc.is_some() {
+                continue;
+            }
+            let t = (elapsed - 0.02).max(0.0);
+            let n = (ev.note as usize).min(127);
+            if !ev.up {
+                let vel = (ev.vel.clamp(0.0, 1.0) * 127.0).round().clamp(1.0, 127.0) as u8;
+                open[n] = Some((t, vel));
+            } else if let Some((st, vel)) = open[n].take() {
+                notes.push((st, (t - st).max(0.02), ev.note, vel));
+            }
+        }
+        if elapsed >= secs {
+            break;
+        }
+        let whole = elapsed as u64;
+        if whole != last_report {
+            last_report = whole;
+            let msg = format!("[midi-take] recording {whole}/{secs:.0}s…");
+            let _ = msg;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    for (i, slot) in open.iter().enumerate() {
+        if let Some((st, vel)) = *slot {
+            notes.push((st, (secs - st).max(0.02), i as u8, vel));
+        }
+    }
+    // PPQ 480 at 120 BPM: one second is 960 ticks.
+    let ticks_per_sec = 960.0f64;
+    let mut events: Vec<(i64, u8, u8, u8)> = Vec::new();
+    for (st, dur, note, vel) in &notes {
+        let on = (*st * ticks_per_sec).round().max(0.0) as i64;
+        let off = ((*st + *dur) * ticks_per_sec).round().max((on + 1) as f64) as i64;
+        events.push((on, 1, *note, *vel));
+        events.push((off, 0, *note, 0));
+    }
+    events.sort_by_key(|e| (e.0, e.1));
+    let mut track: Vec<u8> = Vec::new();
+    let put_var = |b: &mut Vec<u8>, mut v: u64| {
+        let mut buf = [0u8; 4];
+        let mut n = 0;
+        buf[n] = (v % 128) as u8;
+        n += 1;
+        v /= 128;
+        while v > 0 {
+            buf[n] = ((v % 128) + 128) as u8;
+            n += 1;
+            v /= 128;
+        }
+        for i in (0..n).rev() {
+            b.push(buf[i]);
+        }
+    };
+    // Tempo 120 BPM.
+    put_var(&mut track, 0);
+    track.extend_from_slice(&[0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20]);
+    let mut last = 0i64;
+    for (tick, kind, note, vel) in &events {
+        put_var(&mut track, (*tick - last).max(0) as u64);
+        last = *tick;
+        if *kind == 1 {
+            track.extend_from_slice(&[0x90, *note, *vel]);
+        } else {
+            track.extend_from_slice(&[0x80, *note, 0]);
+        }
+    }
+    put_var(&mut track, 0);
+    track.extend_from_slice(&[0xFF, 0x2F, 0x00]);
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(b"MThd");
+    bytes.extend_from_slice(&6u32.to_be_bytes());
+    bytes.extend_from_slice(&0u16.to_be_bytes());
+    bytes.extend_from_slice(&1u16.to_be_bytes());
+    bytes.extend_from_slice(&480u16.to_be_bytes());
+    bytes.extend_from_slice(b"MTrk");
+    bytes.extend_from_slice(&(track.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&track);
+    std::fs::write(&out, &bytes).map_err(|e| format!("write {}: {e}", out.display()))?;
+    let devs = midi::names();
+    let from = if devs.is_empty() {
+        "no controller detected".to_string()
+    } else {
+        devs.join(", ")
+    };
+    println!(
+        "[midi-take] wrote {}: {} notes in {:.1}s ({})",
+        out.display(),
+        notes.len(),
+        secs,
+        from
+    );
+    Ok(())
+}
+
 fn usage() {
     #[cfg(target_os = "macos")]
     println!("edo-host — native audio + plugin host (AU, CLAP, VST3, LADSPA) for Daruma");
@@ -3079,6 +3401,10 @@ fn usage() {
     println!("  edo-host --serve [--port 8766] [--watch-parent [--parent-pid PID]]");
     println!("  edo-host --scan");
     println!("  edo-host --clap-paths | --clap-scan");
+    println!("  edo-host --editor PLUGIN_ID [--state BASE64]");
+    println!("  edo-host --midi-take OUT.mid [SECONDS]");
+    println!("  edo-host --capture OUT.wav [--stop-file FILE] [--max-seconds N]");
+    println!("  edo-host --params PLUGIN_ID [--state BASE64] [--set ID=VALUE] [--state-out FILE]");
     println!("  edo-host --render OUT.wav SECONDS [--plugin <au:… | clap:… | vst3:… | vst2:… | ladspa:…>] [--script events.json]");
 }
 
@@ -3187,6 +3513,8 @@ fn main() {
                             sample: None,
                             cut: None,
                             tune: None,
+glide: 0.0,
+                        mono: false,
                         },
                     }));
                 }
@@ -3300,6 +3628,32 @@ fn main() {
                 plugin.as_deref(),
                 48000.0,
             )
+        }
+        Some("--params") => {
+            let id = args.get(2).cloned().unwrap_or_default();
+            let state = flag("--state").unwrap_or_default();
+            let set = flag("--set").and_then(|text| {
+                let (a, b) = text.split_once('=')?;
+                Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<f32>().ok()?))
+            });
+            params_mode(id, state, set, flag("--state-out").map(PathBuf::from))
+        }
+        Some("--editor") => {
+            let id = args.get(2).cloned().unwrap_or_default();
+            editor_mode(id, flag("--state").unwrap_or_default())
+        }
+        Some("--midi-take") => {
+            let out = PathBuf::from(args.get(2).cloned().unwrap_or_else(|| "take.mid".into()));
+            let seconds: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4.0);
+            midi_take_mode(out, seconds)
+        }
+        Some("--capture") => {
+            let out = PathBuf::from(args.get(2).cloned().unwrap_or_else(|| "take.wav".into()));
+            let stop = flag("--stop-file").map(PathBuf::from);
+            let max_seconds: f64 = flag("--max-seconds")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(600.0);
+            capture::run(&out, stop.as_deref(), max_seconds)
         }
         Some("--serve") | None => serve(
             flag("--port").and_then(|p| p.parse().ok()).unwrap_or(8766),
@@ -3549,6 +3903,56 @@ mod tests {
     }
 
     #[test]
+    fn a_note_message_carries_glide_and_mono() {
+        let msg = serde_json::json!({
+            "t": "on",
+            "inst": 0,
+            "trk": 0,
+            "hz": 440.0,
+            "vel": 1.0,
+            "at": 0,
+            "glide": 2000.0,
+            "mono": true
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                kind: EvKind::NoteOn { glide, mono, .. },
+                ..
+            })) => {
+                assert!((*glide - 2000.0).abs() < 0.01);
+                assert!(*mono);
+            }
+            _ => panic!("expected a note-on event"),
+        }
+        // The live sequencer nests mono in the instrument parameters.
+        let live = serde_json::json!({
+            "t": "on",
+            "inst": 0,
+            "trk": 0,
+            "hz": 440.0,
+            "vel": 1.0,
+            "at": 0,
+            "glide": 120.0,
+            "p": {"mono": true}
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        run_message(&live, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                kind: EvKind::NoteOn { glide, mono, .. },
+                ..
+            })) => {
+                assert!((*glide - 120.0).abs() < 0.01);
+                assert!(*mono);
+            }
+            _ => panic!("expected a note-on event"),
+        }
+    }
+
+    #[test]
     #[allow(clippy::approx_constant)]
     fn a_note_message_carries_the_sample_it_plays() {
         let msg = serde_json::json!({
@@ -3673,6 +4077,61 @@ mod tests {
                 assert!((win.loop_end - 0.7).abs() < 1e-6);
             }
             _ => panic!("timed win did not become a window event"),
+        }
+    }
+
+    #[test]
+    fn a_zero_window_end_survives_parsing() {
+        let msg = serde_json::json!({
+            "t": "win", "inst": 0, "at": 480,
+            "start": 0.0, "end": 0.0, "loop": false, "loopStart": 0.0, "loopEnd": 0.0
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                kind: EvKind::Window { win, .. },
+                ..
+            })) => {
+                assert!(win.end <= 0.001, "a zero end grew to {}", win.end);
+                assert!(win.loop_end <= 0.001, "a zero loop end grew to {}", win.loop_end);
+            }
+            _ => panic!("zero-end win did not become a window event"),
+        }
+        let old = serde_json::json!({"start": 0.0});
+        let win = parse_window(&old);
+        assert!(win.end > 0.99 && win.loop_end > 0.99, "a missing window stayed full");
+    }
+
+    #[test]
+    fn a_pan_message_becomes_a_timed_pan_event() {
+        let msg = serde_json::json!({
+            "t": "pan", "trk": 1, "inst": 0, "v": 0.25, "at": 480
+        });
+        let mut seen: Vec<Cmd> = Vec::new();
+        let mut log = |_: String| {};
+        run_message(&msg, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Event(Ev {
+                at,
+                kind: EvKind::Pan { trk, pan },
+            })) => {
+                assert_eq!(*at, 480);
+                assert_eq!(*trk, 1);
+                assert!((pan - 0.25).abs() < 1e-6);
+            }
+            _ => panic!("timed pan did not become a pan event"),
+        }
+        let live = serde_json::json!({"t": "pan", "tr": 2, "pan": 1.0});
+        seen.clear();
+        run_message(&live, 48_000.0, 128, &mut |c| seen.push(c), &mut log);
+        match seen.first() {
+            Some(Cmd::Pan { trk, pan }) => {
+                assert_eq!(*trk, 2);
+                assert!((pan - 1.0).abs() < 1e-6);
+            }
+            _ => panic!("live pan did not become an immediate pan command"),
         }
     }
 
@@ -4031,6 +4490,8 @@ mod rt_proof {
                 sample: None,
                 cut: None,
                 tune: None,
+glide: 0.0,
+            mono: false,
             },
         })
     }

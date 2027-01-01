@@ -269,6 +269,11 @@ impl VectorNote {
         self.set_step(hz);
     }
 
+    /// Retune this note without restarting its phase, for portamento.
+    pub fn set_pitch(&mut self, hz: f32) {
+        self.set_step(hz);
+    }
+
     /// A live edit of the shape's controls reaches the note that is sounding.
     pub fn apply(&mut self, model: VectorModel) {
         self.base = model.clamped();

@@ -19,135 +19,6 @@ pub(super) fn vsep(ui: &mut egui::Ui) {
     ui.add_space(2.0);
 }
 
-fn oval_points(center: egui::Pos2, rx: f32, ry: f32, n: usize) -> Vec<egui::Pos2> {
-    (0..n)
-        .map(|i| {
-            let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            egui::pos2(center.x + rx * a.cos(), center.y + ry * a.sin())
-        })
-        .collect()
-}
-
-fn paint_oval(p: &egui::Painter, center: egui::Pos2, rx: f32, ry: f32, fill: Color32) {
-    p.add(egui::Shape::convex_polygon(
-        oval_points(center, rx, ry, 28),
-        fill,
-        Stroke::NONE,
-    ));
-}
-
-/// Paint the Daruma mascot as vector shapes: warm ivory egg shell, a top
-/// button, the empty lens socket on the viewer's left and the one painted red
-/// eye on the viewer's right, four grille bars and two cheek bolts. `size` is
-/// the full height in points; the mascot keeps its own colours in every theme
-/// and takes an optional accent glow while the transport runs.
-pub(super) fn paint_daruma(p: &egui::Painter, center: egui::Pos2, size: f32, glow: Option<Color32>) {
-    let u = size / 100.0;
-    let at = |x: f32, y: f32| egui::pos2(center.x + x * u, center.y + y * u);
-    if let Some(g) = glow {
-        p.circle_filled(at(0.0, 0.0), 48.0 * u, with_alpha(g, 20));
-        p.circle_stroke(
-            at(0.0, 0.0),
-            47.0 * u,
-            Stroke::new((1.1 * u).max(0.8), with_alpha(g, 74)),
-        );
-    }
-    // Soft ground shadow.
-    paint_oval(p, at(0.0, 38.4), 19.0 * u, 2.6 * u, Color32::from_rgba_unmultiplied(0, 0, 0, 44));
-
-    // Egg shell: narrower at the crown, full through the cheeks.
-    let shell = Color32::from_rgb(0xe9, 0xe3, 0xd8);
-    let shell_line = Color32::from_rgb(0x8f, 0x89, 0x7e);
-    let mut egg: Vec<egui::Pos2> = Vec::with_capacity(56);
-    for i in 0..56 {
-        let a = i as f32 / 56.0 * std::f32::consts::TAU;
-        let sy = a.sin();
-        let wf = if sy < 0.0 { 1.0 - 0.13 * (-sy) } else { 1.0 - 0.04 * sy };
-        egg.push(at(28.5 * wf * a.cos(), 2.0 + 35.0 * sy));
-    }
-    p.add(egui::Shape::convex_polygon(
-        egg,
-        shell,
-        Stroke::new((1.3 * u).max(1.0), shell_line),
-    ));
-    // Lower shade and upper-left highlight, both well inside the outline.
-    paint_oval(p, at(0.0, 25.0), 20.0 * u, 9.0 * u, Color32::from_rgba_unmultiplied(60, 52, 42, 16));
-    paint_oval(p, at(-10.5, -14.0), 5.4 * u, 8.6 * u, Color32::from_rgba_unmultiplied(255, 253, 244, 46));
-    p.circle_filled(at(-11.6, -18.0), 2.0 * u, Color32::from_rgba_unmultiplied(255, 255, 255, 120));
-    // Top button.
-    p.circle_filled(at(0.0, -34.6), 3.1 * u, Color32::from_rgb(0x23, 0x21, 0x1e));
-    p.circle_filled(at(-0.9, -35.5), 1.0 * u, Color32::from_rgba_unmultiplied(255, 255, 255, 80));
-
-    // Cheek bolts.
-    for side in [-1.0f32, 1.0] {
-        p.circle_filled(at(side * 15.7, 9.2), 1.1 * u, Color32::from_rgb(0x4c, 0x48, 0x41));
-        p.circle_filled(at(side * 15.7 - 0.3 * u, 9.0), 0.4 * u, Color32::from_rgba_unmultiplied(255, 255, 255, 70));
-    }
-
-    // Eyes: empty socket on the viewer's left, painted red eye on the right.
-    for side in [-1.0f32, 1.0] {
-        let c = at(side * 10.7, -6.8);
-        p.circle_filled(c, 11.6 * u, Color32::from_rgb(0x1c, 0x1b, 0x19));
-        p.circle_stroke(c, 11.6 * u, Stroke::new((0.9 * u).max(0.7), Color32::from_rgb(0x6f, 0x6a, 0x60)));
-        p.circle_filled(c, 9.2 * u, Color32::from_rgb(0x2b, 0x29, 0x25));
-        p.circle_stroke(
-            c,
-            9.2 * u,
-            Stroke::new((0.6 * u).max(0.5), Color32::from_rgba_unmultiplied(255, 255, 255, 26)),
-        );
-        p.circle_filled(c, 7.6 * u, Color32::from_rgb(0xf2, 0xec, 0xdf));
-        if side > 0.0 {
-            p.circle_filled(c, 6.1 * u, Color32::from_rgb(0xd9, 0x3a, 0x2b));
-            p.circle_filled(c, 4.1 * u, Color32::from_rgb(0xf2, 0x55, 0x3f));
-            p.circle_stroke(c, 6.1 * u, Stroke::new((0.6 * u).max(0.4), Color32::from_rgb(0x8f, 0x24, 0x1a)));
-            p.circle_filled(
-                egui::pos2(c.x - 1.7 * u, c.y - 1.9 * u),
-                1.5 * u,
-                Color32::from_rgba_unmultiplied(255, 246, 236, 235),
-            );
-            p.circle_filled(
-                egui::pos2(c.x + 2.0 * u, c.y + 1.8 * u),
-                0.7 * u,
-                Color32::from_rgba_unmultiplied(255, 214, 198, 170),
-            );
-        } else {
-            p.circle_filled(c, 6.0 * u, Color32::from_rgb(0xd2, 0xcb, 0xbd));
-            p.circle_stroke(c, 6.0 * u, Stroke::new((0.8 * u).max(0.5), Color32::from_rgb(0x7d, 0x77, 0x6c)));
-            p.circle_filled(egui::pos2(c.x, c.y + 0.7 * u), 3.6 * u, Color32::from_rgb(0xbc, 0xb4, 0xa5));
-            p.circle_filled(
-                egui::pos2(c.x - 1.5 * u, c.y - 1.8 * u),
-                1.2 * u,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 120),
-            );
-        }
-    }
-
-    // Grille: four rounded bars, the third one with a painted red segment.
-    for row in 0..4 {
-        let gr = egui::Rect::from_center_size(
-            at(0.0, 15.4 + row as f32 * 3.75),
-            egui::vec2(27.0 * u, 1.95 * u),
-        );
-        let radius = CornerRadius::same((1.0 * u).round().clamp(0.0, 12.0) as u8);
-        p.rect_filled(gr, radius, Color32::from_rgb(0x21, 0x1f, 0x1c));
-        p.rect_filled(
-            egui::Rect::from_min_size(
-                gr.min + egui::vec2(0.6 * u, 0.4 * u),
-                egui::vec2((gr.width() - 1.2 * u).max(0.5), (gr.height() * 0.3).max(0.4)),
-            ),
-            CornerRadius::ZERO,
-            Color32::from_rgba_unmultiplied(255, 255, 255, 32),
-        );
-        if row == 2 {
-            p.rect_filled(
-                egui::Rect::from_min_size(gr.min, egui::vec2(10.5 * u, gr.height())),
-                radius,
-                Color32::from_rgb(0xd9, 0x4a, 0x34),
-            );
-        }
-    }
-}
-
 fn brand_logo(ui: &mut egui::Ui, playing: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(40.0, 40.0), Sense::click());
     let p = ui.painter();
@@ -160,11 +31,11 @@ fn brand_logo(ui: &mut egui::Ui, playing: bool) -> egui::Response {
             StrokeKind::Inside,
         );
     }
-    let center = rect.center() + Vec2::new(0.0, 3.0);
-    paint_daruma(
+    let center = rect.center() + Vec2::new(0.0, 1.0);
+    super::rusty_art::paint_rusty(
         p,
         center,
-        37.0,
+        38.0,
         if playing { Some(pal().accent) } else { None },
     );
     resp
@@ -191,14 +62,14 @@ impl NativeApp {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
-                            RichText::new("DARUMA")
+                            RichText::new("DARUMA RUSTY")
                                 .size(15.0)
                                 .strong()
                                 .color(pal().bright)
                                 .extra_letter_spacing(1.8),
                         );
                         ui.label(
-                            RichText::new("NATIVE TRACKER")
+                            RichText::new("RUSTY TRACKER")
                                 .size(8.5)
                                 .color(pal().dim)
                                 .extra_letter_spacing(1.4),
@@ -1670,7 +1541,7 @@ impl NativeApp {
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Daruma Native").size(18.0).strong().color(pal().accent));
+                        ui.label(RichText::new("Daruma Rusty").size(18.0).strong().color(pal().accent));
                         ui.label(RichText::new("keyboard map and quick guide").size(12.0).color(pal().dim));
                     });
                     ui.add_space(4.0);
@@ -1702,7 +1573,7 @@ impl NativeApp {
                                 ("Esc", "Stop playback"),
                                 ("- / =", "Octave down / up"),
                                 ("Cmd+1 ... Cmd+5", "Pattern, Piano Scroll, Arranger, Mixer, Studio"),
-                                ("Cmd+K", "Open or close Chordomat; click a Lissajous shape to write the whole chord on the selected track"),
+                                ("Cmd+K", "Open or close Chordomat; click a Lissajous shape to write the whole chord on the selected track. While the other pickers are open, its keys stay highlighted in both, and keys held there draw a dashed ring on the matching shape"),
                             ],
                         );
                         guide_section(
@@ -1755,8 +1626,8 @@ impl NativeApp {
                             &[
                                 ("First column / More note columns", "Tuning card: pick the spelling of the first note column and add columns read beside it; hover a note cell for its pitch, chord and cents"),
                                 ("Tuning Editor… / Scale Explorer…", "Pattern menu or Tuning card: author and save a tuning; list every degree with its ratio, 12-TET gap and maqam name"),
-                                ("Cmd+J / Snail Keys", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, HOLD sustains rested-on or clicked keys (up to four), REC records at the playhead, arrows and typing still edit the pattern, Esc closes"),
-                                ("Cmd+I / Piano Keys", "On-screen piano keys for the loaded tuning: two octaves plus the top root. Mouse plays by click or drag; Computer Keys plays Z–M and Q–U, − / = change octave. Repeat retriggers held keys once per row, Hold latches keys, Sustain is a pedal, Velocity and Velocity Variation set loudness, and REC writes held keys at the playhead with velocity in the volume column. Esc closes"),
+                                ("Cmd+J / Snail Keys", "Every degree wound on a spiral; rest on a key to hear it, click or Shift+Enter writes it, [ ] walk, { } an octave, HOLD sustains rested-on or clicked keys (up to four), REC records at the playhead, arrows and typing still edit the pattern, Esc closes. The chord shown in Chordomat lights its keys; its held keys while Hold is on, else its hovered key, light in Piano Keys"),
+                                ("Cmd+I / Piano Keys", "On-screen piano keys for the loaded tuning: two octaves plus the top root. Mouse plays by click or drag; Computer Keys plays Z–M and Q–U, − / = change octave. Repeat retriggers held keys once per row, Hold latches keys, Sustain is a pedal, Velocity and Velocity Variation set loudness, and REC writes held keys at the playhead with velocity in the volume column. The chord shown in Chordomat lights its keys; its held keys while Hold is on, else its hovered key, light in Snail Keys. Esc closes"),
                                 ("Cmd+E / Euclidean Generator…", "Euclid tab of the rhythm window: pulses over steps on each track line; Fill pattern replaces the notes on each line's track"),
                                 ("Cmd+G / PolyMetatron…", "PolyMetatron tab: seed, bars, density, evolution, generative intro, breakbeats and Add to order; Write pattern adds a new pattern"),
                             ],
@@ -1802,7 +1673,7 @@ impl NativeApp {
                                 ("Scroll chord cell", "Root note plus chord voices share one start and one gate; each voice draws as a stacked bar that can be selected, dragged, erased or transposed alone"),
                                 ("Scroll gutter", "Names the chord each row spells across all tracks; ≈ marks a near match in this tuning"),
                                 ("Voice limit", "Adding chord voices raises the track voice count; a mono instrument stores the chord but plays one note until Mono is off"),
-                                ("Chordomat (Cmd+K)", "17 shapes plus in-scale and off; hover reads intervals and mood, rest 220 ms to audition, HOLD keeps the chosen or hovered shape sounding, the shared REC switch writes the rested-on shape at the playhead"),
+                                ("Chordomat (Cmd+K)", "17 shapes plus in-scale and off; hover reads intervals and mood, rest 220 ms to audition, HOLD keeps the chosen or hovered shape sounding, the shared REC switch writes the rested-on shape at the playhead. While Snail Keys and Piano Keys are open, its keys stay highlighted in both, and keys held there draw a dashed ring on the matching shape"),
                                 ("Write with Chordomat", "Click a shape or press Enter to write the whole chord into one cell on the selected track, with its voices stacked in that track's pitch columns; Voice and Voicing set inversion and spread, and the track voice count rises to fit"),
                                 ("Chord library", "Save voicings (shape or custom cents), root motions and progressions; Use loads a voicing, Add to order copies the pattern per step with its chord on the selected track at row 0"),
                                 ("Progressions", "Build a draft with suggestions and root motions; Save progression stores it as a chip beside Order; Cmd+K switches library to wheel, Esc closes"),
@@ -2135,9 +2006,9 @@ impl NativeApp {
         }
     }
 
-    /// Full-window start screen: mascot hero, three start cards and a guarded
-    /// discard bar. Drawn in a foreground area so it covers every panel and
-    /// swallows clicks while it is open.
+    /// Full-window start screen and splash: a forged-iron hero band with the
+    /// crab-daruma mascot, three start cards and a guarded discard bar. Drawn in
+    /// a foreground area so it covers every panel and swallows clicks while open.
     pub(super) fn welcome_overlay(&mut self, ctx: &egui::Context) {
         let screen = ctx.screen_rect();
         if screen.width() < 40.0 || screen.height() < 40.0 {
@@ -2151,6 +2022,11 @@ impl NativeApp {
         let mut close_clicked = false;
         let mut confirm = false;
         let mut cancel = false;
+        // Fixed rust and verdigris pigments: the splash keeps its own palette
+        // in every theme instead of borrowing the theme accent.
+        let rust = Color32::from_rgb(0xe5, 0x70, 0x32);
+        let rust_deep = Color32::from_rgb(0xd7, 0x5c, 0x28);
+        let patina = Color32::from_rgb(0x5c, 0xa3, 0x91);
 
         egui::Area::new(egui::Id::new("welcome_screen"))
             .order(egui::Order::Foreground)
@@ -2163,8 +2039,8 @@ impl NativeApp {
                     CornerRadius::ZERO,
                     Color32::from_rgba_unmultiplied(0, 0, 0, if p0.is_light { 104 } else { 182 }),
                 );
-                let cw = 860.0f32.min(full.width() - 40.0);
-                let ch = 494.0f32.min(full.height() - 32.0);
+                let cw = 940.0f32.min(full.width() - 40.0);
+                let ch = 500.0f32.min(full.height() - 32.0);
                 let card_rect = Rect::from_center_size(full.center(), Vec2::new(cw, ch));
                 let shadow = if p0.is_light { 0.55 } else { 1.0 };
                 for (grow, alpha) in [(18.0, 16.0f32), (10.0, 28.0), (4.0, 52.0)] {
@@ -2181,14 +2057,68 @@ impl NativeApp {
                     Stroke::new(1.0_f32, with_alpha(p0.bright, if p0.is_light { 40 } else { 28 })),
                     StrokeKind::Inside,
                 );
-                // Accent bar on the top edge.
+                // Two-tone accent bar on the top edge: rust and verdigris.
                 painter.rect_filled(
                     Rect::from_min_size(
                         egui::pos2(card_rect.left() + 34.0, card_rect.top()),
-                        Vec2::new(72.0, 3.0),
+                        Vec2::new(104.0, 3.0),
                     ),
                     CornerRadius::same(2),
-                    p0.accent,
+                    rust_deep,
+                );
+                painter.rect_filled(
+                    Rect::from_min_size(
+                        egui::pos2(card_rect.left() + 142.0, card_rect.top()),
+                        Vec2::new(42.0, 3.0),
+                    ),
+                    CornerRadius::same(2),
+                    patina,
+                );
+
+                // Splash hero band behind the crab mascot and title. The band
+                // is a warm iron slab in dark themes and a warm parchment in
+                // light themes, with a rust halo, patina ring and eight rivets.
+                let hero_rect = Rect::from_min_max(
+                    egui::pos2(card_rect.left() + 20.0, card_rect.top() + 42.0),
+                    egui::pos2(card_rect.right() - 20.0, card_rect.top() + 274.0),
+                );
+                let hero_fill = if p0.is_light {
+                    mix(p0.panel, Color32::from_rgb(0xff, 0xeb, 0xd6), 0.58)
+                } else {
+                    mix(p0.panel, Color32::from_rgb(0x3a, 0x20, 0x16), 0.46)
+                };
+                painter.rect_filled(hero_rect, CornerRadius::same(16), hero_fill);
+                painter.rect_stroke(
+                    hero_rect,
+                    CornerRadius::same(16),
+                    Stroke::new(1.0_f32, with_alpha(rust, if p0.is_light { 110 } else { 88 })),
+                    StrokeKind::Inside,
+                );
+                let halo_c = egui::pos2(hero_rect.left() + 122.0, hero_rect.center().y - 2.0);
+                painter.circle_filled(halo_c, 106.0, with_alpha(rust, if p0.is_light { 30 } else { 42 }));
+                painter.circle_stroke(halo_c, 106.0, Stroke::new(2.0_f32, with_alpha(rust, 220)));
+                painter.circle_stroke(halo_c, 97.0, Stroke::new(1.2_f32, with_alpha(patina, 200)));
+                painter.circle_filled(halo_c, 92.0, with_alpha(rust, if p0.is_light { 14 } else { 26 }));
+                for i in 0..8 {
+                    let a = i as f32 / 8.0 * std::f32::consts::TAU + 0.3927;
+                    let r = 106.0;
+                    let c = egui::pos2(halo_c.x + a.cos() * r, halo_c.y + a.sin() * r);
+                    painter.circle_filled(c, 3.2, hero_fill);
+                    painter.circle_filled(
+                        c,
+                        2.2,
+                        if i % 2 == 0 { with_alpha(rust, 235) } else { with_alpha(patina, 235) },
+                    );
+                }
+                // A small verdigris accent line separates the hero copy from
+                // the crab's halo, mirroring the rust/patina top bar.
+                let sep_x = hero_rect.left() + 246.0;
+                painter.line_segment(
+                    [
+                        egui::pos2(sep_x, hero_rect.top() + 30.0),
+                        egui::pos2(sep_x, hero_rect.bottom() - 30.0),
+                    ],
+                    Stroke::new(1.0_f32, with_alpha(p0.bright, if p0.is_light { 34 } else { 30 })),
                 );
 
                 let inner = card_rect.shrink2(Vec2::new(30.0, 18.0));
@@ -2211,71 +2141,90 @@ impl NativeApp {
                 ui.add_space(1.0);
 
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 16.0;
-                    let (mrect, _) = ui.allocate_exact_size(Vec2::new(196.0, 196.0), Sense::hover());
-                    paint_daruma(
+                    ui.spacing_mut().item_spacing.x = 24.0;
+                    let (mrect, _) = ui.allocate_exact_size(Vec2::new(224.0, 222.0), Sense::hover());
+                    super::rusty_art::paint_rusty(
                         ui.painter(),
-                        mrect.center() + Vec2::new(0.0, 6.0),
-                        164.0,
-                        Some(p0.accent),
+                        mrect.center() + Vec2::new(0.0, 2.0),
+                        218.0,
+                        Some(rust),
                     );
                     ui.vertical(|ui| {
                         ui.add_space(10.0);
                         ui.label(
                             RichText::new(tr("WELCOME TO"))
-                                .size(10.5)
+                                .size(11.5)
                                 .strong()
-                                .color(p0.accent)
-                                .extra_letter_spacing(2.4),
+                                .color(rust)
+                                .extra_letter_spacing(2.6),
                         );
                         ui.label(
-                            RichText::new("DARUMA")
-                                .size(46.0)
+                            RichText::new("DARUMA RUSTY")
+                                .size(48.0)
                                 .strong()
                                 .color(p0.bright)
                                 .extra_letter_spacing(6.0),
                         );
                         ui.label(
                             RichText::new(tr("MICROTONAL TRACKER"))
-                                .size(11.0)
+                                .size(11.5)
                                 .strong()
-                                .color(p0.dim)
-                                .extra_letter_spacing(1.8),
+                                .color(if p0.is_light {
+                                    Color32::from_rgb(0x2f, 0x73, 0x66)
+                                } else {
+                                    Color32::from_rgb(0x7c, 0xc0, 0xac)
+                                })
+                                .extra_letter_spacing(2.0),
                         );
-                        ui.add_space(10.0);
+                        ui.add_space(8.0);
                         ui.add(
                             egui::Label::new(
                                 RichText::new(tr(
                                     "Write notes in any tuning, shape chords in the wheel, and mix through sends, VCAs and returns. Every song is a .drmi file you can reopen here or in the browser app.",
                                 ))
-                                .size(12.5)
+                                .size(13.0)
                                 .color(p0.text_2),
                             )
                             .wrap(),
                         );
-                        ui.add_space(12.0);
+                        ui.add_space(10.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
-                            badge(ui, "ANY EDO TUNING", p0.accent, p0.accent_bg);
-                            badge(ui, "PIANO ROLL + CHORDS", p0.ok_text, p0.ok_bg);
-                            badge(ui, "MIXER + FX + PAULSTRETCH", p0.solo_text, p0.solo_bg);
+                            badge(
+                                ui,
+                                "ANY EDO TUNING",
+                                Color32::from_rgb(0xff, 0xe2, 0xc2),
+                                Color32::from_rgb(0x5a, 0x2a, 0x17),
+                            );
+                            badge(
+                                ui,
+                                "PIANO ROLL + CHORDS",
+                                Color32::from_rgb(0xc9, 0xec, 0xe1),
+                                Color32::from_rgb(0x1f, 0x42, 0x3a),
+                            );
+                            badge(
+                                ui,
+                                "MIXER + FX + PAULSTRETCH",
+                                Color32::from_rgb(0xf0, 0xd9, 0xb8),
+                                Color32::from_rgb(0x3d, 0x2f, 0x22),
+                            );
                         });
                     });
                 });
                 ui.add_space(6.0);
                 let (line, _) = ui.allocate_exact_size(Vec2::new(inner.width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(line, CornerRadius::ZERO, p0.line_soft);
+                ui.painter().rect_filled(line, CornerRadius::ZERO, with_alpha(rust, 78));
                 ui.add_space(8.0);
 
                 let gap = 10.0;
                 let col_w = ((inner.width() - gap * 2.0) / 3.0).max(120.0);
-                let card_fill = mix(p0.panel, p0.panel_2, 0.75);
+                let card_fill = mix(p0.panel, p0.panel_2, 0.78);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     let start_card = |ui: &mut egui::Ui, fill: Color32, add: &mut dyn FnMut(&mut egui::Ui)| {
                         egui::Frame::new()
                             .fill(fill)
-                            .stroke(Stroke::new(1.0_f32, p0.line_soft))
+                            .stroke(Stroke::new(1.0_f32, mix(p0.line_soft, rust, 0.22)))
                             .corner_radius(12)
                             .inner_margin(Margin::same(11))
                             .show(ui, |ui| {

@@ -8,15 +8,133 @@
       "model": "TextEditor",
       "version": "2.0",
       "params": [],
-      "leftModuleId": 1299757500751091,
+      "leftModuleId": 1202678850202654,
       "data": {
         "filepath": "",
         "lang": "None",
-        "etext": "Welcome to Cardinal!\n\nThis is the FX variant\nIt has 2 audio ports, plus MIDI\n\nAudio and MIDI is pass-through in\nthe default patch\n\n",
+        "etext": "Welcome to Cardinal!\n\nThis is the Synth variant\nIt has 2 audio outputs, plus MIDI\n\nA basic VCO + ADSR + VCA is\nthe default patch\n\n",
         "width": 19
       },
       "pos": [
-        45,
+        58,
+        0
+      ]
+    },
+    {
+      "id": 5726895899473528,
+      "plugin": "Fundamental",
+      "model": "ADSR",
+      "version": "2.0",
+      "params": [
+        {
+          "value": 0.5,
+          "id": 0
+        },
+        {
+          "value": 0.5,
+          "id": 1
+        },
+        {
+          "value": 0.5,
+          "id": 2
+        },
+        {
+          "value": 0.5,
+          "id": 3
+        },
+        {
+          "value": 0.0,
+          "id": 4
+        },
+        {
+          "value": 0.0,
+          "id": 5
+        },
+        {
+          "value": 0.0,
+          "id": 6
+        },
+        {
+          "value": 0.0,
+          "id": 7
+        },
+        {
+          "value": 0.0,
+          "id": 8
+        }
+      ],
+      "leftModuleId": 8601159184541723,
+      "rightModuleId": 4828178296911509,
+      "pos": [
+        18,
+        0
+      ]
+    },
+    {
+      "id": 4828178296911509,
+      "plugin": "Fundamental",
+      "model": "VCA-1",
+      "version": "2.0",
+      "params": [
+        {
+          "value": 1.0,
+          "id": 0
+        },
+        {
+          "value": 1.0,
+          "id": 1
+        }
+      ],
+      "leftModuleId": 5726895899473528,
+      "rightModuleId": 1,
+      "pos": [
+        27,
+        0
+      ]
+    },
+    {
+      "id": 8601159184541723,
+      "plugin": "Fundamental",
+      "model": "VCO",
+      "version": "2.0",
+      "params": [
+        {
+          "value": 0.0,
+          "id": 0
+        },
+        {
+          "value": 1.0,
+          "id": 1
+        },
+        {
+          "value": 0.0,
+          "id": 2
+        },
+        {
+          "value": 0.0,
+          "id": 3
+        },
+        {
+          "value": 0.0,
+          "id": 4
+        },
+        {
+          "value": 0.5,
+          "id": 5
+        },
+        {
+          "value": 0.0,
+          "id": 6
+        },
+        {
+          "value": 0.0,
+          "id": 7
+        }
+      ],
+      "leftModuleId": 2,
+      "rightModuleId": 5726895899473528,
+      "pos": [
+        9,
         0
       ]
     },
@@ -27,16 +145,17 @@
       "version": "2.0",
       "params": [
         {
-          "value": 1.0,
+          "value": 0.79432821273803711,
           "id": 0
         }
       ],
-      "rightModuleId": 2,
+      "leftModuleId": 4828178296911509,
+      "rightModuleId": 4,
       "data": {
         "dcFilter": true
       },
       "pos": [
-        0,
+        30,
         0
       ]
     },
@@ -46,8 +165,7 @@
       "model": "HostMIDI",
       "version": "2.0",
       "params": [],
-      "leftModuleId": 1,
-      "rightModuleId": 3,
+      "rightModuleId": 8601159184541723,
       "data": {
         "pwRange": 0.0,
         "smooth": false,
@@ -59,20 +177,7 @@
         "outputChannel": 0
       },
       "pos": [
-        8,
-        0
-      ]
-    },
-    {
-      "id": 3,
-      "plugin": "Cardinal",
-      "model": "HostTime",
-      "version": "2.0",
-      "params": [],
-      "leftModuleId": 2,
-      "rightModuleId": 4,
-      "pos": [
-        17,
+        0,
         0
       ]
     },
@@ -82,18 +187,18 @@
       "model": "HostParameters",
       "version": "2.0",
       "params": [],
-      "leftModuleId": 3,
-      "rightModuleId": 1299757500751091,
+      "leftModuleId": 1,
+      "rightModuleId": 1202678850202654,
       "data": {
         "smooth": true
       },
       "pos": [
-        25,
+        38,
         0
       ]
     },
     {
-      "id": 1299757500751091,
+      "id": 1202678850202654,
       "plugin": "Cardinal",
       "model": "HostParametersMap",
       "version": "2.0",
@@ -112,75 +217,67 @@
         ]
       },
       "pos": [
-        34,
+        47,
         0
       ]
     }
   ],
   "cables": [
     {
-      "id": 4678253779474352,
-      "outputModuleId": 2,
-      "outputId": 0,
-      "inputModuleId": 2,
-      "inputId": 0,
-      "color": "#ff5252"
-    },
-    {
-      "id": 7683580154025470,
+      "id": 5155876120487880,
       "outputModuleId": 2,
       "outputId": 1,
-      "inputModuleId": 2,
-      "inputId": 1,
+      "inputModuleId": 5726895899473528,
+      "inputId": 4,
       "color": "#ff9352"
     },
     {
-      "id": 8430980435213069,
+      "id": 781753834216137,
       "outputModuleId": 2,
-      "outputId": 2,
-      "inputModuleId": 2,
-      "inputId": 2,
+      "outputId": 6,
+      "inputModuleId": 5726895899473528,
+      "inputId": 5,
       "color": "#ffd452"
     },
     {
-      "id": 4583111412242866,
-      "outputModuleId": 2,
-      "outputId": 3,
-      "inputModuleId": 2,
-      "inputId": 3,
+      "id": 3464471860196875,
+      "outputModuleId": 5726895899473528,
+      "outputId": 0,
+      "inputModuleId": 4828178296911509,
+      "inputId": 0,
       "color": "#e8ff52"
     },
     {
-      "id": 4427623524544856,
-      "outputModuleId": 2,
-      "outputId": 4,
-      "inputModuleId": 2,
-      "inputId": 4,
-      "color": "#a8ff52"
-    },
-    {
-      "id": 6950452937672903,
-      "outputModuleId": 2,
-      "outputId": 5,
-      "inputModuleId": 2,
-      "inputId": 5,
-      "color": "#67ff52"
-    },
-    {
-      "id": 3491422883476882,
-      "outputModuleId": 1,
+      "id": 739552540616113,
+      "outputModuleId": 4828178296911509,
       "outputId": 0,
       "inputModuleId": 1,
       "inputId": 0,
       "color": "#52beff"
     },
     {
-      "id": 4569757452962581,
-      "outputModuleId": 1,
-      "outputId": 1,
-      "inputModuleId": 1,
+      "id": 6701970185765111,
+      "outputModuleId": 2,
+      "outputId": 0,
+      "inputModuleId": 8601159184541723,
+      "inputId": 0,
+      "color": "#ff5252"
+    },
+    {
+      "id": 6959800657121782,
+      "outputModuleId": 2,
+      "outputId": 2,
+      "inputModuleId": 8601159184541723,
       "inputId": 1,
-      "color": "#527dff"
+      "color": "#52ff7d"
+    },
+    {
+      "id": 1598271319373837,
+      "outputModuleId": 8601159184541723,
+      "outputId": 0,
+      "inputModuleId": 4828178296911509,
+      "inputId": 1,
+      "color": "#a8ff52"
     }
   ]
 }

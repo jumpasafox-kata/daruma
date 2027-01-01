@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! Visual language for Daruma Native.
+//! Visual language for Daruma Rusty.
 //!
 //! The default palette follows the HTML app's Renoise-inspired charcoal and
 //! warm orange look. Twelve Daruma palettes (eight dark, four light) are built
@@ -791,15 +791,44 @@ pub fn tool_icon_button(
     tooltip: &str,
 ) -> Response {
     let label = tr(label);
+    tool_icon_button_impl(ui, icon, Some(&label), &label, active, tooltip)
+}
+
+/// A toolbar button with only its drawn icon. The name is the window title,
+/// and the tooltip keeps the action text; picker window buttons use this.
+pub fn tool_icon_only_button(
+    ui: &mut Ui,
+    icon: ToolIcon,
+    name: &str,
+    active: bool,
+    tooltip: &str,
+) -> Response {
+    let name = tr(name);
+    tool_icon_button_impl(ui, icon, None, &name, active, tooltip)
+}
+
+fn tool_icon_button_impl(
+    ui: &mut Ui,
+    icon: ToolIcon,
+    label: Option<&str>,
+    name: &str,
+    active: bool,
+    tooltip: &str,
+) -> Response {
     let c = pal();
     let color = if active { c.bright } else { c.text };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.clone(), FontId::proportional(12.0), color);
+    let galley = label.map(|text| {
+        ui.painter()
+            .layout_no_wrap(text.to_string(), FontId::proportional(12.0), color)
+    });
     let pad = 6.0;
     let icon_size = 16.0;
     let gap = 5.0;
-    let width = (pad * 2.0 + icon_size + gap + galley.size().x).max(30.0);
+    let text_w = galley
+        .as_ref()
+        .map(|g| gap + g.size().x)
+        .unwrap_or(0.0);
+    let width = (pad * 2.0 + icon_size + text_w).max(28.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 25.0), Sense::click());
     let hovered = resp.hovered();
     let fill = if active {
@@ -819,24 +848,31 @@ pub fn tool_icon_button(
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(6), fill);
     p.rect_stroke(rect, CornerRadius::same(6), stroke, StrokeKind::Inside);
+    let icon_x = if galley.is_some() {
+        rect.left() + pad + icon_size * 0.5
+    } else {
+        rect.center().x
+    };
     paint_tool_icon(
         p,
-        egui::pos2(rect.left() + pad + icon_size * 0.5, rect.center().y),
+        egui::pos2(icon_x, rect.center().y),
         icon_size,
         icon,
         if active { c.accent } else { color },
         fill,
     );
-    p.galley(
-        egui::pos2(rect.left() + pad + icon_size + gap, rect.center().y - galley.size().y * 0.5),
-        galley,
-        color,
-    );
+    if let Some(galley) = galley {
+        p.galley(
+            egui::pos2(rect.left() + pad + icon_size + gap, rect.center().y - galley.size().y * 0.5),
+            galley,
+            color,
+        );
+    }
     let resp = resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
     resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label.clone())
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), name.to_string())
     });
     resp
 }
@@ -1160,5 +1196,14 @@ mod tests {
         check("btn-chord", chordomat_curve(), 0.06);
         check("btn-spiral", snail_keys_curve(), 0.06);
         check("btn-generate", poly_metatron_vertices(), 0.02);
+        // Picker window buttons carry only their icon; their names are on the
+        // windows and in the aria labels.
+        for (id, name) in [("btn-chord", "Chordomat"), ("btn-spiral", "Snail Keys"), ("btn-piano", "Piano Keys")] {
+            let start = html.find(&format!("id=\"{id}\"")).expect("button id");
+            let rest = &html[start..];
+            let block = &rest[..rest.find("</button>").expect("button end")];
+            assert!(!block.contains("tb-label"), "{id} still shows a text label");
+            assert!(block.contains(&format!("aria-label=\"{name}\"")), "{id} lacks its name");
+        }
     }
 }

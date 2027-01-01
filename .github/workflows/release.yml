@@ -1,5 +1,7 @@
-# Build Daruma for macOS, Windows and Linux from a version tag and publish one
-# GitHub Release with every download. Push a tag such as v0.1.0 to start it.
+# Build the Daruma Trifecta release for macOS, Windows and Linux from a version
+# tag and publish one GitHub Release with every download. Push a tag such as
+# v0.5.0 to start it. Daruma Tauri is the complete app; the daruma-native
+# builds are the experimental Daruma Rusty (Rust) app.
 #
 # The Linux and Windows jobs reuse linux.yml and windows.yml through their
 # `workflow_call` trigger, so a release runs the same package checks and tests
@@ -108,7 +110,7 @@ jobs:
 
       - name: Check both architectures
         run: |
-          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Daruma.app"
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Daruma Tauri.app"
           for bin in "$app/Contents/MacOS/daruma" "$app/Contents/MacOS/edo-host"; do
             test -f "$bin"
             archs=$(lipo -archs "$bin")
@@ -165,7 +167,7 @@ jobs:
           set -eu
           version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
           tag="${GITHUB_REF_NAME}"
-          title="Daruma ${version}"
+          title="Daruma Trifecta ${version}"
           notes="brand/dist/github/RELEASE_NOTES.md"
           if gh release view "$tag" >/dev/null 2>&1; then
             draft=$(gh release view "$tag" --json isDraft --jq .isDraft)

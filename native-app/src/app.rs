@@ -1,4 +1,4 @@
-//! Core state, transport, history and keyboard handling for Daruma Native.
+//! Core state, transport, history and keyboard handling for Daruma Rusty.
 
 mod boards;
 mod chordfigure;
@@ -13,6 +13,7 @@ mod panels;
 mod pianokeys;
 mod rhythm;
 mod roll;
+mod rusty_art;
 mod sampler;
 mod sampler_ui;
 mod scale;
@@ -165,7 +166,7 @@ impl BlockSel {
 }
 
 /// What the start screen should do once unsaved work is confirmed for discard.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum WelcomeAction {
     NewProject,
     Open,
@@ -473,7 +474,7 @@ fn mark_link_lost(
 impl HostLink {
     fn new(ctx: &egui::Context) -> HostLink {
         // A test launch can pin the port so it never attaches to another
-        // Daruma's host. Normal launches try the app host first.
+        // Daruma Rusty's host. Normal launches try the app host first.
         let pinned: Vec<u16> = std::env::var("DARUMA_NATIVE_HOST_PORT")
             .ok()
             .and_then(|p| p.parse::<u16>().ok())
@@ -4130,7 +4131,7 @@ impl eframe::App for NativeApp {
         self.clamp_state();
 
         let want_title = format!(
-            "{}{} - Daruma Native",
+            "{}{} - Daruma Rusty",
             self.project.title(),
             if self.dirty { " *" } else { "" }
         );
@@ -4482,7 +4483,7 @@ impl NativeApp {
             plugins::PickMode::Effect => {
                 if self.crashed_plugins.contains(&pick.plugin.id) {
                     self.status = format!(
-                        "{name} crashed the audio host earlier in this session — restart Daruma to try it again"
+                        "{name} crashed the audio host earlier in this session — restart Daruma Rusty to try it again"
                     );
                     return;
                 }
@@ -5635,6 +5636,24 @@ mod tests {
         drop(link);
         stop2.store(true, Ordering::Relaxed);
         server2.join().unwrap();
+    }
+
+    #[test]
+    fn file_new_opens_the_start_screen_over_the_current_song() {
+        use menu::MenuAction;
+        let mut h = PatternKeys::new();
+        let title = h.app.project.title();
+        h.app.dirty = false;
+        h.app.perform_menu_action(MenuAction::NewProject, &h.ctx);
+        assert!(h.app.show_welcome);
+        assert!(h.app.welcome_pending.is_none());
+        assert_eq!(h.app.project.title(), title, "File > New must not replace the song before a card is chosen");
+
+        h.app.show_welcome = false;
+        h.app.dirty = true;
+        h.app.perform_menu_action(MenuAction::NewProject, &h.ctx);
+        assert!(h.app.show_welcome);
+        assert_eq!(h.app.welcome_pending, Some(WelcomeAction::NewProject));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Visual keyboard maps for the Guide window.
 //!
-//! The HTML app ships generated SVG maps; Daruma Native draws its own map with
+//! The HTML app ships generated SVG maps; Daruma Rusty draws its own map with
 //! egui so labels stay crisp at any window size, follow the active theme and
 //! list the keys the native app actually handles. Base note keys match
 //! `key_semitone`, and a test locks the two tables together.

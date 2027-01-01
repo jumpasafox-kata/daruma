@@ -1,22 +1,23 @@
 #!/usr/bin/env bun
 /**
- * Create, sync, and publish the free Daruma 0.3.1 Gumroad listing with the
- * macOS DMG and the 0.3.1 source archive.
+ * Create, sync, and publish the free Daruma Trifecta 0.5.0 Gumroad listing with
+ * the macOS DMG (Daruma Tauri, the complete app) and the 0.5.0 source archive.
  *
  *   bun scripts/gumroad-release.ts --dry-run
  *   bun scripts/gumroad-release.ts                  # create a draft if no saved id
  *   bun scripts/gumroad-release.ts --replace-files  # upload the DMG and source, replace the listing files, then sync copy
- *   bun scripts/gumroad-release.ts --sync           # sync copy and $0 price
+ *   bun scripts/gumroad-release.ts --sync           # sync name, copy and $0 price
  *   bun scripts/gumroad-release.ts --attach-source  # add the source archive, keep the DMG
+ *   bun scripts/gumroad-release.ts --sync-art --art-base URL  # set cover and thumbnail from public URLs
  *   bun scripts/gumroad-release.ts --publish        # sync, check assets, and publish
  *   bun scripts/gumroad-release.ts --unpublish      # set the saved product to draft
  *   bun scripts/gumroad-release.ts --force          # make a new draft, replacing the saved id
  *
  * The create run saves the product id in brand/dist/gumroad/product.json (ignored),
  * so a rerun does not make a second product. The cover and thumbnail from
- * brand/dist/gumroad/ are attached in the Gumroad editor (or with the covers and
- * thumbnail API endpoints from public URLs). The source archive is the GitHub
- * Release asset, downloaded to brand/dist/gumroad/daruma-0.3.1-source.tar.gz
+ * brand/dist/gumroad/ are attached in the Gumroad editor or with --sync-art from
+ * public URLs (raw GitHub art at a committed revision). The source archive is the
+ * GitHub Release asset, downloaded to brand/dist/gumroad/daruma-0.5.0-source.tar.gz
  * (ignored). The access token comes from GUMROAD_ACCESS_TOKEN (Bun loads .env).
  * See HANDOFF.md for the release notes.
  */
@@ -26,7 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const VERSION = "0.3.1";
+const VERSION = "0.5.0";
 const DMG = path.join(ROOT, `brand/dist/Daruma-${VERSION}.dmg`);
 const SOURCE = path.join(ROOT, `brand/dist/gumroad/daruma-${VERSION}-source.tar.gz`);
 const DESCRIPTION = path.join(ROOT, "brand/dist/gumroad/description.html");
@@ -36,14 +37,16 @@ const THUMB = path.join(ROOT, "brand/dist/gumroad/thumbnail-1024.png");
 const ART_SCRIPT = path.join(ROOT, "brand/tools/gumroad_art.py");
 const STATE = path.join(ROOT, "brand/dist/gumroad/product.json");
 const API = "https://api.gumroad.com/v2";
-const DMG_SHA = "2aa5f050f1bfd69ecc95b9c8fd753aa35d90b6a0cf7a8b0b67b183342af29ffb";
-const DMG_SIZE = 15_010_206;
-const SOURCE_SHA = "f13ee8136bbe5150b0c65defe0de52905bc2f9175979a30e716b4413cc739f8f";
-const SOURCE_SIZE = 64_523_597;
+// Filled from the release files in main(); the listing copy must repeat the
+// exact SHA-256 values of the DMG and source archive that are uploaded.
+let DMG_SHA = "";
+let DMG_SIZE = 0;
+let SOURCE_SHA = "";
+let SOURCE_SIZE = 0;
 const DMG_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/Daruma-${VERSION}.dmg`;
 const SOURCE_URL = `https://github.com/jumpasafox-kata/daruma/releases/download/v${VERSION}/daruma-${VERSION}-source.tar.gz`;
-const PRODUCT_NAME = "Daruma — Microtonal Tracker";
-const TAGS = ["microtonal", "tracker", "music production", "macOS", "any EDO", "sequencer"];
+const PRODUCT_NAME = "Daruma Trifecta — Microtonal Tracker";
+const TAGS = ["microtonal", "tracker", "music production", "macOS", "any EDO", "sequencer", "Rust", "Blood"];
 
 type Fields = Record<string, string | string[]> | Array<[string, string]>;
 
@@ -61,15 +64,17 @@ const publish = has("--publish");
 const sync = has("--sync");
 const attachSource = has("--attach-source");
 const replaceFiles = has("--replace-files");
+const syncArt = has("--sync-art");
 const unpublish = has("--unpublish");
 const force = has("--force");
-if ([dryRun, publish, sync, attachSource, replaceFiles, unpublish].filter(Boolean).length > 1) {
-  fail("Use only one of --dry-run, --sync, --replace-files, --attach-source, --publish, or --unpublish.");
+if ([dryRun, publish, sync, attachSource, replaceFiles, syncArt, unpublish].filter(Boolean).length > 1) {
+  fail("Use only one of --dry-run, --sync, --replace-files, --attach-source, --sync-art, --publish, or --unpublish.");
 }
-if (force && (publish || sync || attachSource || replaceFiles || unpublish)) {
+if (force && (publish || sync || attachSource || replaceFiles || syncArt || unpublish)) {
   fail("--force only applies when creating a new product.");
 }
 const productId = arg("--product-id");
+const artBase = arg("--art-base")?.replace(/\/$/, "");
 const token = process.env.GUMROAD_ACCESS_TOKEN?.trim();
 
 function fail(message: string): never {
@@ -282,11 +287,15 @@ async function syncListing(id: string, description: string, summaryText: string)
   // Gumroad reformats HTML (decodes entities and adds whitespace in lists), so
   // compare the visible text and links rather than the raw HTML string.
   await request(`/products/${encodeURIComponent(id)}`, {
+    name: PRODUCT_NAME,
     description,
     custom_summary: summaryText,
     price: "0",
   }, "PUT");
   const updated = await getProduct(id);
+  if (updated.name !== PRODUCT_NAME) {
+    fail(`Gumroad did not rename product ${id} to "${PRODUCT_NAME}" (got "${updated.name}").`);
+  }
   const remoteDescription = updated.description ?? "";
   const textMatches = visibleText(remoteDescription) === visibleText(description);
   const linksMatch = JSON.stringify(htmlLinks(remoteDescription)) === JSON.stringify(htmlLinks(description));
@@ -345,19 +354,11 @@ async function main(): Promise<void> {
   );
 
   const sha = createHash("sha256").update(dmg).digest("hex");
-  if (dmg.length !== DMG_SIZE) {
-    fail(`DMG size changed: ${dmg.length} bytes (expected ${DMG_SIZE}). Update the script and description if this is the new build.`);
-  }
-  if (sha !== DMG_SHA) {
-    fail(`DMG SHA-256 changed: ${sha} (expected ${DMG_SHA}). Update the script and description if this is the new build.`);
-  }
   const sourceSha = createHash("sha256").update(source).digest("hex");
-  if (source.length !== SOURCE_SIZE) {
-    fail(`Source archive size changed: ${source.length} bytes (expected ${SOURCE_SIZE}). Download ${SOURCE_URL} again.`);
-  }
-  if (sourceSha !== SOURCE_SHA) {
-    fail(`Source archive SHA-256 changed: ${sourceSha} (expected ${SOURCE_SHA}). Download ${SOURCE_URL} again.`);
-  }
+  DMG_SIZE = dmg.length;
+  DMG_SHA = sha;
+  SOURCE_SIZE = source.length;
+  SOURCE_SHA = sourceSha;
   for (const [label, file, width, height] of [
     ["cover", COVER, 1280, 720],
     ["thumbnail", THUMB, 1024, 1024],
@@ -380,8 +381,10 @@ async function main(): Promise<void> {
   for (const needle of [
     `Daruma-${VERSION}.dmg`,
     `daruma-${VERSION}-source.tar.gz`,
-    DMG_SHA,
-    SOURCE_SHA,
+    sha,
+    sourceSha,
+    String(dmg.length),
+    String(source.length),
   ]) {
     if (!description.includes(needle)) {
       fail(`brand/dist/gumroad/description.html does not mention ${needle}. Update the listing copy for ${VERSION} first.`);
@@ -460,7 +463,7 @@ async function main(): Promise<void> {
     const synced = await syncListing(targetId, description, summary.trim());
     notePwyw(synced);
     describeProduct(synced);
-    console.log("Cover and thumbnail: the local art in brand/dist/gumroad/ says " + VERSION + ". Set them through the Gumroad covers/thumbnail API from public URLs (see HANDOFF.md) or upload cover-1280x720.png and thumbnail-1024.png in the Gumroad editor; this script does not upload them.");
+    console.log("Cover and thumbnail: the local art in brand/dist/gumroad/ says " + VERSION + ". Set them with --sync-art --art-base=<raw GitHub art URL> or upload cover-1280x720.png and thumbnail-1024.png in the Gumroad editor.");
     if (!synced.published) {
       console.log("Publish when the cover and thumbnail are ready:\n  bun scripts/gumroad-release.ts --publish");
     }
@@ -519,6 +522,41 @@ async function main(): Promise<void> {
     console.log(`${path.basename(SOURCE)} attached. Existing files were kept.`);
     describeProduct(verified);
     describeFiles(verified.files);
+    return;
+  }
+
+  if (syncArt) {
+    if (!token) fail(TOKEN_HELP);
+    if (!targetId) fail("No saved draft. Run the create command first, or pass --product-id=ID.");
+    if (!artBase) fail("Pass --art-base=https://raw.githubusercontent.com/jumpasafox-kata/daruma/<commit>/brand/dist/gumroad with --sync-art.");
+    const before = await getProduct(targetId);
+    const oldCoverIds = new Set<string>(
+      (Array.isArray(before.covers) ? before.covers : [])
+        .map((cover: any) => cover?.id)
+        .filter((id: unknown): id is string => typeof id === "string" && Boolean(id)),
+    );
+    await request(`/products/${encodeURIComponent(targetId)}/covers`, {
+      url: `${artBase}/${path.basename(COVER)}`,
+    });
+    const withNewCover = await getProduct(targetId);
+    const covers: any[] = Array.isArray(withNewCover.covers) ? withNewCover.covers : [];
+    const added = covers.filter((cover: any) => !oldCoverIds.has(cover?.id));
+    if (added.length !== 1) fail(`Gumroad added ${added.length} new cover(s) instead of 1.`);
+    for (const cover of covers) {
+      if (cover?.id && !added.some((item: any) => item?.id === cover.id)) {
+        await request(`/products/${encodeURIComponent(targetId)}/covers/${encodeURIComponent(cover.id)}`, {}, "DELETE");
+      }
+    }
+    await request(`/products/${encodeURIComponent(targetId)}/thumbnail`, {
+      url: `${artBase}/${path.basename(THUMB)}`,
+    });
+    const after = await getProduct(targetId);
+    if (!Array.isArray(after.covers) || after.covers.length === 0) {
+      fail(`Product ${targetId} has no cover after --sync-art.`);
+    }
+    if (!after.thumbnail_url) fail(`Product ${targetId} has no thumbnail after --sync-art.`);
+    console.log(`Cover updated (${after.covers.length} cover(s)); thumbnail: ${after.thumbnail_url}`);
+    describeProduct(after);
     return;
   }
 

@@ -61,9 +61,9 @@ existed and remain on the same keys.
   with a forward Delete key. `Alt+PageUp` / `Alt+PageDown` are `⌥Fn+↑` /
   `⌥Fn+↓` on a laptop keyboard.
 
-## Native app
+## Daruma Rusty
 
-Daruma Native shares the row insert/delete, cell/block duplicate, note-column,
+Daruma Rusty shares the row insert/delete, cell/block duplicate, note-column,
 mute/solo, edit-step and pattern/order shortcuts on its Pattern tab (pattern
 and order keys also work on its Arranger tab; note-column, mute/solo and
 edit-step keys also work on the Piano Scroll tab). The Pattern tab also has the
@@ -78,10 +78,10 @@ column between the block's ends, `Alt+[` / `Alt+]` shrink or expand the rows,
 and `Alt+Shift+R` / `I` / `G` / `H` reverse, invert, glissando or humanize the
 block. Its full shortcut list is in [NATIVE_APP.md](NATIVE_APP.md).
 
-The image maps above show the complete pattern editor (the web and Tauri app).
-Daruma Native draws its own Mac and PC keyboard maps in the Guide: press `F1`
+The image maps above show the complete pattern editor (the web app and Daruma
+Tauri). Daruma Rusty draws its own Mac and PC keyboard maps in the Guide: press `F1`
 or click **Guide**, then **Keyboard map**, and switch with **Mac** / **PC**.
 Those maps show the native key layout (base actions on the keys), the modifier
 legend and shortcut cards for the keys the native app handles; **Shortcuts**
-holds the full text guide. Daruma Native shares block selection, clipboard,
+holds the full text guide. Daruma Rusty shares block selection, clipboard,
 block duplicate and block transform keys on the Pattern tab.

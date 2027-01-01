@@ -11,8 +11,10 @@ Writes, relative to brand/:
   Daruma.icns
   Daruma.ico
   daruma-preview.html   (self-contained: images inlined as base64)
-  daruma-blood-icon.svg, png/daruma-blood-icon-*.png, DarumaBlood.icns,
-  DarumaBlood.ico, daruma-blood-preview.html   (the red Blood app icon)
+  darumaz-icon.svg, png/darumaz-icon-*.png, Darumaz.icns,
+  Darumaz.ico, darumaz-preview.html   (the red Daruma B-type app icon)
+  daruma-rusty-icon.svg, png/daruma-rusty-icon-*.png, DarumaRusty.icns,
+  DarumaRusty.ico, daruma-rusty-preview.html   (the crab Daruma Rusty icon)
 
 Daruma tradition: the doll is bought with two blank eyes, one is painted when the goal
 is set, the second when it is reached. So both sockets are always drawn and the states
@@ -21,6 +23,7 @@ doll's own left eye, `achieved` paints both (export and save dialogs).
 """
 
 import base64
+import math
 import os
 import shutil
 import subprocess
@@ -38,10 +41,12 @@ EGG = ("M512 156 C 704 156 804 336 804 528 C 804 752 676 888 512 888 "
 # ---------------------------------------------------------------- paint system
 #
 # The Daruma theme is the measured warm-neutral shell (see HANDOFF.md). The
-# Blood theme is the same doll in red lacquer: the app icon of the Daruma-in-
-# Blood build, recolored so it reads apart from Daruma in the Dock. Geometry,
-# the mascot rule and the icon grid are shared; only the shell and the empty
-# socket's enamel change, and the red eye and tick stay the state colour.
+# Daruma B-type theme is its own red-lacquer daruma in a bold sumi-ink print style:
+# a cream face plate, heavy ink brows and moustache, gold whisker fans and a
+# brushed dream kanji on the chest, with the first eye painted on the doll's
+# left (viewer's right) and the other socket left ivory. The mascot rule (first
+# eye at cx=624, empty socket at cx=400, both r=112) and the macOS icon grid
+# stay shared; only the Daruma B-type icon and Blood splash use it.
 DARUMA = {
     "shell": ("#fefefd", "#fdfcfa", "#f6f5f1", "#e8e6e2", "#d5d3cf", "#bab8b4"),
     "edge": "#9a9489",
@@ -52,19 +57,91 @@ DARUMA = {
     "socket_glint": "#fffdf7",
 }
 
-BLOOD = {
-    "shell": ("#ef5148", "#e03b35", "#c92925", "#a41b1b", "#7e1114", "#540a0d"),
-    "edge": "#5c1012",
-    "inner_shadow": "#3a3634",
-    "socket_floor": "#e85e55",
-    "socket_rim": "#4a0d0d",
-    "socket_shade": "#8f1d1b",
-    "socket_glint": "#ffd6ce",
+DARUMAZ = {
+    "traditional": True,
+    "shell": ("#f15344", "#e43a31", "#d52d28", "#ba2621", "#9b1d19", "#781410"),
+    "edge": "#2a1511",
+    "inner_shadow": "#4a1510",
+}
+
+# The Daruma Rusty app icon: a crab-shaped daruma forged from rusted iron, with
+# verdigris patina on the claws and legs. Rust is the tradition here: the shell
+# is oxidised copper-orange, the joints and pincers carry green copper salts,
+# and the first eye is painted ember-orange on the doll's left (viewer's right)
+# while the viewer's-left socket stays blank ivory. It fills the whole canvas
+# with a compact art box so its claws and legs read at full size in the Dock.
+RUSTY_BODY = ("M512 292 C 676 292 782 396 782 542 C 782 670 670 760 512 760 "
+              "C 354 760 242 670 242 542 C 242 396 348 292 512 292 Z")
+RUSTY_ART_BOX = (36.0, 24.0, 988.0, 994.0)
+RUSTY = {
+    "crab": True,
+    "shell": ("#ffc483", "#f18a45", "#d75c28", "#a83c1a", "#772813", "#4b180e"),
+    "edge": "#28140e",
+    "inner_shadow": "#3d170c",
+    "socket_floor": "#f5ebd7",
+    "socket_rim": "#3e685d",
+    "socket_shade": "#c8b696",
+    "socket_glint": "#fffdf6",
+    "art_box": RUSTY_ART_BOX,
 }
 
 
 def defs(theme=DARUMA):
     sh = theme["shell"]
+    extra = ""
+    if theme.get("crab"):
+        extra = """
+<clipPath id="rustyClip"><path d="{body}"/></clipPath>
+<linearGradient id="rustClaw" x1="0.12" y1="0" x2="0.82" y2="1">
+  <stop offset="0" stop-color="#ffd394"/><stop offset=".22" stop-color="#f58d47"/>
+  <stop offset=".52" stop-color="#d65a26"/><stop offset=".78" stop-color="#9d3718"/>
+  <stop offset="1" stop-color="#682311"/>
+</linearGradient>
+<linearGradient id="patina" x1="0.1" y1="0" x2="0.85" y2="1">
+  <stop offset="0" stop-color="#d8f2e5"/><stop offset=".25" stop-color="#91d0bb"/>
+  <stop offset=".55" stop-color="#579d8c"/><stop offset=".82" stop-color="#316f66"/>
+  <stop offset="1" stop-color="#1c4844"/>
+</linearGradient>
+<radialGradient id="faceCreamRust" cx=".35" cy=".24" r=".95">
+  <stop offset="0" stop-color="#fffdf4"/><stop offset=".42" stop-color="#f9ead1"/>
+  <stop offset=".8" stop-color="#e4caa3"/><stop offset="1" stop-color="#c8a87c"/>
+</radialGradient>
+<radialGradient id="rustEye" cx=".35" cy=".28" r=".9">
+  <stop offset="0" stop-color="#ffe7aa"/><stop offset=".22" stop-color="#ffb158"/>
+  <stop offset=".55" stop-color="#f26926"/><stop offset=".82" stop-color="#b53813"/>
+  <stop offset="1" stop-color="#59160b"/>
+</radialGradient>
+<radialGradient id="rustCore" cx=".36" cy=".3" r=".86">
+  <stop offset="0" stop-color="#4e1d10"/><stop offset=".55" stop-color="#250d07"/>
+  <stop offset="1" stop-color="#100403"/>
+</radialGradient>
+<radialGradient id="blankEye" cx=".34" cy=".28" r=".9">
+  <stop offset="0" stop-color="#fffdf7"/><stop offset=".55" stop-color="#f4ead7"/>
+  <stop offset=".86" stop-color="#d8c6a7"/><stop offset="1" stop-color="#b3a182"/>
+</radialGradient>""".format(body=RUSTY_BODY)
+    elif theme.get("traditional"):
+        extra = """
+<linearGradient id="goldLeaf" x1="0.05" y1="0" x2="0.75" y2="1">
+  <stop offset="0" stop-color="#fff0b8"/><stop offset=".22" stop-color="#e8bb62"/>
+  <stop offset=".52" stop-color="#b77a2a"/><stop offset=".76" stop-color="#f3d27f"/>
+  <stop offset="1" stop-color="#9a5f1e"/>
+</linearGradient>
+<radialGradient id="goldDisc" cx=".32" cy=".24" r=".9">
+  <stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#e6b45a"/>
+  <stop offset=".82" stop-color="#a86c25"/><stop offset="1" stop-color="#744312"/>
+</radialGradient>
+<radialGradient id="faceCream" cx=".38" cy=".28" r=".92">
+  <stop offset="0" stop-color="#fff8ea"/><stop offset=".5" stop-color="#f6dfc1"/>
+  <stop offset=".86" stop-color="#eccda8"/><stop offset="1" stop-color="#dab68d"/>
+</radialGradient>
+<radialGradient id="eyeIvory" cx=".36" cy=".3" r=".86">
+  <stop offset="0" stop-color="#fffdf6"/><stop offset=".58" stop-color="#fbf2e2"/>
+  <stop offset=".9" stop-color="#e9d6b8"/><stop offset="1" stop-color="#d8be99"/>
+</radialGradient>
+<radialGradient id="inkEye" cx=".34" cy=".28" r=".88">
+  <stop offset="0" stop-color="#5a2c20"/><stop offset=".34" stop-color="#281510"/>
+  <stop offset=".72" stop-color="#120a08"/><stop offset="1" stop-color="#080404"/>
+</radialGradient>"""
     return f"""<defs>
 <clipPath id="eggClip"><path d="{EGG}"/></clipPath>
 
@@ -147,7 +224,7 @@ def defs(theme=DARUMA):
 <filter id="blur3" x="-70%" y="-70%" width="240%" height="240%">
   <feGaussianBlur stdDeviation="3"/></filter>
 <filter id="blur16" x="-90%" y="-90%" width="280%" height="280%">
-  <feGaussianBlur stdDeviation="16"/></filter>
+  <feGaussianBlur stdDeviation="16"/></filter>{extra}
 </defs>"""
 
 
@@ -203,7 +280,325 @@ def eye(cx: float, cy: float, r: float, state: str, painted: bool = True,
 </g>"""
 
 
-def bot(state="idle", theme=DARUMA):
+def darumaz_eye(cx: float, cy: float, r: float, state: str, painted: bool,
+                theme=DARUMAZ) -> str:
+    """A Daruma B-type eye in bold sumi ink: a heavy ink rim around an ivory lens.
+    The blank first socket is plain ivory with a recessed ring; the painted eye
+    gains an inner ink ring, a deep ink pupil with a star glint at the same
+    centre and radius."""
+    glow = ".55" if state == "playing" else (".30" if state == "achieved" else ".20")
+    detail = ""
+    if painted:
+        detail = f"""
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.84:.0f}" fill="none" stroke="#2a1511" stroke-width="{r * 0.065:.0f}" opacity=".92"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.58:.0f}" fill="url(#inkEye)"/>
+  <path d="M{cx + 8} {cy - 30} L {cx + 13} {cy - 13} L {cx + 30} {cy - 8} L {cx + 13} {cy - 3} L {cx + 8} {cy + 14} L {cx + 3} {cy - 3} L {cx - 14} {cy - 8} L {cx + 3} {cy - 13} Z" fill="#fff6e7" opacity=".96"/>
+  <ellipse cx="{cx - 23}" cy="{cy - 22}" rx="10" ry="7" fill="#ffe8d4" opacity=".55" transform="rotate(-28 {cx - 23} {cy - 22})"/>
+  <path d="M{cx - r * 0.70:.0f} {cy + r * 0.50:.0f} C {cx - r * 0.52:.0f} {cy + r * 0.72:.0f} {cx - r * 0.18:.0f} {cy + r * 0.82:.0f} {cx + r * 0.08:.0f} {cy + r * 0.80:.0f}" fill="none" stroke="#c9856a" stroke-width="5" opacity=".38" filter="url(#blur3)"/>
+"""
+    else:
+        detail = f"""
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.76:.0f}" fill="none" stroke="#cfb18b" stroke-width="{r * 0.085:.0f}" opacity=".85"/>
+  <path d="M{cx - r * 0.62:.0f} {cy + r * 0.38:.0f} A {r * 0.74:.0f} {r * 0.74:.0f} 0 0 0 {cx + r * 0.62:.0f} {cy + r * 0.38:.0f}" fill="none" stroke="#d8bf9b" stroke-width="8" opacity=".7"/>
+  <ellipse cx="{cx - r * 0.26:.0f}" cy="{cy - r * 0.28:.0f}" rx="{r * 0.28:.0f}" ry="{r * 0.18:.0f}" fill="#fffdf6" opacity=".55" filter="url(#blur3)"/>
+"""
+    return f"""<g data-eye="{'painted' if painted else 'blank'}">
+  <ellipse cx="{cx}" cy="{cy + 15:.0f}" rx="{r * 0.96:.0f}" ry="{r * 0.30:.0f}" fill="#2b0a09" opacity=".22" filter="url(#blur12)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.34:.0f}" fill="#d53a2d" opacity="{glow}" filter="url(#blur16)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r + 11}" fill="#2a1511"/>
+  <circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#eyeIvory)"/>
+  <path d="M{cx - r * 0.82:.0f} {cy - r * 0.32:.0f} A {r * 0.88:.0f} {r * 0.88:.0f} 0 0 1 {cx + r * 0.10:.0f} {cy - r * 0.87:.0f}" fill="none" stroke="#fffdf4" stroke-width="6" opacity=".55" filter="url(#blur3)"/>
+{detail}</g>"""
+
+
+def darumaz_bot(state="idle", theme=DARUMAZ, shadow=True):
+    """The redesigned Daruma B-type icon: a bold sumi-ink red daruma with a cream
+    face plate, heavy arched brows, curled moustache, gold whisker fans and a
+    brushed dream kanji on the chest. The first eye is painted in ink on the
+    doll's left (viewer's right); the viewer's left socket stays blank ivory.
+    Egg, finial, feet and the macOS icon grid stay the Daruma family silhouette."""
+    closed = state == "closed"
+    achieved = state == "achieved"
+    if achieved:
+        eyes = (darumaz_eye(400, 448, 112, state, True, theme)
+                + darumaz_eye(624, 448, 112, state, True, theme))
+    elif closed:
+        eyes = (darumaz_eye(400, 448, 112, state, False, theme)
+                + darumaz_eye(624, 448, 112, state, False, theme))
+    else:
+        eyes = (darumaz_eye(400, 448, 112, state, False, theme)
+                + darumaz_eye(624, 448, 112, state, True, theme))
+    ink = theme["edge"]
+    whiskers = (
+        "M 320 686 C 294 714 276 748 270 786 "
+        "M 338 700 C 316 728 300 760 294 798 "
+        "M 356 716 C 338 742 326 770 320 800 "
+        "M 704 686 C 730 714 748 748 754 786 "
+        "M 686 700 C 708 728 724 760 730 798 "
+        "M 668 716 C 686 742 698 770 704 800"
+    )
+    shadow_svg = """
+  <ellipse cx="512" cy="908" rx="294" ry="28" fill="#2a1511" opacity=".20" filter="url(#blur24)"/>
+  <ellipse cx="512" cy="899" rx="196" ry="14" fill="#2a1511" opacity=".24" filter="url(#blur12)"/>
+  <ellipse cx="512" cy="893" rx="132" ry="8" fill="#2a1511" opacity=".30" filter="url(#blur6)"/>""" if shadow else ""
+    return f"""<g>
+{shadow_svg}
+
+  <path d="{EGG}" fill="url(#shell)" stroke="{ink}" stroke-width="12" stroke-linejoin="round"/>
+  <g clip-path="url(#eggClip)">
+    <rect x="180" y="120" width="700" height="820" fill="url(#formLight)" opacity=".55"/>
+    <rect x="180" y="560" width="700" height="380" fill="url(#bottomShade)" opacity=".55"/>
+    <path d="{EGG}" fill="none" stroke="{theme['inner_shadow']}" stroke-width="30" opacity=".24" filter="url(#blur12)"/>
+    <ellipse cx="334" cy="336" rx="52" ry="92" fill="#ffd7c2" opacity=".24" filter="url(#blur12)" transform="rotate(-12 334 336)"/>
+    <ellipse cx="318" cy="300" rx="16" ry="36" fill="#fff8ea" opacity=".30" filter="url(#blur6)" transform="rotate(-12 318 300)"/>
+  </g>
+
+  <ellipse cx="512" cy="194" rx="30" ry="7" fill="#3a0b0a" opacity=".35" filter="url(#blur6)"/>
+  <circle cx="512" cy="170" r="26" fill="{ink}"/>
+  <circle cx="512" cy="170" r="20" fill="url(#goldDisc)"/>
+  <circle cx="512" cy="170" r="8" fill="{ink}"/>
+  <ellipse cx="506" cy="163" rx="6" ry="4" fill="#fff8e3" opacity=".72" filter="url(#blur3)"/>
+
+  <rect x="348" y="846" width="112" height="40" rx="20" fill="#24130f"/>
+  <rect x="564" y="846" width="112" height="40" rx="20" fill="#24130f"/>
+  <path d="M 364 855 H 444" fill="none" stroke="url(#goldLeaf)" stroke-width="4" stroke-linecap="round" opacity=".75"/>
+  <path d="M 580 855 H 660" fill="none" stroke="url(#goldLeaf)" stroke-width="4" stroke-linecap="round" opacity=".75"/>
+
+  <rect x="246" y="272" width="532" height="386" rx="108" fill="{ink}"/>
+  <rect x="262" y="288" width="500" height="354" rx="94" fill="url(#faceCream)"/>
+  <rect x="270" y="296" width="484" height="338" rx="86" fill="none" stroke="#b47a52" stroke-width="3" opacity=".45"/>
+  <ellipse cx="512" cy="356" rx="204" ry="62" fill="#fff8ea" opacity=".22" filter="url(#blur12)"/>
+
+  <g fill="none" stroke="#4a2a1c" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 498 322 C 474 296 432 290 392 300 C 352 310 320 334 300 368" stroke-width="22"/>
+    <path d="M 526 322 C 550 296 592 290 632 300 C 672 310 704 334 724 368" stroke-width="22"/>
+    <path d="M 478 314 C 454 302 426 302 402 310" stroke-width="9"/>
+    <path d="M 546 314 C 570 302 598 302 622 310" stroke-width="9"/>
+    <path d="M 498 320 C 503 306 510 304 512 318 C 514 304 521 306 526 320" stroke-width="11"/>
+  </g>
+
+  {eyes}
+
+  <g fill="none" stroke="#3a2118" stroke-linecap="round">
+    <path d="M 512 578 V 594" stroke-width="8"/>
+    <path d="M 502 590 C 498 578 503 572 509 579" stroke-width="8"/>
+    <path d="M 522 590 C 526 578 521 572 515 579" stroke-width="8"/>
+  </g>
+  <g fill="none" stroke="#24130f" stroke-linecap="round" stroke-linejoin="round" stroke-width="21">
+    <path d="M 502 600 C 480 609 452 604 430 590 C 404 574 374 572 350 584 C 336 591 330 602 336 610 C 342 618 356 616 360 606"/>
+    <path d="M 522 600 C 544 609 572 604 594 590 C 620 574 650 572 674 584 C 688 591 694 602 688 610 C 682 618 668 616 664 606"/>
+  </g>
+  <path d="M 472 612 Q 512 636 552 612" fill="none" stroke="#24130f" stroke-width="19" stroke-linecap="round"/>
+  <path d="M 472 612 Q 512 636 552 612" fill="none" stroke="#b5211c" stroke-width="11" stroke-linecap="round"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="{whiskers}" stroke="{ink}" stroke-width="30"/>
+    <path d="{whiskers}" stroke="url(#goldLeaf)" stroke-width="17"/>
+    <g stroke="#ffe37a" stroke-width="4" opacity=".8">
+      <path d="M 322 694 C 298 720 282 750 276 780"/>
+      <path d="M 702 694 C 726 720 742 750 748 780"/>
+    </g>
+  </g>
+
+  <g fill="none" stroke="#24130f" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 456 716 H 568" stroke-width="14"/>
+    <path d="M 484 700 V 732" stroke-width="13"/>
+    <path d="M 540 700 V 732" stroke-width="13"/>
+    <rect x="446" y="742" width="132" height="52" rx="8" stroke-width="13"/>
+    <path d="M 490 744 V 792" stroke-width="10"/>
+    <path d="M 534 744 V 792" stroke-width="10"/>
+    <path d="M 444 812 H 580" stroke-width="14"/>
+    <path d="M 448 806 V 824" stroke-width="11"/>
+    <path d="M 576 806 V 824" stroke-width="11"/>
+    <path d="M 500 820 L 464 860" stroke-width="14"/>
+    <path d="M 492 828 C 522 820 550 826 546 842 C 542 854 528 862 510 866" stroke-width="14"/>
+    <path d="M 512 838 L 534 854" stroke-width="11"/>
+  </g>
+</g>"""
+
+
+def _limb(points, color, outer=30, inner=16, knobs=None, tip=False):
+    """A jointed crab limb: ink outline, coloured core, knuckle rings and an
+    optional tapered tip. The stroke ends at the second-last joint so the tip
+    polygon gives a clean point instead of a blunt cap."""
+    stroke_pts = points[:-1] if tip else points
+    d = "M " + " L ".join(f"{x:.0f} {y:.0f}" for x, y in stroke_pts)
+    out = [
+        f'<path d="{d}" fill="none" stroke="#28140e" stroke-width="{outer}" stroke-linecap="round" stroke-linejoin="round"/>',
+        f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{inner}" stroke-linecap="round" stroke-linejoin="round"/>',
+    ]
+    if knobs is None:
+        knobs = points[1:-1] if tip else points[1:]
+    for x, y in knobs:
+        out.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{outer * 0.62:.0f}" fill="#28140e"/>')
+        out.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{inner * 0.86:.0f}" fill="{color}"/>')
+        out.append(f'<circle cx="{x - outer * 0.12:.0f}" cy="{y - outer * 0.16:.0f}" r="{inner * 0.24:.0f}" fill="#ffe0b0" opacity=".6"/>')
+    if tip:
+        (ax, ay), (bx, by) = points[-2], points[-1]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        px, py = -uy, ux
+        half = outer * 0.56
+        base_x, base_y = ax - ux * outer * 0.30, ay - uy * outer * 0.30
+        p1 = (base_x + px * half, base_y + py * half)
+        p2 = (base_x - px * half, base_y - py * half)
+        out.append(f'<polygon points="{p1[0]:.0f},{p1[1]:.0f} {p2[0]:.0f},{p2[1]:.0f} {bx:.0f},{by:.0f}" fill="#28140e"/>')
+        inner_half = inner * 0.50
+        q1 = (base_x + px * inner_half + ux * outer * 0.24, base_y + py * inner_half + uy * outer * 0.24)
+        q2 = (base_x - px * inner_half + ux * outer * 0.24, base_y - py * inner_half + uy * outer * 0.24)
+        tip_inner = (ax + ux * length * 0.84, ay + uy * length * 0.84)
+        out.append(f'<polygon points="{q1[0]:.0f},{q1[1]:.0f} {q2[0]:.0f},{q2[1]:.0f} {tip_inner[0]:.0f},{tip_inner[1]:.0f}" fill="{color}"/>')
+    return "".join(out)
+
+
+def rusty_eye(cx, cy, r, state, painted):
+    """A crab-daruma eye: ivory lens with a copper bezel. The painted eye is a
+    molten rust-orange iris with a deep iron pupil and glint; the blank socket
+    keeps the verdigris recessed ring and the same centre and radius."""
+    glow = ".55" if state == "playing" else (".38" if state == "achieved" else ".26")
+    if painted:
+        detail = f"""
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.64:.0f}" fill="url(#rustEye)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.64:.0f}" fill="none" stroke="#2a130d" stroke-width="{max(4, r * 0.065):.0f}" opacity=".72"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.31:.0f}" fill="url(#rustCore)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.18:.0f}" fill="none" stroke="#ff9a4a" stroke-width="3" opacity=".35"/>
+  <ellipse cx="{cx - r * 0.24:.0f}" cy="{cy - r * 0.28:.0f}" rx="{r * 0.17:.0f}" ry="{r * 0.12:.0f}" fill="#fff8e8" opacity=".96" transform="rotate(-28 {cx - r * 0.24:.0f} {cy - r * 0.28:.0f})"/>
+  <circle cx="{cx + r * 0.22:.0f}" cy="{cy + r * 0.25:.0f}" r="{r * 0.07:.0f}" fill="#ffd5a6" opacity=".65"/>"""
+    else:
+        detail = f"""
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.64:.0f}" fill="url(#blankEye)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.56:.0f}" fill="none" stroke="{RUSTY['socket_rim']}" stroke-width="{max(5, r * 0.09):.0f}" opacity=".8"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.34:.0f}" fill="{RUSTY['socket_floor']}"/>
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.34:.0f}" fill="url(#lensEdge)" opacity=".7"/>
+  <ellipse cx="{cx - r * 0.15:.0f}" cy="{cy - r * 0.18:.0f}" rx="{r * 0.14:.0f}" ry="{r * 0.09:.0f}" fill="#ffffff" opacity=".8" filter="url(#blur3)"/>"""
+    return f"""<g data-eye="{'painted' if painted else 'blank'}">
+  <circle cx="{cx}" cy="{cy}" r="{r * 0.8:.0f}" fill="#ff7a2a" opacity="{glow}" filter="url(#blur16)"/>
+  <ellipse cx="{cx}" cy="{cy + r * 0.16:.0f}" rx="{r * 0.98:.0f}" ry="{r * 0.28:.0f}" fill="#1f0c08" opacity=".28" filter="url(#blur12)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r + 13}" fill="#28140e"/>
+  <circle cx="{cx}" cy="{cy}" r="{r}" fill="url(#faceCreamRust)"/>
+  <circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#fff4dd" stroke-width="5" opacity=".4"/>
+  <circle cx="{cx}" cy="{cy}" r="{r + 5}" fill="none" stroke="url(#patina)" stroke-width="7" opacity=".9"/>
+{detail}
+</g>"""
+
+
+def rusty_bot(state="idle", theme=RUSTY, shadow=True):
+    """Daruma Rusty's crab-daruma: a rust-orange iron carapace with a cream
+    daruma face, heavy iron brows, crab claws raised on both sides, four jointed
+    patina-green legs per side, and the same one-eye-first rule: the viewer's
+    right eye is painted in ember rust, the viewer's left socket stays blank."""
+    closed = state == "closed"
+    achieved = state == "achieved"
+    if achieved:
+        eyes = (rusty_eye(394, 480, 86, state, True) + rusty_eye(630, 480, 86, state, True))
+    elif closed:
+        eyes = (rusty_eye(394, 480, 86, state, False) + rusty_eye(630, 480, 86, state, False))
+    else:
+        eyes = (rusty_eye(394, 480, 86, state, False) + rusty_eye(630, 480, 86, state, True))
+
+    legs_left = (
+        [(334, 530), (228, 502), (136, 552), (62, 660)],
+        [(328, 594), (204, 602), (108, 680), (54, 804)],
+        [(342, 664), (218, 704), (136, 802), (104, 922)],
+        [(390, 728), (298, 790), (228, 882), (256, 990)],
+    )
+    legs = "".join(_limb(pts, "url(#patina)", outer=32, inner=17, tip=True) for pts in legs_left)
+    arm = _limb([(326, 520), (256, 438), (202, 348)], "url(#patina)", outer=54, inner=32, knobs=[(256, 438)])
+    claw = f"""<g>
+  {arm}
+  <path d="M 118 226 C 78 180 70 112 110 66 C 148 22 224 16 286 46 C 310 58 318 84 300 102 C 276 86 240 90 212 112 C 180 138 166 180 172 216 C 176 236 160 250 140 252 C 126 252 120 244 118 226 Z" fill="url(#rustClaw)" stroke="#28140e" stroke-width="13" stroke-linejoin="round"/>
+  <path d="M 126 204 C 96 164 94 110 126 76 C 156 44 214 34 264 52" fill="none" stroke="#ffe0b0" stroke-width="8" stroke-linecap="round" opacity=".55"/>
+  <path d="M 172 296 C 218 292 264 268 296 234 C 314 212 306 184 280 178 C 252 172 220 190 200 216 C 186 236 178 270 172 296 Z" fill="url(#patina)" stroke="#28140e" stroke-width="13" stroke-linejoin="round"/>
+  <path d="M 198 266 C 228 252 258 230 278 204" fill="none" stroke="#d8f2e5" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+  <ellipse cx="154" cy="266" rx="88" ry="72" transform="rotate(-28 154 266)" fill="url(#rustClaw)" stroke="#28140e" stroke-width="14"/>
+  <path d="M 94 246 C 112 214 144 192 184 184" fill="none" stroke="#ffe3b8" stroke-width="9" stroke-linecap="round" opacity=".6"/>
+  <circle cx="112" cy="282" r="14" fill="#7a2b15" opacity=".5"/>
+  <circle cx="184" cy="312" r="9" fill="#4b8d7d" opacity=".7"/>
+  <circle cx="92" cy="242" r="9" fill="#7a2b15" opacity=".45"/>
+  <circle cx="160" cy="166" r="10" fill="#4b8d7d" opacity=".65"/>
+  <circle cx="220" cy="244" r="7" fill="#ffe0b0" opacity=".6"/>
+  <circle cx="252" cy="62" r="8" fill="#7a2b15" opacity=".45"/>
+  <circle cx="296" cy="76" r="6" fill="#ffd9a6" opacity=".65"/>
+</g>"""
+    claws = claw + f'<g transform="translate(1024 0) scale(-1 1)">{claw}</g>'
+    mirrored_legs = legs + f'<g transform="translate(1024 0) scale(-1 1)">{legs}</g>'
+    eyestalk = f"""<g>
+  <path d="M 458 312 L 428 248" fill="none" stroke="#28140e" stroke-width="24" stroke-linecap="round"/>
+  <path d="M 458 312 L 428 248" fill="none" stroke="url(#patina)" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="424" cy="238" r="25" fill="#28140e"/>
+  <circle cx="424" cy="238" r="16" fill="url(#patina)"/>
+  <circle cx="419" cy="232" r="6" fill="#fff4dd" opacity=".8"/>
+</g>"""
+    eyestalks = eyestalk + f'<g transform="translate(1024 0) scale(-1 1)">{eyestalk}</g>'
+    shadow_svg = """
+  <ellipse cx="512" cy="956" rx="318" ry="28" fill="#28140e" opacity=".20" filter="url(#blur24)"/>""" if shadow else ""
+
+    return f"""<g>
+{shadow_svg}
+  {mirrored_legs}
+  {claws}
+  {eyestalks}
+
+  <g>
+    <path d="{RUSTY_BODY}" fill="url(#shell)" stroke="{theme['edge']}" stroke-width="14" stroke-linejoin="round"/>
+    <g clip-path="url(#rustyClip)">
+      <rect x="210" y="270" width="604" height="510" fill="url(#formLight)" opacity=".55"/>
+      <ellipse cx="512" cy="748" rx="304" ry="150" fill="url(#bottomShade)" opacity=".75"/>
+      <path d="{RUSTY_BODY}" fill="none" stroke="{theme['inner_shadow']}" stroke-width="36" opacity=".28" filter="url(#blur12)"/>
+      <ellipse cx="390" cy="378" rx="110" ry="76" fill="#ffe0b0" opacity=".32" filter="url(#blur12)" transform="rotate(-16 390 378)"/>
+      <ellipse cx="670" cy="606" rx="86" ry="112" fill="#7a2b15" opacity=".20" filter="url(#blur12)"/>
+      <circle cx="300" cy="560" r="40" fill="#5a9d8c" opacity=".45" filter="url(#blur6)"/>
+      <circle cx="722" cy="528" r="32" fill="#5a9d8c" opacity=".42" filter="url(#blur6)"/>
+      <circle cx="262" cy="630" r="18" fill="#4b8d7d" opacity=".55"/>
+      <circle cx="756" cy="596" r="15" fill="#4b8d7d" opacity=".5"/>
+      <circle cx="322" cy="350" r="14" fill="#4b8d7d" opacity=".55"/>
+      <circle cx="704" cy="342" r="11" fill="#4b8d7d" opacity=".5"/>
+      <ellipse cx="512" cy="508" rx="60" ry="190" fill="#fff4dd" opacity=".12" filter="url(#blur12)"/>
+    </g>
+
+    <path d="M 512 292 C 428 300 360 328 314 378" fill="none" stroke="#28140e" stroke-width="7" opacity=".34" stroke-linecap="round"/>
+    <path d="M 512 292 C 596 300 664 328 710 378" fill="none" stroke="#28140e" stroke-width="7" opacity=".34" stroke-linecap="round"/>
+    <path d="M 512 292 C 500 312 488 326 470 338" fill="none" stroke="#28140e" stroke-width="7" opacity=".28" stroke-linecap="round"/>
+    <path d="M 512 292 C 524 312 536 326 554 338" fill="none" stroke="#28140e" stroke-width="7" opacity=".28" stroke-linecap="round"/>
+    <circle cx="442" cy="322" r="9" fill="#28140e"/><circle cx="442" cy="322" r="5" fill="url(#patina)"/>
+    <circle cx="512" cy="304" r="10" fill="#28140e"/><circle cx="512" cy="304" r="6" fill="url(#patina)"/>
+    <circle cx="582" cy="322" r="9" fill="#28140e"/><circle cx="582" cy="322" r="5" fill="url(#patina)"/>
+
+    <rect x="286" y="330" width="452" height="380" rx="136" fill="#28140e"/>
+    <rect x="300" y="344" width="424" height="352" rx="122" fill="url(#faceCreamRust)"/>
+    <rect x="308" y="352" width="408" height="336" rx="114" fill="none" stroke="#a87548" stroke-width="4" opacity=".45"/>
+    <ellipse cx="512" cy="402" rx="176" ry="48" fill="#fffdf4" opacity=".2" filter="url(#blur12)"/>
+
+    {eyes}
+
+    <g fill="none" stroke="#28140e" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 272 362 C 326 326 398 334 458 398" stroke-width="26"/>
+      <path d="M 752 362 C 698 326 626 334 566 398" stroke-width="26"/>
+    </g>
+    <g fill="none" stroke="#a94a26" stroke-linecap="round" stroke-linejoin="round" opacity=".55">
+      <path d="M 290 350 C 338 322 396 330 446 380" stroke-width="7"/>
+      <path d="M 734 350 C 686 322 628 330 578 380" stroke-width="7"/>
+    </g>
+
+    <g fill="none" stroke="#28140e" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 500 620 C 474 638 438 636 408 612 C 384 592 348 592 330 612 C 320 626 332 640 348 638 C 358 636 362 626 354 620" stroke-width="20"/>
+      <path d="M 524 620 C 550 638 586 636 616 612 C 640 592 676 592 694 612 C 704 626 692 640 676 638 C 666 636 662 626 670 620" stroke-width="20"/>
+    </g>
+    <g fill="none" stroke="#ffd9a6" stroke-linecap="round" opacity=".45">
+      <path d="M 498 612 C 472 626 438 622 410 600" stroke-width="5"/>
+      <path d="M 526 612 C 552 626 586 622 614 600" stroke-width="5"/>
+    </g>
+
+    <path d="M 446 662 Q 512 690 578 662 L 568 692 Q 512 724 456 692 Z" fill="url(#patina)" stroke="#28140e" stroke-width="11" stroke-linejoin="round"/>
+    <path d="M 480 678 V 704 M 512 684 V 714 M 544 678 V 704" fill="none" stroke="#f9ead1" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+    <circle cx="330" cy="668" r="12" fill="#28140e"/><circle cx="330" cy="668" r="6" fill="url(#patina)"/>
+    <circle cx="694" cy="668" r="12" fill="#28140e"/><circle cx="694" cy="668" r="6" fill="url(#patina)"/>
+  </g>
+</g>"""
+
+
+def bot(state="idle", theme=DARUMA, shadow=True):
     closed = state == "closed"
     playing = state == "playing"
     achieved = state == "achieved"
@@ -228,10 +623,12 @@ def bot(state="idle", theme=DARUMA):
                   f'<rect x="374" y="{y + 1}" width="276" height="5" rx="2.5" fill="#ffffff" opacity=".2"/>'
                   f'<rect x="374" y="{y + 13}" width="276" height="3" rx="1.5" fill="#000000" opacity=".55"/>')
 
-    return f"""<g>
+    shadow_svg = """
   <ellipse cx="512" cy="908" rx="308" ry="34" fill="#6c6963" opacity=".18" filter="url(#blur24)"/>
   <ellipse cx="512" cy="899" rx="214" ry="17" fill="#46443e" opacity=".24" filter="url(#blur12)"/>
-  <ellipse cx="512" cy="893" rx="152" ry="9" fill="#171614" opacity=".32" filter="url(#blur6)"/>
+  <ellipse cx="512" cy="893" rx="152" ry="9" fill="#171614" opacity=".32" filter="url(#blur6)"/>""" if shadow else ""
+    return f"""<g>
+{shadow_svg}
 
   <path d="{EGG}" fill="url(#shell)" stroke="{theme['edge']}" stroke-width="3"/>
   <g clip-path="url(#eggClip)">
@@ -295,36 +692,40 @@ def bot(state="idle", theme=DARUMA):
 # one outside the shape.
 ART_BOX = (220.0, 144.0, 804.0, 888.0)
 
-# macOS' icon grid. The shape an app's icon fills is 824 of the 1024 canvas,
-# centred, which leaves 100 px on each side for the shadow. A transparent icon
-# has to fill that box too: laid out at its natural size the doll came to only
-# 744 px tall, so in the Dock he read a tenth smaller than every plate beside
-# him. The grid is the size reference, not the canvas.
-ICON_BOX = (100.0, 100.0, 924.0, 924.0)
+# The macOS icon grid's 824-of-1024 shape box still looked small for a
+# transparent silhouette beside full-bleed rounded-square app icons. All three
+# app icons (Daruma, Daruma B-type and Daruma Rusty) now fill a 984 px box with only
+# 20 px of canvas margin, and the icon version drops the loose ground shadow so
+# the silhouette can sit close to the edge without clipping. The marks keep
+# their own contact shadow; only the bundle icons are scaled up.
+ICON_BOX = (20.0, 20.0, 1004.0, 1004.0)
 
-# Raised this much once on the grid, because the contact shadow hangs ~100 art
-# px below the feet: centred by silhouette alone it ran off the bottom of the
-# canvas and got clipped at small sizes. Icons are optically centred a little
-# high anyway, so this is also where the eye wants him.
-ICON_RAISE = 14.0
+# Optical lift: a tiny bit high so the feet and claws still have breathing room
+# at the bottom edge while the mass reads centred in the Dock tile.
+ICON_RAISE = 6.0
 
 
 def icon_art(state, theme=DARUMA):
-    """The doll laid out on the grid: silhouette in the shape box, centred."""
-    ax0, ay0, ax1, ay1 = ART_BOX
+    """The mascot laid out for the Dock: silhouette in the icon box, centred,
+    with the loose ground shadow left off so it can fill the canvas."""
+    ax0, ay0, ax1, ay1 = theme.get("art_box", ART_BOX)
     gx0, gy0, gx1, gy1 = ICON_BOX
     scale = min((gx1 - gx0) / (ax1 - ax0), (gy1 - gy0) / (ay1 - ay0))
     tx = (gx0 + gx1) / 2 - scale * (ax0 + ax1) / 2
     ty = (gy0 + gy1) / 2 - scale * (ay0 + ay1) / 2 - ICON_RAISE
+    if theme.get("crab"):
+        art = rusty_bot(state, theme, shadow=False)
+    elif theme.get("traditional"):
+        art = darumaz_bot(state, theme, shadow=False)
+    else:
+        art = bot(state, theme, shadow=False)
     return (f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale:.4f})">'
-            f'{bot(state, theme)}</g>')
+            f'{art}</g>')
 
 
 def icon_svg(state, theme=DARUMA, label="Daruma app icon"):
-    """The bundle icon: the doll alone on transparency, on the macOS grid. There
-    is no plate behind him - the icon used to sit on a white rounded tile, which
-    looked like a white square wherever the system put it - so he has to fill the
-    grid's shape box himself to read at his neighbours' size."""
+    """The bundle icon: the mascot alone on transparency, filling the 984 px icon
+    box so it reads at full size in the Dock. There is no plate behind it."""
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="{label}">
 {defs(theme)}
 {icon_art(state, theme)}
@@ -332,9 +733,15 @@ def icon_svg(state, theme=DARUMA, label="Daruma app icon"):
 
 
 def mark_svg(state, theme=DARUMA):
+    if theme.get("crab"):
+        art = rusty_bot(state, theme)
+    elif theme.get("traditional"):
+        art = darumaz_bot(state, theme)
+    else:
+        art = bot(state, theme)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
 {defs(theme)}
-{bot(state, theme)}
+{art}
 </svg>"""
 
 
@@ -433,8 +840,9 @@ APP_ICON_STATE = "idle"
 
 ICON_SIZES = (16, 32, 64, 128, 256, 512, 1024)
 
-# The Blood app icon is its own master and PNG ladder; the idle state is the app icon.
-BLOOD_ICON_SVG = "daruma-blood-icon.svg"
+# Each variant's app icon is its own master and PNG ladder; idle is the app icon.
+DARUMAZ_ICON_SVG = "darumaz-icon.svg"
+RUSTY_ICON_SVG = "daruma-rusty-icon.svg"
 
 ICONSET = {
     "icon_16x16.png": 16, "icon_16x16@2x.png": 32, "icon_32x32.png": 32,
@@ -468,16 +876,24 @@ def main():
     for state in STATES:
         files[f"daruma-{state}.svg"] = mark_svg(state)
         files[f"daruma-icon-{state}.svg"] = icon_svg(state)
-    # The Blood app icon: the same one-eyed doll in red lacquer, so the
-    # Daruma-in-Blood build reads apart from Daruma in the Dock. An app icon
+    # The Daruma B-type app icon: its own red-lacquer daruma with gold trim, an ivory
+    # blank first socket and an ink-painted first eye on the doll's left
+    # (viewer's right), so it reads apart from Daruma in the Dock. An app icon
     # is the idle state; the SVG is its master, the PNG ladder carries 16-1024.
-    files[BLOOD_ICON_SVG] = icon_svg(APP_ICON_STATE, BLOOD, "Daruma in Blood app icon")
+    files[DARUMAZ_ICON_SVG] = icon_svg(APP_ICON_STATE, DARUMAZ, "Daruma B-type app icon")
+    # The Daruma Rusty app icon: a crab-shaped daruma in rust and verdigris.
+    files[RUSTY_ICON_SVG] = icon_svg(APP_ICON_STATE, RUSTY, "Daruma Rusty app icon")
 
     # The one-eyed states keep the empty socket; only the paint changes.
     for name in ("daruma-idle.svg", "daruma-playing.svg"):
         assert files[name].count('fill="#f7f4ed"') == 1, f"{name} lost its empty socket"
     assert files["daruma-achieved.svg"].count('fill="#f7f4ed"') == 0
-    assert files[BLOOD_ICON_SVG].count('fill="#e85e55"') == 1, "daruma-blood-icon lost its empty socket"
+    assert files[DARUMAZ_ICON_SVG].count('data-eye="blank"') == 1, "darumaz-icon lost its blank first socket"
+    assert files[DARUMAZ_ICON_SVG].count('data-eye="painted"') == 1, "darumaz-icon lost its painted first eye"
+    for marker in ('cx="400" cy="448" r="112"', 'cx="624" cy="448" r="112"'):
+        assert marker in files[DARUMAZ_ICON_SVG], f"darumaz-icon moved an eye: {marker}"
+    assert files[RUSTY_ICON_SVG].count('data-eye="blank"') == 1, "daruma-rusty-icon lost its blank first socket"
+    assert files[RUSTY_ICON_SVG].count('data-eye="painted"') == 1, "daruma-rusty-icon lost its painted first eye"
 
     for name, svg in files.items():
         with open(os.path.join(BRAND, name), "w", encoding="utf-8") as f:
@@ -496,34 +912,41 @@ def main():
     for size in (18, 36, 64, 128):
         resize(rendered["daruma-menu-mono.svg"], size, os.path.join(png, f"daruma-menu-mono-{size}.png"))
     for size in ICON_SIZES:
-        resize(rendered[BLOOD_ICON_SVG], size, os.path.join(png, f"daruma-blood-icon-{size}.png"))
+        resize(rendered[DARUMAZ_ICON_SVG], size, os.path.join(png, f"darumaz-icon-{size}.png"))
+    for size in ICON_SIZES:
+        resize(rendered[RUSTY_ICON_SVG], size, os.path.join(png, f"daruma-rusty-icon-{size}.png"))
 
     build_icns(png, f"daruma-icon-{APP_ICON_STATE}", "Daruma.iconset", "Daruma.icns")
     write_ico(os.path.join(png, f"daruma-icon-{APP_ICON_STATE}-1024.png"),
               os.path.join(BRAND, "Daruma.ico"))
-    build_icns(png, "daruma-blood-icon", "DarumaBlood.iconset", "DarumaBlood.icns")
-    write_ico(os.path.join(png, "daruma-blood-icon-1024.png"),
-              os.path.join(BRAND, "DarumaBlood.ico"))
+    build_icns(png, "darumaz-icon", "Darumaz.iconset", "Darumaz.icns")
+    write_ico(os.path.join(png, "darumaz-icon-1024.png"),
+              os.path.join(BRAND, "Darumaz.ico"))
+    build_icns(png, "daruma-rusty-icon", "DarumaRusty.iconset", "DarumaRusty.icns")
+    write_ico(os.path.join(png, "daruma-rusty-icon-1024.png"),
+              os.path.join(BRAND, "DarumaRusty.ico"))
     shutil.rmtree(tmp, ignore_errors=True)
 
     write_preview(png)
-    write_blood_preview(png)
-    print("built:", len(os.listdir(png)), "png files, Daruma.icns, Daruma.ico, DarumaBlood.icns,"
-          "DarumaBlood.ico, daruma-preview.html, daruma-blood-preview.html")
+    write_darumaz_preview(png)
+    write_rusty_preview(png)
+    print("built:", len(os.listdir(png)), "png files, Daruma.icns, Daruma.ico, Darumaz.icns, "
+          "Darumaz.ico, DarumaRusty.icns, DarumaRusty.ico, daruma-preview.html, "
+          "darumaz-preview.html, daruma-rusty-preview.html")
 
 
-def write_blood_preview(png):
-    """brand/daruma-blood-preview.html: the Daruma and Blood app icons side by side."""
+def write_darumaz_preview(png):
+    """brand/darumaz-preview.html: the Daruma and Daruma B-type app icons side by side."""
     def p(name):
         with open(os.path.join(png, name), "rb") as f:
             return "data:image/png;base64," + base64.b64encode(f.read()).decode()
 
     ladder = "".join(
-        f'<figure><img src="{p(f"daruma-blood-icon-{n}.png")}" width="{n}" height="{n}" alt="">'
+        f'<figure><img src="{p(f"darumaz-icon-{n}.png")}" width="{n}" height="{n}" alt="">'
         f'<figcaption>{n}</figcaption></figure>' for n in (128, 64, 32, 16))
     html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Daruma in Blood — app icon</title>
+<title>Daruma B-type — app icon</title>
 <style>
  :root {{ --paper:#f0ede6; --card:#fff; --ink:#141312; --muted:#6f6a62; --line:#dcd7cd; --red:#d0342c; }}
  * {{ box-sizing:border-box; }}
@@ -561,32 +984,120 @@ def write_blood_preview(png):
  @media (max-width:700px) {{ .pair {{ grid-template-columns:1fr; }} }}
 </style></head><body><div class="wrap">
 
-<div class="kicker">Daruma in Blood · app icon</div>
-<h1>One doll, two lacquers</h1>
-<p class="lede">The Blood build keeps the same daruma and the same rule — <b>one eye painted, the empty socket
-   opposite</b> — but wears a red lacquer shell so it reads apart from Daruma in the Dock. No plate, the same
-   macOS grid, the same geometry. The empty socket is a recess in the red enamel, not a second pale eye;
-   the red eye and tick still carry the state.</p>
+<div class="kicker">Daruma B-type · app icon</div>
+<h1>One wish, one painted eye</h1>
+<p class="lede">A daruma comes with two blank eyes. When you make a wish you paint the doll's left eye —
+   <b>the eye on your right as it faces you</b> — and leave the other socket empty until the wish comes true.
+   Daruma B-type wears a bold sumi-ink red shell with a cream face plate, heavy arched brows, a curled moustache,
+   gold whisker fans and a brushed 夢 on the chest. The first eye is painted in ink; the viewer's left socket
+   stays blank ivory. No plate, the same macOS grid, the same egg silhouette, finial, feet and eye centres
+   as Daruma.</p>
 
 <div class="pair">
   <figure><img src="{p('daruma-icon-idle-512.png')}" alt="Daruma app icon"><figcaption><b>Daruma</b>warm-neutral shell, one painted eye</figcaption></figure>
-  <figure><img src="{p('daruma-blood-icon-512.png')}" alt="Daruma in Blood app icon"><figcaption><b>Daruma in Blood</b>red lacquer shell, one painted eye</figcaption></figure>
+  <figure><img src="{p('darumaz-icon-512.png')}" alt="Daruma B-type app icon"><figcaption><b>Daruma B-type</b>sumi-ink red, gold whiskers, ink-painted first eye</figcaption></figure>
 </div>
 
-<h2 class="sec">The Blood size ladder</h2>
-<p>Real raster exports from <code>daruma-blood-icon.svg</code>. The 16 px is the honest test.</p>
+<h2 class="sec">The Daruma B-type size ladder</h2>
+<p>Real raster exports from <code>darumaz-icon.svg</code>. The 16 px is the honest test.</p>
 <div class="ladder">{ladder}</div>
 
 <h2 class="sec">In the Dock</h2>
 <p>Both icons at 64 px, on a dark and a light Dock strip.</p>
-<div class="dock dark"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('daruma-blood-icon-64.png')}" alt="Daruma in Blood"><span>Daruma · Blood</span></div>
-<div class="dock light"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('daruma-blood-icon-64.png')}" alt="Daruma in Blood"><span>Daruma · Blood</span></div>
+<div class="dock dark"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('darumaz-icon-64.png')}" alt="Daruma B-type"><span>Daruma · Daruma B-type</span></div>
+<div class="dock light"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma"><img src="{p('darumaz-icon-64.png')}" alt="Daruma B-type"><span>Daruma · Daruma B-type</span></div>
 
-<footer>Built by <code>brand/tools/build.py</code>: <code>brand/daruma-blood-icon.svg</code>,
-   <code>brand/png/daruma-blood-icon-*</code> (16–1024), <code>brand/DarumaBlood.icns</code>,
-   <code>brand/DarumaBlood.ico</code>. The standard Daruma icon is unchanged.</footer>
+<footer>Built by <code>brand/tools/build.py</code>: <code>brand/darumaz-icon.svg</code>,
+   <code>brand/png/darumaz-icon-*</code> (16–1024), <code>brand/Darumaz.icns</code>,
+   <code>brand/Darumaz.ico</code>. The standard Daruma icon is unchanged.</footer>
 </div></body></html>"""
-    out = os.path.join(BRAND, "daruma-blood-preview.html")
+    out = os.path.join(BRAND, "darumaz-preview.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    print("wrote", out)
+
+
+def write_rusty_preview(png):
+    """brand/daruma-rusty-preview.html: the crab icon and its Dock strip."""
+    def p(name):
+        with open(os.path.join(png, name), "rb") as f:
+            return "data:image/png;base64," + base64.b64encode(f.read()).decode()
+
+    ladder = "".join(
+        f'<figure><img src="{p(f"daruma-rusty-icon-{n}.png")}" width="{n}" height="{n}" alt="">'
+        f'<figcaption>{n}</figcaption></figure>' for n in (256, 128, 64, 32, 16))
+    html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daruma Rusty — app icon</title>
+<style>
+ :root {{ --paper:#f0ede6; --card:#fff; --ink:#141312; --muted:#6f6a62; --line:#dcd7cd; --red:#c65424; }}
+ * {{ box-sizing:border-box; }}
+ body {{ margin:0; padding:40px 24px 64px; background:var(--paper); color:var(--ink);
+        font:15px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }}
+ .wrap {{ max-width:980px; margin:0 auto; }}
+ .kicker {{ font-family:ui-monospace, Menlo, monospace; font-size:11px; letter-spacing:.16em;
+            text-transform:uppercase; color:var(--red); }}
+ h1 {{ font-family:ui-serif, Georgia, serif; font-size:clamp(32px,4.4vw,48px); font-weight:600;
+       letter-spacing:-0.02em; margin:8px 0 10px; }}
+ .lede {{ color:var(--muted); max-width:72ch; margin:0 0 24px; }}
+ .lede b {{ color:var(--ink); }}
+ .hero {{ display:grid; grid-template-columns:minmax(180px,300px) 1fr; gap:28px; align-items:center;
+          background:var(--card); border:1px solid var(--line); border-radius:20px; padding:26px; }}
+ .hero img {{ width:100%; height:auto; }}
+ .hero h2 {{ font-family:ui-serif, Georgia, serif; font-size:21px; margin:0 0 8px; font-weight:600; }}
+ .hero p {{ margin:0 0 9px; font-size:13.5px; color:var(--muted); }}
+ .hero p b {{ color:var(--ink); }}
+ h2.sec {{ font-family:ui-serif, Georgia, serif; font-size:20px; font-weight:600; margin:34px 0 6px; }}
+ h2.sec + p {{ color:var(--muted); font-size:13.5px; margin:0 0 14px; max-width:74ch; }}
+ .ladder {{ display:flex; align-items:flex-end; gap:26px; background:var(--card); border:1px solid var(--line);
+            border-radius:18px; padding:24px; flex-wrap:wrap; }}
+ .ladder figure {{ margin:0; text-align:center; }}
+ .ladder figcaption {{ font-family:ui-monospace, Menlo, monospace; font-size:10px; color:var(--muted); margin-top:8px; }}
+ .dock {{ display:flex; gap:18px; align-items:center; justify-content:center; border-radius:18px; padding:18px 22px; flex-wrap:wrap; }}
+ .dock.dark {{ background:#2b2a28; border:1px solid #1c1b19; }}
+ .dock.light {{ background:#fff; border:1px solid var(--line); margin-top:12px; }}
+ .dock img {{ width:64px; height:64px; }}
+ .dock span {{ font-family:ui-monospace, Menlo, monospace; font-size:10px; letter-spacing:.06em;
+               text-transform:uppercase; color:#b9b2a6; margin-left:8px; }}
+ .dock.light span {{ color:#8b857a; }}
+ footer {{ margin-top:28px; color:var(--muted); font-size:11.5px; }}
+ code {{ font-family:ui-monospace, Menlo, monospace; font-size:11.5px; background:#e5e0d4;
+         padding:1px 5px; border-radius:4px; }}
+ @media (max-width:700px) {{ .hero {{ grid-template-columns:1fr; }} }}
+</style></head><body><div class="wrap">
+
+<div class="kicker">Daruma Rusty · app icon</div>
+<h1>A crab-shaped daruma, forged in rust</h1>
+<p class="lede">Daruma Rusty turns the daruma doll into a crab to honour the tradition of rust:
+   an oxidised copper-orange carapace, verdigris-green pincers and jointed legs, a cream daruma face
+   with heavy iron brows and the first ember eye painted on the doll's left — the eye on your right as it
+   faces you. The viewer's left socket stays blank ivory. All three app icons now fill 984 px of the 1024
+   canvas and drop the loose ground shadow so they read at full size in the macOS Dock.</p>
+
+<div class="hero">
+  <img src="{p('daruma-rusty-icon-512.png')}" alt="Daruma Rusty app icon">
+  <div>
+    <h2>Rust and patina</h2>
+    <p><b>Silhouette:</b> raised pincers, four jointed legs on each side, two eye stalks and a broad iron carapace.</p>
+    <p><b>Daruma rule:</b> both sockets always exist; only the first eye is painted. One wish, one eye.</p>
+    <p><b>Dock size:</b> 984 px of 1024 (96.1%), up from the old 824 px grid box, with no plate behind the art.</p>
+  </div>
+</div>
+
+<h2 class="sec">The Daruma Rusty size ladder</h2>
+<p>Real raster exports from <code>daruma-rusty-icon.svg</code>. The 16 px is the honest test.</p>
+<div class="ladder">{ladder}</div>
+
+<h2 class="sec">In the Dock</h2>
+<p>All three app icons at 64 px, on a dark and a light Dock strip.</p>
+<div class="dock dark"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma Tauri"><img src="{p('darumaz-icon-64.png')}" alt="Daruma B-type"><img src="{p('daruma-rusty-icon-64.png')}" alt="Daruma Rusty"><span>Daruma Tauri · Daruma B-type · Daruma Rusty</span></div>
+<div class="dock light"><img src="{p('daruma-icon-idle-64.png')}" alt="Daruma Tauri"><img src="{p('darumaz-icon-64.png')}" alt="Daruma B-type"><img src="{p('daruma-rusty-icon-64.png')}" alt="Daruma Rusty"><span>Daruma Tauri · Daruma B-type · Daruma Rusty</span></div>
+
+<footer>Built by <code>brand/tools/build.py</code>: <code>brand/daruma-rusty-icon.svg</code>,
+   <code>brand/png/daruma-rusty-icon-*</code> (16–1024), <code>brand/DarumaRusty.icns</code>,
+   <code>brand/DarumaRusty.ico</code>.</footer>
+</div></body></html>"""
+    out = os.path.join(BRAND, "daruma-rusty-preview.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
     print("wrote", out)

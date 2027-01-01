@@ -218,6 +218,8 @@ import {
 import { SampleEditor } from './sampledit';
 import { AutoCanvas } from './autocanvas';
 import { WorkflowGuide } from './guide';
+import { FxPicker, type FxPickerTarget } from './fxreference';
+import { fxStatusText } from './stepfx';
 import { TET12_TOLERANCE_CENTS, missingTetNotes, scaleRows } from './scale';
 import {
   EDO_PRESETS,
@@ -597,6 +599,8 @@ function pruneScopeWindows(): void {
 
 /** Redraw an open spiral when the sequence cursor or its row's notes change. */
 let refreshSpiral: (() => void) | null = null;
+/** Open the FX picker for one cell, once the Guide and toolbar are wired. */
+let openFxPickerAt: ((row: number, track: number) => void) | null = null;
 /** Point an open piano window's record button at the shared switch. */
 let syncRecordButtons: (() => void) | null = null;
 
@@ -650,6 +654,9 @@ const host: PatternHost = {
     updateStatusLine();
     refreshSpiral?.();
     cpuPanel?.render();
+  },
+  onFxPicker(row: number, track: number) {
+    openFxPickerAt?.(row, track);
   },
   onTrackVoices(track: number, voices: number) {
     // A chord write raised one track's voice count: tell the engine and the
@@ -994,7 +1001,7 @@ function renderPluginList(): void {
 function addPluginInsert(p: PluginInfo): void {
   const chain = fxChain();
   if (nativeEngine.crashedPlugins.has(p.id)) {
-    setStatus(`${p.name} crashed the audio host earlier in this session — restart Daruma to try it again`);
+    setStatus(`${p.name} crashed the audio host earlier in this session — restart Daruma Tauri to try it again`);
     return;
   }
   if (chain.filter((d) => d.kind === 'plugin').length >= MAX_INSERTS) {
@@ -1231,7 +1238,7 @@ function openEditorFallback(inst: number, fx: number | undefined, name: string, 
   if (/another process|Cocoa editor|no in-process/i.test(err)) {
     const why = appBridge()
       ? `${name}: ${err}`
-      : `${name}: ${err} — open the Daruma desktop app to use its Rosetta host`;
+      : `${name}: ${err} — open Daruma Tauri to use its Rosetta host`;
     setStatus(`${why} — showing its parameters instead`);
     void openPluginParams(inst, fx, why);
   } else {
@@ -2332,7 +2339,7 @@ function setStatus(msg: string): void {
   $('status-msg').textContent = msg;
   // Long ones (a saved path, a bounce size) are cut by the footer's width.
   $('status-msg').title = msg;
-  // The footer's dot follows Daruma Native: accent on a problem, green while
+  // The footer's dot follows Daruma Rusty: accent on a problem, green while
   // playing or connected, quiet otherwise.
   const dot = document.getElementById('status-dot');
   if (dot) {
@@ -2343,7 +2350,7 @@ function setStatus(msg: string): void {
   }
 }
 
-/** Master fader readout in dB, as Daruma Native prints it. */
+/** Master fader readout in dB, as Daruma Rusty prints it. */
 function syncMasterDb(): void {
   const el = document.getElementById('master-db');
   if (!el) return;
@@ -2368,7 +2375,7 @@ function updateClockTime(): void {
   if (total) total.textContent = fmtClockTime(songDurationSeconds(state.song));
 }
 
-/** Footer file name and host state, matching Daruma Native's status bar. */
+/** Footer file name and host state, matching Daruma Rusty's status bar. */
 function updateHostBadge(): void {
   const host = document.getElementById('host-status');
   if (host) {
@@ -2432,6 +2439,7 @@ function applyTuning(t: Tuning): void {
   renderLegend();
   view.resize();
   view.draw();
+  refreshSpiral?.();
   renderTuningPanel();
   updateStatusLine();
   renderSongInfo();
@@ -2555,7 +2563,7 @@ function selectInstrument(i: number): void {
   view.draw();
 }
 
-/** The inspector's own instrument picker, as in Daruma Native. */
+/** The inspector's own instrument picker, as in Daruma Rusty. */
 function syncInstPicker(): void {
   const pick = document.getElementById('insp-inst') as HTMLSelectElement | null;
   if (!pick) return;
@@ -5563,7 +5571,7 @@ function renderProjectHeader(): void {
   }
   updateWorkspaceMeta();
   updateHostBadge();
-  document.title = `${title} — Daruma`;
+  document.title = `${title} — Daruma Tauri`;
 }
 
 function updateWorkspaceMeta(): void {
@@ -5758,7 +5766,7 @@ function renderInstrumentEditor(): void {
   soundSel.className = 'sound-select';
   soundRow.append(soundLabel, soundSel);
   sound.body.appendChild(soundRow);
-  // Plugin browser and test note sit under the source, as in Daruma Native.
+  // Plugin browser and test note sit under the source, as in Daruma Rusty.
   const sourceTools = div('insp-tools');
   const browseBtn = button('Plugins…', 'preset');
   browseBtn.title = 'Browse AU, CLAP, VST3, VST2 and LADSPA plugins for this instrument (⌘P)';
@@ -6342,7 +6350,7 @@ function renderInstrumentEditor(): void {
       const note = div('tune-info');
       const crashed = Boolean(dev.pluginId && nativeEngine.crashedPlugins.has(dev.pluginId));
       note.innerHTML = crashed
-        ? '<div class="dim">this plugin crashed the audio host and is left unloaded until Daruma restarts — remove it, or reload the project later</div>'
+        ? '<div class="dim">this plugin crashed the audio host and is left unloaded until Daruma Tauri restarts — remove it, or reload the project later</div>'
         : off
           ? '<div class="dim">deactivated: unloaded from the audio host, so it costs no CPU and adds no latency. Its settings and automation stay — activate it to hear it again</div>'
           : '<div class="dim">a hosted effect: it runs on this instrument’s audio, ahead of the built-in filters below it</div>';
@@ -8112,7 +8120,7 @@ function renderSongInfo(): void {
 
 /**
  * The mixer rack in the centre tab: a master strip, a strip for every track and
- * VCA, and the four return buses, as Daruma Native lays them out. A track's
+ * VCA, and the four return buses, as Daruma Rusty lays them out. A track's
  * fader and VCA scale every note on that track — exactly on the internal synth,
  * and on a hosted plugin's single bus by the newest note's track — and they are
  * applied where the voices are summed, so a note that is already sounding
@@ -8141,7 +8149,7 @@ function syncMasterStrip(): void {
 
 const dbText = (g: number): string => (g <= 0.001 ? '−∞' : (20 * Math.log10(g)).toFixed(1));
 
-/** Strip colours, in the order Daruma Native draws its track and instrument strips. */
+/** Strip colours, in the order Daruma Rusty draws its track and instrument strips. */
 const STRIP_COLORS = [
   'var(--accent)',
   'var(--accent-2)',
@@ -8157,7 +8165,7 @@ function trackStripColor(index: number): string {
   return STRIP_COLORS[index % STRIP_COLORS.length]!;
 }
 
-/** Same colour order as Daruma Native's instrument dot and track strips. */
+/** Same colour order as Daruma Rusty's instrument dot and track strips. */
 function instrumentColor(index: number): string {
   return trackStripColor(index * 3 + 1);
 }
@@ -8266,7 +8274,7 @@ function renderMixer(): void {
   );
 
   // Track strips. Each strip carries the controls the narrow side panel had
-  // (VCA, voices, solo-safe, sends) beside its fader, as Daruma Native does.
+  // (VCA, voices, solo-safe, sends) beside its fader, as Daruma Rusty does.
   const list = $('mixer-list');
   list.textContent = '';
   const sel = Math.max(0, Math.min(mixerSel, tracks.length - 1));
@@ -9788,19 +9796,27 @@ function dismissWelcome(): void {
  * The first thing the app says: a way into a session, rather than a question
  * about one. The crash copy is offered as a card here; it is still autosave,
  * still kept until a project replaces it, but it no longer owns the window.
+ * File → New opens the same start screen over the current session without the
+ * crash-recovery card.
  */
-async function showWelcome(): Promise<void> {
+async function showWelcome(includeRecovery = true): Promise<void> {
   let rec: Recovery | null = null;
-  try {
-    rec = await readRecovery();
-  } catch {
-    rec = null;
+  if (includeRecovery) {
+    try {
+      rec = await readRecovery();
+    } catch {
+      rec = null;
+    }
+    // A file opened while this read was in flight is the session now; a welcome
+    // over it would offer to replace the thing the user just asked for.
+    if (projectOpenedFromShell) {
+      autosaveReady = true;
+      return;
+    }
   }
-  // A file opened while this read was in flight is the session now; a welcome
-  // over it would offer to replace the thing the user just asked for.
-  if (projectOpenedFromShell) {
-    autosaveReady = true;
-    return;
+  if (welcomeEscape) {
+    window.removeEventListener('keydown', welcomeEscape, true);
+    welcomeEscape = null;
   }
   document.getElementById('welcome-modal')?.remove();
 
@@ -9887,7 +9903,7 @@ async function showWelcome(): Promise<void> {
     box.append(resume);
   }
 
-  // The start screen mirrors Daruma Native: a rule, three start cards in one
+  // The start screen mirrors Daruma Rusty: a rule, three start cards in one
   // row (new song, file from disk, the built-in Techno 01 demo) and a hint.
   const rule = div('welcome-rule');
   box.append(rule);
@@ -9928,9 +9944,12 @@ async function showWelcome(): Promise<void> {
     'New project',
     true,
     () => {
-      dismissWelcome();
-      const song = blankSong();
-      adoptSong(song, `New project — “${song.title}”`);
+      void (async () => {
+        if (!(await askOpenReplacingSession())) return;
+        dismissWelcome();
+        const song = blankSong();
+        adoptSong(song, `New project — “${song.title}”`);
+      })();
     },
   );
 
@@ -9967,8 +9986,11 @@ async function showWelcome(): Promise<void> {
     'Load Techno 01',
     false,
     () => {
-      dismissWelcome();
-      loadDemo('tutorial-techno');
+      void (async () => {
+        if (!(await askOpenReplacingSession())) return;
+        dismissWelcome();
+        loadDemo('tutorial-techno');
+      })();
     },
   );
   box.append(cards);
@@ -9984,12 +10006,25 @@ async function showWelcome(): Promise<void> {
   document.body.append(modal);
   welcomeEscape = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
+    // A discard question raised from the start screen owns Escape first.
+    if (document.querySelector('.over-welcome')) return;
     e.preventDefault();
     e.stopPropagation();
     dismissWelcome();
   };
   window.addEventListener('keydown', welcomeEscape, true);
   (resume ?? fresh)?.focus();
+}
+
+/** File → New: open the start screen over the current session. */
+function openNewProjectDialog(): void {
+  // Another sheet owns the window until it closes; do not stack the start
+  // screen on top of it. This matches File → Open.
+  if (document.querySelector('.modal:not(#welcome-modal):not(.hidden), .clear-ask')) {
+    setStatus('Close the open window before starting a new project.');
+    return;
+  }
+  void showWelcome(false);
 }
 
 /** Re-load each instrument's plugin and hand it back its saved patch. */
@@ -10395,11 +10430,12 @@ async function chooseProjectPath(): Promise<string | null> {
   }
 }
 
-/** Ask before a different project replaces work that is not on disk. */
+/** Ask before another song replaces work that is not on disk. */
 async function askOpenReplacingSession(): Promise<boolean> {
-  // The welcome sheet is itself the decision point: a project picked there is
-  // already the answer to what replaces the session it named.
-  if (document.getElementById('welcome-modal')) return true;
+  // The launch welcome is itself the decision point: a project picked there is
+  // already the answer to what replaces the session it named. A start screen
+  // opened from File → New over an edited session still asks first.
+  if (document.getElementById('welcome-modal') && !sessionDirty) return true;
   let recovered: string | null = null;
   try {
     const rec = await readRecovery();
@@ -10412,15 +10448,16 @@ async function askOpenReplacingSession(): Promise<boolean> {
   return await new Promise<boolean>((resolve) => {
     const modal = document.createElement('div');
     modal.className = 'modal';
+    if (document.getElementById('welcome-modal')) modal.classList.add('over-welcome');
     const box = document.createElement('div');
     box.className = 'modal-box recovery-box';
     const title = document.createElement('h2');
     title.textContent = 'Unsaved session';
     const text = document.createElement('p');
-    text.textContent = `Opening another project will replace the unsaved session “${which}”. Open it anyway?`;
+    text.textContent = `“${which}” has unsaved changes. Discard them and continue?`;
     const row = div('export-btns');
     const cancel = button('Cancel', 'tbtn');
-    const go = button('Open anyway', 'tbtn primary');
+    const go = button('Discard & continue', 'tbtn primary');
     const close = button('×', 'modal-close');
     close.title = 'Cancel';
     const finish = (ok: boolean): void => {
@@ -11241,7 +11278,7 @@ function trafficLights(opts: TrafficLightOptions): TrafficLights {
 
 /** One traffic-light cluster per sheet: close, collapse, zoom. */
 function decorateSheet(box: HTMLElement): void {
-  // The start screen follows Daruma Native: a plain card with its own Close
+  // The start screen follows Daruma Rusty: a plain card with its own Close
   // button and an accent bar, not the traffic-light cluster the sheets use.
   if (box.classList.contains('welcome-box')) return;
   if (box.dataset.sheetLights === '1') return;
@@ -11250,7 +11287,7 @@ function decorateSheet(box: HTMLElement): void {
 
   const minTitle = document.createElement('div');
   minTitle.className = 'sheet-min-title';
-  minTitle.textContent = box.querySelector('h2')?.textContent?.trim() || 'Daruma';
+  minTitle.textContent = box.querySelector('h2')?.textContent?.trim() || 'Daruma Tauri';
   box.prepend(minTitle);
 
   const controls = trafficLights({
@@ -11271,7 +11308,7 @@ function decorateSheet(box: HTMLElement): void {
     toggleMin: () => {
       box.classList.toggle('sheet-min');
       box.classList.remove('sheet-max');
-      minTitle.textContent = box.querySelector('h2')?.textContent?.trim() || 'Daruma';
+      minTitle.textContent = box.querySelector('h2')?.textContent?.trim() || 'Daruma Tauri';
     },
     toggleZoom: () => {
       box.classList.remove('sheet-min');
@@ -11299,11 +11336,11 @@ function addMainWindowLights(): void {
   let controls: TrafficLights | null = null;
   controls = trafficLights({
     labels: {
-      close: 'Close Daruma',
-      minimize: 'Minimize Daruma',
-      restore: 'Restore Daruma',
-      zoom: 'Zoom Daruma',
-      unzoom: 'Restore Daruma size',
+      close: 'Close Daruma Tauri',
+      minimize: 'Minimize Daruma Tauri',
+      restore: 'Restore Daruma Tauri',
+      zoom: 'Zoom Daruma Tauri',
+      unzoom: 'Restore Daruma Tauri size',
     },
     pressed: false,
     close: () => {
@@ -12082,6 +12119,7 @@ function init(): void {
         view.setChordDrop(chord ? view.cellAtPoint(x, y) : null);
       },
       fit: () => fitPickerPair(),
+      linksChanged: () => refreshPickerLinks(),
       drop: (chord, x, y) => {
         const res = view.dropChord(chord.shape, x, y);
         if (!res) {
@@ -12120,10 +12158,8 @@ function init(): void {
     chordLibrary.open();
   };
   function syncChordButton(): void {
-    const label = chordBtn.querySelector<HTMLElement>('.tb-label');
     const text = state.chord ? `Chord ${state.chord.name}` : 'Chordomat';
-    if (label) label.textContent = text;
-    else chordBtn.textContent = text;
+    chordBtn.setAttribute('aria-label', text);
     chordBtn.classList.toggle('on', Boolean(state.chord));
     const how = `${state.chordWrite.inversion ? `${ordinal(state.chordWrite.inversion)} inversion` : 'root position'} · ${state.chordWrite.spread} · length ${chordLengthLabel(state.chordWrite.length)}`;
     chordBtn.title = state.chord
@@ -12170,6 +12206,7 @@ function init(): void {
   let spiralRef: SpiralKeyboard | null = null;
   let hushPianoKeys: (by?: string) => void = () => {};
   let refreshPianoKeys: () => void = () => {};
+  let refreshPickerLinks: () => void = () => {};
   /** How much of the smaller picker one window must cover to count as stacked on it. */
   const PICKER_OVERLAP = 0.2;
   function pickerRectsOverlap(): boolean {
@@ -12312,6 +12349,7 @@ function init(): void {
       },
       showInChordomat: (id) => showShapeInChordomat(id),
       fit: () => fitPickerPair(),
+      linksChanged: () => refreshPickerLinks(),
       auditionStop: () => engine.chordOff(state.instrument),
       record: () => recordHover,
       setRecord: setRecordHover,
@@ -12430,6 +12468,7 @@ function init(): void {
       },
       rowMs: () => rowSeconds(state.song, 0) * 1000,
       onOpen: (open) => pianoBtn.classList.toggle('on', open),
+      linksChanged: () => refreshPickerLinks(),
     },
   );
   piano.mount();
@@ -12449,6 +12488,49 @@ function init(): void {
     piano.close();
   };
   refreshPianoKeys = () => piano.refresh();
+  /** The degrees the Chordomat window shows: hovered shape, else held, else chosen, as voiced. */
+  function chordWheelDegrees(): number[] {
+    const chord = chordWheel.focusChord();
+    if (!chord) return [];
+    const t = state.song.tuning;
+    return voiceDegrees(t, chord.root, voicedCents(t, chord.root, chord.shape, state.chordWrite));
+  }
+  /** The shape that matches keys selected in Snail Keys or Piano Keys, for Chordomat's ring. */
+  function linkedWheelShape(spiralKeys: number[], pianoKeys: number[]): string | null {
+    const t = state.song.tuning;
+    for (const keys of [spiralKeys, pianoKeys]) {
+      if (new Set(keys).size < 2) continue;
+      const readout = heldChordReadout(t, keys);
+      const shape = readout?.shape ?? readout?.nearest ?? null;
+      if (shape) return shape.id;
+    }
+    return null;
+  }
+  // The three picker windows stay in sync: each window lights what the other
+  // two select. Chordomat shows the keys of its hovered, held or chosen chord
+  // in Snail Keys and Piano Keys; their held or hovered keys light in each
+  // other, and a held chord rings the matching shape on Chordomat's wheel.
+  let pickerLinksBusy = false;
+  let pickerLinksAgain = false;
+  refreshPickerLinks = () => {
+    // A linked change can redraw another picker, which calls back here: settle
+    // on the final state instead of applying a stale snapshot over it.
+    if (pickerLinksBusy) {
+      pickerLinksAgain = true;
+      return;
+    }
+    pickerLinksBusy = true;
+    do {
+      pickerLinksAgain = false;
+      const tones = chordWheelDegrees();
+      const pianoKeys = piano.selectedKeys();
+      spiral.setLinked([...tones, ...pianoKeys]);
+      const spiralKeys = spiral.selectedKeys();
+      piano.setLinked([...tones, ...spiralKeys]);
+      chordWheel.setLinked(linkedWheelShape(spiralKeys, pianoKeys));
+    } while (pickerLinksAgain);
+    pickerLinksBusy = false;
+  };
   // One record switch for all three pickers: toggling it in any window lights
   // the REC pill in the others at once.
   syncRecordButtons = () => {
@@ -12512,12 +12594,12 @@ function init(): void {
   $input('in-octave').onchange = () => {
     state.octave = Math.max(0, Math.min(9, parseInt($input('in-octave').value, 10) || 0));
     $input('in-octave').value = String(state.octave);
-    refreshPianoKeys();
+    refreshSpiral?.();
   };
   const stepOctave = (delta: number): void => {
     state.octave = Math.max(0, Math.min(9, state.octave + delta));
     $input('in-octave').value = String(state.octave);
-    refreshPianoKeys();
+    refreshSpiral?.();
     setStatus(`Octave ${state.octave}`);
   };
   $('btn-oct-down').onclick = () => stepOctave(-1);
@@ -12533,7 +12615,7 @@ function init(): void {
     commit('master', true);
   };
 
-  // EDIT pill (Daruma Native's edit mode): unlit, printable keys and Backspace /
+  // EDIT pill (Daruma Rusty's edit mode): unlit, printable keys and Backspace /
   // Delete no longer edit cells; navigation and shortcuts still work.
   const editBtn = $('btn-edit');
   editBtn.onclick = () => {
@@ -12611,7 +12693,7 @@ function init(): void {
   const versionEl = document.getElementById('prefs-version');
   if (versionEl) versionEl.textContent = translate(`Version ${__APP_VERSION__} — Editing update`);
 
-  // Preferences theme picker: a grid of palette cards like Daruma Native's.
+  // Preferences theme picker: a grid of palette cards like Daruma Rusty's.
   // Each card paints its own palette as a miniature window instead of just
   // naming it in a select; the list keeps the group order of the old picker.
   const themePicker = $('theme-picker');
@@ -12867,7 +12949,7 @@ function init(): void {
     const menu = document.getElementById('tb-language') as HTMLDetailsElement | null;
     if (menu?.open && !(e.target as HTMLElement | null)?.closest('#tb-language')) menu.open = false;
   });
-  // The inspector header renames the selected instrument, as in Daruma Native.
+  // The inspector header renames the selected instrument, as in Daruma Rusty.
   const headerName = document.getElementById('inst-name-input') as HTMLInputElement | null;
   if (headerName) {
     headerName.oninput = () => {
@@ -13063,6 +13145,7 @@ function init(): void {
   // browser has no menu bar, so ⌘, opens Preferences there.
   const menuFileActions = new Set([
     'preferences',
+    'new-project',
     'open',
     'save',
     'save-as',
@@ -13086,7 +13169,8 @@ function init(): void {
     const typing = isTextEntry(active);
     const sheet = document.querySelector('.modal:not(.hidden), .clear-ask');
     if ((typing || sheet) && !menuFileActions.has(id)) return;
-    if (id === 'preferences') openPreferences();
+    if (id === 'new-project') openNewProjectDialog();
+    else if (id === 'preferences') openPreferences();
     else if (id === 'clear-pattern') askClearLane();
     else if (id === 'undo') undoEdit();
     else if (id === 'redo') redoEdit();
@@ -13142,6 +13226,10 @@ function init(): void {
       // The desktop menu owns ⌘O; in the browser it is the only Open there is.
       e.preventDefault();
       void openProject();
+    } else if (!appBridge() && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      // The desktop menu owns ⌘N; the browser opens the same start screen.
+      e.preventDefault();
+      openNewProjectDialog();
     }
   });
   $('btn-clear-pattern').onclick = () => askClearLane();
@@ -13223,6 +13311,80 @@ function init(): void {
     },
   });
   $('btn-workflow').onclick = () => guide.show();
+
+  // The shared FX picker: toolbar button, FX-cell double-click and the Guide's
+  // FX reference all read the same records from stepfx.ts. Applying writes one
+  // cell, commits one pattern undo step, reports the result and returns focus.
+  let fxPicker: FxPicker | null = null;
+  const fxTargetAt = (row: number, track: number): FxPickerTarget => {
+    const pat = state.song.patterns[state.patternIndex];
+    const cell = pat?.rows[row]?.[track] ?? null;
+    const order = state.song.order;
+    const orderPos = Math.max(0, Math.min(state.orderIndex, order.length - 1));
+    const nextPos = Math.min(order.length - 1, orderPos + 1);
+    const nextPatternIndex = order[nextPos] ?? state.patternIndex;
+    const nextPattern = state.song.patterns[nextPatternIndex] ?? pat;
+    const orderSlots = order.map((patternIndex, slot) => ({
+      slot,
+      patternName: state.song.patterns[patternIndex]?.name || `Pattern ${patternIndex + 1}`,
+    }));
+    if (orderSlots.length === 0) {
+      orderSlots.push({ slot: 0, patternName: pat?.name || `Pattern ${state.patternIndex + 1}` });
+    }
+    return {
+      patternIndex: state.patternIndex,
+      patternName: pat?.name || `Pattern ${state.patternIndex + 1}`,
+      row,
+      track,
+      trackName: state.song.tracks[track]?.name ?? '',
+      patternLength: pat?.lines ?? 64,
+      nextPatternLength: nextPattern?.lines ?? pat?.lines ?? 64,
+      orderSlots,
+      fx: cell?.fx ? { cmd: cell.fx.cmd, val: cell.fx.val } : null,
+    };
+  };
+  const applyFxAt = (row: number, track: number, fx: { cmd: number; val: number }): void => {
+    const pat = state.song.patterns[state.patternIndex];
+    const cell = pat?.rows[row]?.[track];
+    if (!cell) return;
+    cell.fx = { cmd: fx.cmd, val: fx.val & 0xff };
+    view.placeCursor(row, track, 3);
+    host.onEdited();
+    setStatus(fxStatusText(cell.fx.cmd, cell.fx.val, { speed: state.song.speed }));
+    (document.getElementById('pattern-canvas') as HTMLCanvasElement | null)?.focus();
+  };
+  const openFxPickerFor = (row?: number, track?: number): void => {
+    if (fxPicker?.open) return;
+    const pat = state.song.patterns[state.patternIndex];
+    if (!pat) return;
+    const atRow = Math.max(0, Math.min(pat.lines - 1, Math.round(row ?? view.cursor.row)));
+    const atTrack = Math.max(
+      0,
+      Math.min(state.song.tracks.length - 1, Math.round(track ?? view.cursor.track)),
+    );
+    view.placeCursor(atRow, atTrack, 3);
+    const context = { speed: state.song.speed };
+    fxPicker = new FxPicker({
+      target: fxTargetAt(atRow, atTrack),
+      readoutContext: context,
+      onApply: (fx) => {
+        fxPicker = null;
+        applyFxAt(atRow, atTrack, fx);
+      },
+      onOpenReference: (cmd) => {
+        fxPicker = null;
+        guide.show('fx', cmd);
+      },
+      onClose: () => {
+        fxPicker = null;
+        (document.getElementById('pattern-canvas') as HTMLCanvasElement | null)?.focus();
+      },
+    });
+  };
+  openFxPickerAt = openFxPickerFor;
+  const btnFxPicker = document.getElementById('btn-fx-picker');
+  if (btnFxPicker) btnFxPicker.addEventListener('click', () => openFxPickerFor());
+
   const openKeymaps = document.getElementById('btn-open-keymaps');
   if (openKeymaps) {
     openKeymaps.onclick = () => {
@@ -13669,7 +13831,18 @@ function init(): void {
     }
     if (e.key === 'F1') {
       e.preventDefault();
-      guide.show();
+      if (
+        view.cursor.col === 3 &&
+        !document.body.classList.contains('arranger') &&
+        !document.body.classList.contains('roll') &&
+        !document.body.classList.contains('mixer-view')
+      ) {
+        const pat = state.song.patterns[state.patternIndex];
+        const cell = pat?.rows[view.cursor.row]?.[view.cursor.track];
+        guide.show('fx', cell?.fx?.cmd ?? null);
+      } else {
+        guide.show();
+      }
       return;
     }
     // Automation record is a transport-adjacent switch: the controls tell you

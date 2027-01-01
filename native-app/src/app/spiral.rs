@@ -2,7 +2,9 @@
 //! on an Archimedean spiral with an octave to a turn. Ported from `src/spiral.ts`.
 
 use super::*;
-use super::chordwheel::{centered_window_pos, held_chord_info, paint_figure, NoteLength};
+use super::chordwheel::{
+    centered_window_pos, held_chord_info, linked_wash, paint_figure, unique_degrees, NoteLength,
+};
 use crate::notation::{note_label, note_name};
 use crate::tuning::{cents_of, Tuning};
 use egui::{Align2, CornerRadius, Frame, Margin, Pos2, Sense, Stroke, Vec2};
@@ -216,6 +218,24 @@ impl NativeApp {
             }
         }
         out
+    }
+
+    /// The keys Snail Keys selects for the other pickers: held keys while Hold
+    /// is on, else the hovered key. Empty when the spiral is closed.
+    pub(crate) fn spiral_selected_keys(&self) -> Vec<f64> {
+        if !self.spiral.open {
+            return Vec::new();
+        }
+        if self.spiral.hold {
+            return unique_degrees(&self.spiral.held);
+        }
+        let t = self.project.tuning();
+        let keys = layout_spiral(&t, self.spiral.origin);
+        self.spiral
+            .hover
+            .and_then(|i| keys.get(i))
+            .map(|k| vec![k.degree])
+            .unwrap_or_default()
     }
 
     pub(crate) fn toggle_spiral(&mut self) {
@@ -808,8 +828,20 @@ impl NativeApp {
         let t = self.project.tuning();
         let here = self.chord_root().max(0.0);
         let notes = self.spiral_row_notes();
+        let mut linked = self.chord_wheel_degrees();
+        linked.extend(self.piano_selected_keys());
+        let linked = unique_degrees(&linked);
+        let picked_before = self.spiral_selected_keys();
+        let before_keys = layout_spiral(&t, self.spiral.origin);
+        let hovered_degree = self
+            .spiral
+            .hover
+            .and_then(|i| before_keys.get(i))
+            .map(|k| k.degree);
+        let mut range = notes.clone();
+        range.extend(linked.iter().copied());
         let origin_before = self.spiral.origin;
-        self.spiral.sync_range(&t, here, &notes);
+        self.spiral.sync_range(&t, here, &range);
         let keys = layout_spiral(&t, self.spiral.origin);
         if here != self.spiral.shown_here || self.spiral.origin != origin_before {
             if self.spiral.hold
@@ -825,11 +857,19 @@ impl NativeApp {
                 self.spiral.hold_dwell = None;
                 self.spiral.hold_holdoff = None;
                 self.spiral.hover_from_pointer = false;
-            } else {
+            } else if here != self.spiral.shown_here {
                 self.spiral.hover = keys
                     .iter()
                     .position(|k| (k.degree - here).abs() < 1e-9);
                 self.spiral.hover_from_pointer = false;
+            } else {
+                // A linked key moved the window, not the cursor: keep the
+                // hovered degree when it is still on screen.
+                self.spiral.hover = hovered_degree
+                    .and_then(|d| keys.iter().position(|k| (k.degree - d).abs() < 1e-9));
+                if self.spiral.hover.is_none() {
+                    self.spiral.pointer_pos = None;
+                }
             }
             self.spiral.shown_here = here;
         }
@@ -887,12 +927,15 @@ impl NativeApp {
                     let white = Color32::from_rgb(0xe7, 0xe3, 0xdb);
                     let black = Color32::from_rgb(0x19, 0x1a, 0x1e);
                     let white_line = Color32::from_rgb(0xb9, 0xb4, 0xaa);
+                    let linked_white = linked_wash(white, c.accent, false);
+                    let linked_black = linked_wash(black, c.accent, true);
                     for (i, k) in keys.iter().enumerate() {
                         let is_hover = self.spiral.hover == Some(i);
                         let is_here = (k.degree - here).abs() < 1e-9;
                         let is_sequenced = sequencing.contains(&(k.degree.round() as i64));
                         let is_held = self.spiral.hold
                             && self.spiral.held.iter().any(|d| (*d - k.degree).abs() < 1e-9);
+                        let is_linked = linked.iter().any(|d| (*d - k.degree).abs() < 1e-9);
                         let thick = if k.black { BLACK_THICK } else { KEY_THICK };
                         let x0 = if k.black { 1.5 } else { -thick / 2.0 };
                         let pts = rotated_rect_points(
@@ -907,23 +950,31 @@ impl NativeApp {
                             c.accent
                         } else if is_held || is_sequenced {
                             c.accent_2
+                        } else if is_linked {
+                            if k.black {
+                                linked_black
+                            } else {
+                                linked_white
+                            }
                         } else if k.black {
                             black
                         } else {
                             white
                         };
-                        let stroke_color = if is_hover || is_held || is_sequenced || is_here {
-                            c.accent
-                        } else if k.black {
-                            black
-                        } else {
-                            white_line
-                        };
-                        let stroke_w = if is_here || is_hover || is_held || is_sequenced {
-                            2.0_f32
-                        } else {
-                            1.0_f32
-                        };
+                        let stroke_color =
+                            if is_hover || is_held || is_sequenced || is_here || is_linked {
+                                c.accent
+                            } else if k.black {
+                                black
+                            } else {
+                                white_line
+                            };
+                        let stroke_w =
+                            if is_here || is_hover || is_held || is_sequenced || is_linked {
+                                2.0_f32
+                            } else {
+                                1.0_f32
+                            };
                         p.add(egui::Shape::convex_polygon(
                             pts,
                             fill,
@@ -1065,6 +1116,11 @@ impl NativeApp {
                                         "at the cursor"
                                     } else if in_row {
                                         "in this row"
+                                    } else if linked
+                                        .iter()
+                                        .any(|d| (*d - k.degree).abs() < 1e-9)
+                                    {
+                                        "linked key"
                                     } else {
                                         "under the pointer"
                                     }
@@ -1409,6 +1465,11 @@ impl NativeApp {
                 } else {
                     String::new()
                 };
+                let linked_lit = if linked.is_empty() {
+                    String::new()
+                } else {
+                    format!(" \u{b7} {} linked", linked.len())
+                };
                 let hold_hint = if self.spiral.hold {
                     "click toggles keys \u{b7} Return writes the held chord"
                 } else {
@@ -1416,18 +1477,20 @@ impl NativeApp {
                 };
                 let foot = if self.spiral.hover.is_some() {
                     format!(
-                        "octave to a lap \u{b7} {} lap{} shown{}{} \u{b7} {} \u{b7} [ ] walk, {{ }} octave",
+                        "octave to a lap \u{b7} {} lap{} shown{}{}{} \u{b7} {} \u{b7} [ ] walk, {{ }} octave",
                         octaves,
                         if octaves == 1 { "" } else { "s" },
                         lit,
                         held,
+                        linked_lit,
                         hold_hint
                     )
                 } else {
                     format!(
-                        "rest on a key to hear it{}{} \u{b7} [ ] walk the spiral, {{ }} an octave \u{b7} {} \u{b7} arrows move the sequence, Esc closes",
+                        "rest on a key to hear it{}{}{} \u{b7} [ ] walk the spiral, {{ }} an octave \u{b7} {} \u{b7} arrows move the sequence, Esc closes",
                         lit,
                         held,
+                        linked_lit,
                         hold_hint
                     )
                 };
@@ -1440,9 +1503,14 @@ impl NativeApp {
         }
         if !open {
             self.close_spiral();
+            ctx.request_repaint();
             return;
         }
         self.update_spiral_audition(ctx, self.spiral.hover, &keys);
+        if self.spiral_selected_keys() != picked_before {
+            // Chordomat and Piano Keys read this selection on the next frame.
+            ctx.request_repaint();
+        }
     }
 }
 
@@ -1988,5 +2056,90 @@ mod tests {
             app.spiral.held.is_empty(),
             "holdoff must keep the deselected key out"
         );
+    }
+
+    #[test]
+    fn picker_windows_share_linked_selections() {
+        use super::pianokeys::PianoVoice;
+        let (mut app, _ctx) = spiral_test_app();
+        // Closed windows select nothing and ring no shape.
+        assert!(app.chord_wheel_degrees().is_empty());
+        assert!(app.piano_selected_keys().is_empty());
+        assert!(app.linked_chord_shape_id().is_none());
+        // Snail Keys with Hold on contributes its held keys, and the wheel
+        // rings the shape they spell.
+        app.spiral.held = vec![48.0, 52.0, 55.0];
+        assert_eq!(app.spiral_selected_keys(), vec![48.0, 52.0, 55.0]);
+        assert_eq!(app.linked_chord_shape_id().as_deref(), Some("maj"));
+        // Keys that spell no exact shape ring the shape they lean to.
+        app.spiral.held = vec![48.0, 53.0];
+        let info = held_chord_info(&app.project, &[48.0, 53.0], 16).expect("info");
+        let want = info.shape.or(info.nearest).expect("shape or nearest");
+        assert_eq!(app.linked_chord_shape_id().as_deref(), Some(want.id.as_str()));
+        // With Hold off the spiral selects only its hovered key.
+        app.spiral.hold = false;
+        app.spiral.hover = Some(0);
+        assert_eq!(app.spiral_selected_keys(), vec![0.0]);
+        assert!(
+            app.linked_chord_shape_id().is_none(),
+            "one key rings no shape"
+        );
+        // Chordomat shows its chosen shape's voiced degrees while open.
+        app.chord_wheel.open = true;
+        app.chord_wheel.selected = Some("maj".to_string());
+        let tones = app.chord_wheel_degrees();
+        assert_eq!(tones.len(), 3);
+        for (have, want) in tones.iter().zip([48.0, 52.0, 55.0]) {
+            assert!((have - want).abs() < 1e-6, "got {have}, want {want}");
+        }
+        app.chord_wheel.open = false;
+        assert!(app.chord_wheel_degrees().is_empty());
+        // Piano Keys selects pressed or latched voices before its hover, and
+        // sustain tails are not a selection.
+        app.piano.open = true;
+        app.piano.hover = Some(60.0);
+        assert_eq!(app.piano_selected_keys(), vec![60.0]);
+        for (slot, degree, latched) in [(0, 48.0, true), (1, 52.0, true), (2, 55.0, true), (3, 67.0, false)] {
+            app.piano.voices.push(PianoVoice {
+                slot,
+                degree,
+                vel: 98,
+                inst: 0,
+                down: false,
+                latched,
+                sustained: !latched,
+            });
+        }
+        assert_eq!(
+            app.piano_selected_keys(),
+            vec![48.0, 52.0, 55.0],
+            "sustain tails do not select"
+        );
+        // Piano Keys' latched chord rings the wheel when Snail Keys selects
+        // only one key.
+        assert_eq!(app.linked_chord_shape_id().as_deref(), Some("maj"));
+        app.piano.open = false;
+        assert!(app.piano_selected_keys().is_empty());
+    }
+
+    #[test]
+    fn linked_key_moves_the_window_without_losing_the_hovered_key() {
+        let (mut app, ctx) = spiral_test_app();
+        app.spiral.hold = false;
+        app.spiral.origin = 48.0;
+        app.spiral.shown_here = 48.0;
+        let t = app.project.tuning();
+        let keys = layout_spiral(&t, 48.0);
+        let hovered = keys
+            .iter()
+            .position(|k| (k.degree - 60.0).abs() < 1e-9)
+            .expect("60 in the 48..84 window");
+        app.spiral.hover = Some(hovered);
+        // Piano Keys hovering degree 90 pulls the spiral window up to 60..96.
+        app.piano.open = true;
+        app.piano.hover = Some(90.0);
+        spiral_frame(&mut app, &ctx, vec![]);
+        assert!((app.spiral.origin - 60.0).abs() < 1e-9);
+        assert_eq!(app.spiral_selected_keys(), vec![60.0]);
     }
 }

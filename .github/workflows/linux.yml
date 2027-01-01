@@ -152,7 +152,7 @@ jobs:
           key: clap-1.2.10-195b42a0
 
       - name: Install the package
-        run: sudo apt-get install -y ./src-tauri/target/release/bundle/deb/Daruma_*_${{ matrix.deb }}.deb
+        run: sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*_${{ matrix.deb }}.deb
 
       - name: Smoke test the installed app
         run: bun run app:smoke:linux

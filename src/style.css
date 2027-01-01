@@ -766,7 +766,7 @@ body.tauri #transport {
   max-width: 540px;
 }
 
-/* Theme picker: a grid of palette cards in the style of Daruma Native. Each
+/* Theme picker: a grid of palette cards in the style of Daruma Rusty. Each
    card paints its own palette as a miniature window, so a theme can be judged
    before choosing it. */
 .prefs-theme-head {
@@ -1014,7 +1014,7 @@ main {
   border-left: 1px solid var(--line);
 }
 
-/* The Sampler needs room for its waveform and zone map, as in Daruma Native. */
+/* The Sampler needs room for its waveform and zone map, as in Daruma Rusty. */
 #right[data-inst-tab='sampler'] {
   width: 500px;
   flex-basis: 500px;
@@ -2194,7 +2194,7 @@ input[type='radio'] {
 /* ------------------------------------------------------------------- mixer */
 
 /* The mixer board in the centre workspace: one card per strip, scrolling
-   sideways like Daruma Native's mixer. */
+   sideways like Daruma Rusty's mixer. */
 #mixer-board {
   flex: 1;
   min-height: 0;
@@ -2559,10 +2559,10 @@ body.mixer-view #pattern-wrap {
 
 /* Chord wheel: the shapes around a ring, each with its Lissajous signature. */
 .chord-btn {
-  /* Wide enough for "Chord" plus the widest shape name in the readable font:
-     92px let the name sit on top of the word. */
-  min-width: 108px;
-  text-align: left;
+  /* The button is icon-only; the selected chord and its voicing live in the
+     tooltip and the Chordomat window title. */
+  min-width: 0;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -4039,6 +4039,10 @@ body.mixer-view #pattern-wrap {
   align-items: center;
   gap: 5px;
   padding-left: 5px;
+}
+
+#pattern-toolbar .tb-btn.icon-only.with-icon {
+  padding-inline: 5px;
 }
 
 .tb-icon {
@@ -7205,8 +7209,511 @@ body.native-shell .menu-only {
   white-space: nowrap;
 }
 
+/* ------------------------------------------------------ FX reference/picker */
+
+.fx-reference {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  color: var(--text);
+}
+
+.fx-intro {
+  flex: 0 0 auto;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 12px 18px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.fx-intro h3 {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.fx-intro ul {
+  margin: 0;
+  padding-left: 18px;
+  columns: 2;
+  column-gap: 24px;
+  line-height: 1.45;
+}
+
+.fx-intro li {
+  margin: 0 0 4px;
+  break-inside: avoid;
+}
+
+.fx-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fx-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--input-bg);
+  border: 1px solid var(--btn-line);
+  border-radius: 4px;
+  padding: 5px 8px;
+  outline: none;
+}
+
+.fx-search:focus {
+  border-color: var(--accent);
+}
+
+.fx-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.fx-count {
+  min-width: 34px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.fx-cat {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dim);
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fx-cat:hover {
+  color: var(--text);
+  background: var(--btn-bg);
+}
+
+.fx-cat.active {
+  color: var(--bright);
+  background: var(--sel-bg);
+  border-color: var(--sel-line);
+}
+
+.fx-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  width: 100%;
+}
+
+.fx-results {
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.fx-result {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 1px 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fx-result:hover {
+  background: var(--btn-bg);
+}
+
+.fx-result.active {
+  background: var(--sel-bg);
+  border-color: var(--sel-line);
+  color: var(--bright);
+}
+
+.fx-result-code {
+  grid-row: span 2;
+  color: var(--accent-2);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.fx-result.active .fx-result-code {
+  color: var(--bright);
+}
+
+.fx-result-name {
+  font-size: 12px;
+}
+
+.fx-result-range {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.fx-empty {
+  margin: 12px 10px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fx-detail {
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fx-picker .fx-detail {
+  padding-bottom: 0;
+}
+
+.fx-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.fx-code-badge {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--bright);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
+
+.fx-detail-titles {
+  min-width: 0;
+}
+
+.fx-detail-titles h3 {
+  margin: 0 0 4px;
+  color: var(--bright);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.fx-desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.fx-timing-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 10px;
+}
+
+.fx-range {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.fx-zero {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.fx-meta-label {
+  margin-right: 4px;
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.fx-readout-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--well);
+}
+
+.fx-readout-value {
+  color: var(--accent-2);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fx-raw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.fx-raw-code {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fx-code-value {
+  color: var(--bright);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 15px;
+}
+
+.fx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fx-field-label {
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.fx-field-suffix {
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.fx-hex-input {
+  width: 52px;
+  text-transform: uppercase;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.fx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+}
+
+.fx-controls .fx-field {
+  min-width: 120px;
+}
+
+.fx-input {
+  width: 92px;
+}
+
+.fx-select {
+  min-width: 160px;
+}
+
+.fx-range-input {
+  width: 100%;
+  min-width: 150px;
+}
+
+.fx-nibble {
+  width: 46px;
+  text-align: center;
+  text-transform: uppercase;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.fx-section-title {
+  margin: 4px 0 0;
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.fx-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fx-example-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fx-example-code {
+  color: var(--accent-2);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+.fx-example-note {
+  flex: 1 1 160px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.fx-use-example,
+.fx-insert,
+.fx-open-ref {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--btn-bg);
+  color: var(--text-2);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fx-use-example:hover,
+.fx-insert:hover,
+.fx-open-ref:hover {
+  color: var(--text);
+  background: var(--btn-bg-hover);
+}
+
+.fx-insert {
+  color: var(--bright);
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+
+.fx-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px -20px 0;
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--modal-bg);
+}
+
+.fx-picker-modal {
+  padding: 20px;
+}
+
+.fx-picker-box {
+  width: min(960px, 94vw);
+  max-width: min(960px, 94vw);
+  height: min(700px, 90vh);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.fx-picker-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fx-picker-head h2 {
+  margin: 0 0 3px;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.fx-picker-titles {
+  min-width: 0;
+}
+
+.fx-target {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.fx-picker-head .modal-close {
+  position: static;
+  margin-left: auto;
+}
+
+.fx-picker-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
 @media (max-width: 760px) {
   .workflow-modal { padding: 10px; }
+  .fx-picker-modal { padding: 10px; }
+  .fx-picker-box { height: min(760px, 94vh); max-height: 94vh; }
+  .fx-intro ul { columns: 1; }
+  .fx-main { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 32%) minmax(0, 1fr); }
+  .fx-results { border-right: 0; border-bottom: 1px solid var(--line); }
+  .fx-detail { padding: 14px 14px 20px; }
+  .fx-picker .fx-detail { padding-bottom: 0; }
+  .fx-actions { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   .workflow-layout { grid-template-columns: 1fr; }
   .workflow-nav {
     display: flex;
@@ -7981,7 +8488,7 @@ html[dir='rtl'] input[type='search'] {
 
 /* -------------------------------------------------- native interface parity */
 
-/* The Tauri window follows Daruma Native's shell: two-row top bar, pill
+/* The Tauri window follows Daruma Rusty's shell: two-row top bar, pill
    toggles, start-screen cards, a tab strip with a READY pill, accent card
    headings and a footer with the host state. Web-only controls keep their IDs
    and stay in the DOM (shortcuts and menus still reach them) but are hidden. */

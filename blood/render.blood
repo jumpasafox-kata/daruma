@@ -32,7 +32,7 @@
 /// lissajous, plugin and switched-off filtermangler devices in a project are
 /// ignored; a `to_drmi` round trip drops them and writes synced filter sweeps
 /// as fixed Hz values.
-namespace daruma.render
+namespace darumaz.render
 
 pub const SAMPLE_RATE: u64 = 44100
 
@@ -43,6 +43,10 @@ pub struct Event {
     pub gate: f64
     pub degree: f64
     pub track: u64
+    /// Instrument slot the cell or track selects.
+    pub inst: u64
+    /// Velocity 0..=1, before track, instrument and master gain.
+    pub vel: f64
     pub wave: str
     pub attack: f64
     pub decay: f64
@@ -52,20 +56,26 @@ pub struct Event {
     pub res: f64
     pub fm_ratio: f64
     pub fm_index: f64
-    pub stages: Vec<daruma.song.FilterSpec>
+    pub stages: Vec<darumaz.song.FilterSpec>
+    /// Portamento time in seconds, from the instrument or a glide FX command.
+    pub glide: f64
     /// Velocity x track gain x instrument gain x master gain.
     pub amp: f64
     /// Velocity x track gain, before instrument gain, pan and master: the
     /// mono voice level the sends tap.
     pub send_amp: f64
     pub pan: f64
+    /// The cell's step effect, when it has one, so the host script can attach
+    /// a G-J filter or drive stage to the attack it starts.
+    pub fx_cmd: Option<u64>
+    pub fx_val: Option<u64>
 }
 
-priv fn next_event_row(pat: daruma.song.Pattern, track: u64, from: u64) -> Option<u64> {
+priv fn next_event_row(pat: darumaz.song.Pattern, track: u64, from: u64) -> Option<u64> {
     let r = from
     while r < pat.rows.len() {
-        let line = pat.rows.get_cloned(r) ?? Vec.new<daruma.song.Cell>()
-        let c = line.get_cloned(track) ?? daruma.song.empty_cell()
+        let line = pat.rows.get_cloned(r) ?? Vec.new<darumaz.song.Cell>()
+        let c = line.get_cloned(track) ?? darumaz.song.empty_cell()
         if c.note is .Some(_) {
             return .Some(r)
         }
@@ -74,8 +84,8 @@ priv fn next_event_row(pat: daruma.song.Pattern, track: u64, from: u64) -> Optio
     .None
 }
 
-priv fn default_instrument() -> daruma.song.Instrument {
-    daruma.song.Instrument {
+priv fn default_instrument() -> darumaz.song.Instrument {
+    darumaz.song.Instrument {
         name: "Default",
         wave: "sine",
         attack: 0.005,
@@ -88,28 +98,35 @@ priv fn default_instrument() -> daruma.song.Instrument {
         res: 0.0,
         fm_ratio: 2.0,
         fm_index: 0.5,
-        fx: Vec.new<daruma.song.FilterSpec>(),
+        fx: Vec.new<darumaz.song.FilterSpec>(),
     }
 }
 
 /// Rows past the start of `row` on `track`, from its micro offset and swing.
-priv fn row_offset_rows(s: daruma.song.Song, pat: daruma.song.Pattern, track: u64, row: u64, speed: u64) -> f64 {
+priv fn row_offset_rows(s: darumaz.song.Song, pat: darumaz.song.Pattern, track: u64, row: u64, speed: u64) -> f64 {
     let sp = if speed < 1 { 1 } else { speed }
-    let line = pat.rows.get_cloned(row) ?? Vec.new<daruma.song.Cell>()
-    let cell = line.get_cloned(track) ?? daruma.song.empty_cell()
-    let at = daruma.song.cell_at_ticks(s, cell)
-    (at + daruma.song.swing_ticks(s, track, row)) / sp.to_f64()
+    let line = pat.rows.get_cloned(row) ?? Vec.new<darumaz.song.Cell>()
+    let cell = line.get_cloned(track) ?? darumaz.song.empty_cell()
+    let at = darumaz.song.cell_at_ticks(s, cell)
+    (at + darumaz.song.swing_ticks(s, track, row)) / sp.to_f64()
+}
+
+// Deterministic roll for a duplicated attack, so the renderer, MIDI export
+// and host script always agree on which repeats fire.
+priv fn dup_roll(pi: u64, row: u64, track: u64, n: u64) -> f64 {
+    let h = (pi * 374761393 + row * 668265263 + track * 2246822519 + n * 3266489917) % 1000003
+    h.to_f64() / 1000003.0
 }
 
 /// Every note-on the order plays, in row and track order (each track keeps its
 /// own swing and micro offset). Each chord voice is its own event; muted
 /// tracks are skipped, and any soloed track silences the rest.
-pub fn events(s: daruma.song.Song) -> Vec<Event> {
+pub fn events(s: darumaz.song.Song) -> Vec<Event> {
     let out = Vec.new<Event>()
-    let order = daruma.song.play_order(s)
+    let order = darumaz.song.play_order(s)
     let speed = if s.speed < 1 { 1 } else { s.speed }
     // Start time of every order row, following the tempo lane.
-    let row_start = daruma.song.row_times(s)
+    let row_start = darumaz.song.row_times(s)
     let ntracks = s.tracks.len()
     let any_solo = false
     let ti: u64 = 0
@@ -135,10 +152,10 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
             let nrows = s.patterns[pi].rows.len()
             let r: u64 = 0
             while r < nrows {
-                let line = s.patterns[pi].rows.get_cloned(r) ?? Vec.new<daruma.song.Cell>()
+                let line = s.patterns[pi].rows.get_cloned(r) ?? Vec.new<darumaz.song.Cell>()
                 let tr: u64 = 0
                 while tr < ntracks {
-                    let cell = line.get_cloned(tr) ?? daruma.song.empty_cell()
+                    let cell = line.get_cloned(tr) ?? darumaz.song.empty_cell()
                     if cell.inst is .Some(inst) {
                         if tr < inst_run.len() {
                             inst_run[tr] = inst
@@ -156,7 +173,8 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                             vol_run[tr] = clamped / 64.0
                         }
                     }
-                    let active = !s.tracks[tr].mute && (!any_solo || s.tracks[tr].solo)
+                    let solo_safe = darumaz.song.raw_bool_at(s, "tracks", tr, "soloSafe", false)
+                    let active = !s.tracks[tr].mute && (!any_solo || s.tracks[tr].solo || solo_safe)
                     if active && tr < inst_run.len() {
                         if cell.note is .Some(note) {
                             if note >= 0.0 {
@@ -167,13 +185,13 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                                 }
                                 let ins = s.instruments.get_cloned(inst_idx) ?? default_instrument()
                                 let abs_row = slot_row + r
-                                let at_base = daruma.song.cell_at_ticks(s, cell) + daruma.song.swing_ticks(s, tr, r)
+                                let at_base = darumaz.song.cell_at_ticks(s, cell) + darumaz.song.swing_ticks(s, tr, r)
                                 let start_pos = abs_row.to_f64() + at_base / speed.to_f64()
-                                let start = daruma.song.time_at_pos(s, row_start, start_pos)
+                                let start = darumaz.song.time_at_pos(s, row_start, start_pos)
                                 let gate: f64 = if cell.len is .Some(len) {
                                     let ticks = if len < 1 { 1 } else { len }
                                     let end_pos = start_pos + ticks.to_f64() / speed.to_f64()
-                                    let end_t = daruma.song.time_at_pos(s, row_start, end_pos)
+                                    let end_t = darumaz.song.time_at_pos(s, row_start, end_pos)
                                     if end_t > start { end_t - start } else { 0.0 }
                                 } else {
                                     // Untagged notes release at the next event on
@@ -199,7 +217,7 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                                         }
                                     }
                                     let end_t = if next_pos is .Some(np) {
-                                        daruma.song.time_at_pos(s, row_start, np)
+                                        darumaz.song.time_at_pos(s, row_start, np)
                                     } else {
                                         row_start.get_cloned(row_start.len() - 1) ?? start
                                     }
@@ -208,30 +226,89 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
                                 let vel = vol_run.get_cloned(tr) ?? 0.8
                                 let send_amp = vel * s.tracks[tr].gain
                                 let amp = send_amp * ins.gain * s.master
-                                let notes = daruma.song.cell_notes(cell)
-                                let vi: u64 = 0
-                                while vi < notes.len() {
-                                    let degree = notes.get_cloned(vi) ?? 0.0
-                                    out.push(Event {
-                                        start,
-                                        gate,
-                                        degree,
-                                        track: tr,
-                                        wave: ins.wave.clone(),
-                                        attack: ins.attack,
-                                        decay: ins.decay,
-                                        sustain: ins.sustain,
-                                        release: ins.release,
-                                        cutoff: ins.cutoff,
-                                        res: ins.res,
-                                        fm_ratio: ins.fm_ratio,
-                                        fm_index: ins.fm_index,
-                                        stages: ins.fx.clone(),
-                                        amp,
-                                        send_amp,
-                                        pan: if cell.inst is .Some(_) { ins.pan } else { track_pan(s.tracks[tr], ins.pan) },
-                                    })
-                                    vi += 1
+                                let notes = darumaz.song.cell_notes(cell)
+                                let mono = darumaz.song.instrument_param_value(s.clone(), inst_idx, 29) > 0.5
+                                let inst_glide = darumaz.song.instrument_param_value(s.clone(), inst_idx, 28)
+                                let glide_ticks = if cell.fx is .Some(fx) {
+                                    if fx.cmd == 3 {
+                                        if fx.val > 0 { fx.val.to_f64() } else { inst_glide }
+                                    } else {
+                                        inst_glide
+                                    }
+                                } else {
+                                    inst_glide
+                                }
+                                let fx_cmd_opt: Option<u64> = .None
+                                let fx_val_opt: Option<u64> = .None
+                                if cell.fx is .Some(fx) {
+                                    fx_cmd_opt = .Some(fx.cmd)
+                                    fx_val_opt = .Some(fx.val)
+                                }
+                                let dup = darumaz.song.cell_dup(s.clone(), pi, r, tr)
+                                let attacks: u64 = if dup.count > 0 { dup.count + 1 } else { 1 }
+                                let ai: u64 = 0
+                                while ai < attacks {
+                                    let mult = if ai == 0 { 1.0 } else { std.f64.pow(dup.vel, ai.to_f64()) }
+                                    let fire = if ai == 0 || dup.chance >= 1.0 {
+                                        true
+                                    } else if dup.chance <= 0.0 {
+                                        false
+                                    } else {
+                                        dup_roll(pi, r, tr, ai) < dup.chance
+                                    }
+                                    if fire {
+                                        let d_ticks = at_base + ai.to_f64() * dup.time.to_f64()
+                                        let d_pos = abs_row.to_f64() + d_ticks / speed.to_f64()
+                                        let d_start = darumaz.song.time_at_pos(s, row_start, d_pos)
+                                        let d_gate: f64 = if cell.len is .Some(len) {
+                                            let ticks = if len < 1 { 1 } else { len }
+                                            let end_t = darumaz.song.time_at_pos(s, row_start, d_pos + ticks.to_f64() / speed.to_f64())
+                                            if end_t > d_start { end_t - d_start } else { 0.0 }
+                                        } else {
+                                            gate
+                                        }
+                                        let d_vel = vel * mult
+                                        let d_send = send_amp * mult
+                                        let d_amp = amp * mult
+                                        let shift = ai.to_i64() * dup.pitch
+                                        let glide_end_pos = d_pos + glide_ticks / speed.to_f64()
+                                        let glide_end = darumaz.song.time_at_pos(s, row_start, glide_end_pos)
+                                        let glide_s = if glide_end > d_start { glide_end - d_start } else { 0.0 }
+                                        // A mono instrument keeps the newest chord voice,
+                                        // as the host's one-voice limit does.
+                                        let vi = if mono && notes.len() > 1 { notes.len() - 1 } else { 0 }
+                                        while vi < notes.len() {
+                                            let base_deg = notes.get_cloned(vi) ?? 0.0
+                                            let shifted = base_deg + shift.to_f64()
+                                            let degree = if shifted < 0.0 { 0.0 } else { shifted }
+                                            out.push(Event {
+                                                start: d_start,
+                                                gate: d_gate,
+                                                degree,
+                                                track: tr,
+                                                inst: inst_idx,
+                                                vel: d_vel,
+                                                wave: ins.wave.clone(),
+                                                attack: ins.attack,
+                                                decay: ins.decay,
+                                                sustain: ins.sustain,
+                                                release: ins.release,
+                                                cutoff: ins.cutoff,
+                                                res: ins.res,
+                                                fm_ratio: ins.fm_ratio,
+                                                fm_index: ins.fm_index,
+                                                stages: ins.fx.clone(),
+                                                glide: glide_s,
+                                                amp: d_amp,
+                                                send_amp: d_send,
+                                                pan: if cell.inst is .Some(_) { ins.pan } else { track_pan(s.tracks[tr], ins.pan) },
+                                                fx_cmd: fx_cmd_opt,
+                                                fx_val: fx_val_opt,
+                                            })
+                                            vi += 1
+                                        }
+                                    }
+                                    ai += 1
                                 }
                             }
                         }
@@ -247,7 +324,7 @@ pub fn events(s: daruma.song.Song) -> Vec<Event> {
     out
 }
 
-priv fn track_pan(track: daruma.song.Track, inst_pan: f64) -> f64 {
+priv fn track_pan(track: darumaz.song.Track, inst_pan: f64) -> f64 {
     // The instrument carries its own pan; the track pan is its centre when the
     // instrument leaves it at 0.5.
     if std.f64.abs(inst_pan - 0.5) < 0.0001 {
@@ -449,7 +526,7 @@ priv fn fclamp(x: f64, lo: f64, hi: f64) -> f64 {
 
 /// Build the filter state for one note from an insert or return stage. The
 /// keytrack follows the note, 440 Hz being 1:1, like the app's stage.
-priv fn stage_new(spec: daruma.song.FilterSpec, sr: f64, hz: f64) -> StageState {
+priv fn stage_new(spec: darumaz.song.FilterSpec, sr: f64, hz: f64) -> StageState {
     let track = fclamp(spec.track, 0.0, 2.0)
     let key = if track != 0.0 {
         std.f64.pow(std.f64.max(hz, 20.0) / 440.0, track)
@@ -576,7 +653,7 @@ priv fn stage_process(mut st: StageState, x: f64) -> f64 {
     }
 }
 
-priv fn max_release(s: daruma.song.Song) -> f64 {
+priv fn max_release(s: darumaz.song.Song) -> f64 {
     let out: f64 = 0.0
     let i: u64 = 0
     while i < s.instruments.len() {
@@ -591,8 +668,8 @@ priv fn max_release(s: daruma.song.Song) -> f64 {
 
 /// Mix the song into stereo buffers. `max_seconds` > 0 renders that many
 /// seconds for a preview; 0 renders the whole order plus the release tail.
-pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
-    let total = daruma.song.order_seconds(s)
+pub fn mix(s: darumaz.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
+    let total = darumaz.song.order_seconds(s)
     let body = if max_seconds > 0.0 && max_seconds < total {
         max_seconds
     } else {
@@ -646,7 +723,7 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
         st_list.clear()
         let start_f = std.f64.round(list[ei].start * sr).to_u64()
         if start_f < frames {
-            let hz = daruma.tuning.hz_of(s.tuning, list[ei].degree)
+            let hz = darumaz.tuning.hz_of(s.tuning, list[ei].degree)
             let pan = fclamp(list[ei].pan, 0.0, 1.0)
             let angle = pan * 0.5 * std.f64.PI
             let lg = list[ei].amp * std.f64.cos(angle)
@@ -688,7 +765,7 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
             let nstate: u64 = ((ei % 1000003) * 2654435761 + 12345) % 4294967296
             let si0: u64 = 0
             while si0 < list[ei].stages.len() {
-                let spec = list[ei].stages.get_cloned(si0) ?? daruma.song.default_filter()
+                let spec = list[ei].stages.get_cloned(si0) ?? darumaz.song.default_filter()
                 st_list.push(stage_new(spec, sr, hz))
                 si0 += 1
             }
@@ -724,7 +801,7 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
                     let sig: f64 = dc
                     let si2: u64 = 0
                     while si2 < st_list.len() {
-                        let st0 = st_list.get_cloned(si2) ?? stage_new(daruma.song.default_filter(), sr, hz)
+                        let st0 = st_list.get_cloned(si2) ?? stage_new(darumaz.song.default_filter(), sr, hz)
                         let y0 = stage_process(mut st0, sig)
                         st_list[si2] = st0
                         sig = y0
@@ -757,14 +834,14 @@ pub fn mix(s: daruma.song.Song, max_seconds: f64) -> (Vec<f64>, Vec<f64>) {
     // Return buses: summed sends, one filter stage, then gain, pan and master.
     let rr: u64 = 0
     while rr < nr {
-        let bus = s.returns.get_cloned(rr) ?? daruma.song.default_return(rr)
+        let bus = s.returns.get_cloned(rr) ?? darumaz.song.default_return(rr)
         let used = send_used.get_cloned(rr) ?? false
         if used && bus.gain > 0.0001 {
             let rpan = fclamp(bus.pan, 0.0, 1.0)
             let rangle = rpan * 0.5 * std.f64.PI
             let rgl = std.f64.cos(rangle)
             let rgr = std.f64.sin(rangle)
-            let spec = daruma.song.FilterSpec {
+            let spec = darumaz.song.FilterSpec {
                 kind: bus.kind,
                 cutoff: bus.cutoff,
                 res: bus.res,
@@ -859,7 +936,7 @@ pub fn wav_bytes(left: Vec<f64>, right: Vec<f64>, sample_rate: u64) -> Vec<u8> {
 }
 
 /// Render a song to a WAV file's bytes.
-pub fn render(s: daruma.song.Song, max_seconds: f64) -> Vec<u8> {
+pub fn render(s: darumaz.song.Song, max_seconds: f64) -> Vec<u8> {
     let pair = mix(s, max_seconds)
     wav_bytes(pair.0, pair.1, SAMPLE_RATE)
 }
@@ -897,14 +974,14 @@ test "ADSR envelope" {
 }
 
 test "demo song events follow the tracker timing" {
-    let s = daruma.song.demo(12)
+    let s = darumaz.song.demo(12)
     let list = events(s)
     // Order A A B A: each pattern has 4 bass notes, 3 + 3 chord voices and 8
     // Snail Keys notes.
     assert list.len() == 72
     assert list[0].start == 0.0
     // 120 bpm, speed 6: a row is 0.125 s; the bass holds until row 4 (0.5 s).
-    let rs = daruma.song.row_seconds(s)
+    let rs = darumaz.song.row_seconds(s)
     assert rs == 0.125
     assert std.f64.abs(list[0].gate - 0.5) < 0.001
     assert list[0].wave == "saw"
@@ -925,7 +1002,7 @@ test "demo song events follow the tracker timing" {
 }
 
 test "wav header and data size" {
-    let s = daruma.song.demo(12)
+    let s = darumaz.song.demo(12)
     let bytes = render(s, 0.3)
     // 0.3 s at 44100 Hz = 13230 frames, 4 bytes each, plus the 44-byte header.
     assert bytes.len() == 44 + 13230 * 4
@@ -952,7 +1029,7 @@ test "wav header and data size" {
 }
 
 test "a full demo render covers the order plus the release tail" {
-    let s = daruma.song.demo(12)
+    let s = darumaz.song.demo(12)
     // 64 rows at 0.125 s = 8.0 s, plus the 0.2 s pad release tail.
     let bytes = render(s, 0.0)
     let frames = (bytes.len() - 44) / 4
@@ -962,7 +1039,7 @@ test "a full demo render covers the order plus the release tail" {
 }
 
 test "muted and soloed tracks shape the mix" {
-    let s = daruma.song.demo(12)
+    let s = darumaz.song.demo(12)
     let all = events(s).len()
     s.tracks[0].mute = true
     assert events(s).len() == all - 16
@@ -972,9 +1049,33 @@ test "muted and soloed tracks shape the mix" {
     assert events(s).len() == 24
 }
 
+test "solo-safe tracks stay audible under a solo" {
+    let json = r#"{
+      "title":"SoloSafe","bpm":120,"speed":6,"masterGain":0.8,
+      "tuning":{"name":"12-EDO","type":"edo","divisions":12,"periodCents":1200,"rootHz":16.351597831287414,"steps":null},
+      "tracks":[
+        {"name":"A","gain":0.9,"pan":0.5,"mute":false,"solo":true},
+        {"name":"B","gain":0.9,"pan":0.5,"mute":false,"solo":false,"soloSafe":true},
+        {"name":"C","gain":0.9,"pan":0.5,"mute":false,"solo":false}
+      ],
+      "instruments":[{"name":"S","wave":"sine","attack":0.005,"decay":0.1,"sustain":0.7,"release":0.1,"gain":0.5,"pan":0.5}],
+      "patterns":[{"name":"P","lines":1,"rows":[[
+        {"note":48,"inst":0,"len":6},
+        {"note":50,"inst":0,"len":6},
+        {"note":52,"inst":0,"len":6}
+      ]]}],
+      "order":[0]
+    }"#
+    let s = darumaz.song.from_drmi(json)?
+    let list = events(s)
+    assert list.len() == 2
+    assert list[0].track == 0
+    assert list[1].track == 1
+}
+
 test "untagged note holds across order slots" {
     let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64}],[]]},{\"name\":\"Q\",\"lines\":2,\"rows\":[[],[]]}],\"order\":[0,1]}"
-    let s = daruma.song.from_drmi(json)?
+    let s = darumaz.song.from_drmi(json)?
     let list = events(s)
     assert list.len() == 1
     // The note starts at row 0 and holds to the end of the order: 4 rows.
@@ -983,7 +1084,7 @@ test "untagged note holds across order slots" {
 
 test "swing, tempo lane and micro offsets shape events" {
     let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"swing\":0.5,\"tempoLane\":[{\"row\":0,\"bpm\":120},{\"row\":4,\"bpm\":60}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false},{\"name\":\"B\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"swing\":0.75}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":6,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"at\":2},{}],[{},{\"note\":50,\"inst\":0,\"vol\":64,\"len\":3}],[{\"note\":52,\"inst\":0,\"vol\":64},{}],[],[],[]]}],\"order\":[0]}"
-    let s = daruma.song.from_drmi(json)?
+    let s = darumaz.song.from_drmi(json)?
     let list = events(s)
     assert list.len() == 3
     // Track A row 0: 2 ticks of micro time = 1/3 row, at 0.125 s per row.
@@ -998,14 +1099,14 @@ test "swing, tempo lane and micro offsets shape events" {
     // rows 4-5 at 60 bpm take 0.25 s each, so the order lasts 1.0 s.
     assert std.f64.abs(list[2].start - 0.25) < 0.000001
     assert std.f64.abs(list[2].gate - 0.75) < 0.000001
-    assert std.f64.abs(daruma.song.order_seconds(s) - 1.0) < 0.000001
+    assert std.f64.abs(darumaz.song.order_seconds(s) - 1.0) < 0.000001
 }
 
 test "voice filter darkens a bright wave" {
     let json = "{\"title\":\"F\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
-    let open = daruma.song.from_drmi(json)?
+    let open = darumaz.song.from_drmi(json)?
     let bright = mix(open, 0.25)
-    let dark_song = daruma.song.from_drmi(json.replace("\"cutoff\":16000", "\"cutoff\":250"))?
+    let dark_song = darumaz.song.from_drmi(json.replace("\"cutoff\":16000", "\"cutoff\":250"))?
     let dark = mix(dark_song, 0.25)
     let eb = channel_rms(bright.0)
     let ed = channel_rms(dark.0)
@@ -1016,24 +1117,24 @@ test "voice filter darkens a bright wave" {
 
 test "filtermangler insert and sends reach the mix" {
     let base = "{\"title\":\"X\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0,0,0,0]}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"returns\":[{\"name\":\"Room\",\"gain\":1,\"pan\":0.5,\"type\":\"lowpass\",\"cutoff\":20000,\"res\":0.1}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
-    let dry_song = daruma.song.from_drmi(base)?
+    let dry_song = darumaz.song.from_drmi(base)?
     let dry = mix(dry_song, 0.25)
     let dry_rms = channel_rms(dry.0)
     // A lowpass filtermangler insert darkens the voice like a closed voice filter.
     let fx_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"active\":true,\"type\":\"lowpass\",\"cutoff\":250,\"res\":0,\"mix\":1}]}")
-    let fx_song = daruma.song.from_drmi(fx_json)?
+    let fx_song = darumaz.song.from_drmi(fx_json)?
     let fx_mix = mix(fx_song, 0.25)
     assert fx_song.instruments[0].fx.len() == 1
     assert channel_rms(fx_mix.0) < dry_rms * 0.8
     // A post-fader send feeds the return bus, so the mix gets louder.
     let wet_json = base.replace("\"sends\":[0,0,0,0]", "\"sends\":[0.6,0,0,0]")
-    let wet_song = daruma.song.from_drmi(wet_json)?
+    let wet_song = darumaz.song.from_drmi(wet_json)?
     let wet = mix(wet_song, 0.25)
     let wet_rms = channel_rms(wet.0)
     assert wet_rms > dry_rms * 1.05
     // The return's own lowpass shapes the wet path: closing it removes most of the send.
     let closed_json = wet_json.replace("\"cutoff\":20000", "\"cutoff\":80")
-    let closed_song = daruma.song.from_drmi(closed_json)?
+    let closed_song = darumaz.song.from_drmi(closed_json)?
     let closed = mix(closed_song, 0.25)
     let closed_rms = channel_rms(closed.0)
     assert closed_rms < wet_rms * 0.99
@@ -1041,23 +1142,23 @@ test "filtermangler insert and sends reach the mix" {
     // A highpass filtermangler and a fully wet-filtered stage (mix 0) behave
     // like the app: the first thins a low note, the second passes it untouched.
     let hp_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"highpass\",\"cutoff\":4000,\"res\":0,\"mix\":1}]}")
-    let hp_song = daruma.song.from_drmi(hp_json)?
+    let hp_song = darumaz.song.from_drmi(hp_json)?
     let hp_mix = mix(hp_song, 0.25)
     assert channel_rms(hp_mix.0) < dry_rms * 0.8
     let mix0_json = base.replace("\"cutoff\":16000,\"res\":0}", "\"cutoff\":16000,\"res\":0,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"lowpass\",\"cutoff\":250,\"res\":0,\"mix\":0}]}")
-    let mix0_song = daruma.song.from_drmi(mix0_json)?
+    let mix0_song = darumaz.song.from_drmi(mix0_json)?
     let mix0 = mix(mix0_song, 0.25)
     assert std.f64.abs(channel_rms(mix0.0) - dry_rms) < 0.000001
 }
 
 test "return level tracks master gain once" {
     let base = "{\"title\":\"M\",\"bpm\":120,\"speed\":6,\"masterGain\":1,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0.6,0,0,0]}],\"instruments\":[{\"name\":\"S\",\"wave\":\"saw\",\"attack\":0.002,\"decay\":0.05,\"sustain\":0.8,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"cutoff\":16000,\"res\":0}],\"returns\":[{\"name\":\"Room\",\"gain\":1,\"pan\":0.5,\"type\":\"lowpass\",\"cutoff\":20000,\"res\":0.1}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":60,\"inst\":0,\"vol\":64,\"len\":24}],[],[],[]]}],\"order\":[0]}"
-    let loud_song = daruma.song.from_drmi(base)?
+    let loud_song = darumaz.song.from_drmi(base)?
     let loud = mix(loud_song, 0.25)
-    let quiet_song = daruma.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5"))?
+    let quiet_song = darumaz.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5"))?
     let quiet = mix(quiet_song, 0.25)
-    let loud_dry = mix(daruma.song.from_drmi(base.replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
-    let quiet_dry = mix(daruma.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5").replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
+    let loud_dry = mix(darumaz.song.from_drmi(base.replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
+    let quiet_dry = mix(darumaz.song.from_drmi(base.replace("\"masterGain\":1", "\"masterGain\":0.5").replace("\"sends\":[0.6,0,0,0]", "\"sends\":[0,0,0,0]"))?, 0.25)
     let loud_ratio = channel_rms(loud.0) / channel_rms(loud_dry.0)
     let quiet_ratio = channel_rms(quiet.0) / channel_rms(quiet_dry.0)
     // Master halves the dry mix and each return alike: the wet/dry ratio holds.
@@ -1069,9 +1170,9 @@ test "noise, fm and super waves render sound" {
     let json = "{\"title\":\"W\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"N\",\"wave\":\"noise\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0,\"release\":0.05,\"gain\":0.5,\"pan\":0.5},{\"name\":\"F\",\"wave\":\"fm\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.4,\"pan\":0.5,\"fmRatio\":3.5,\"fmIndex\":0.7},{\"name\":\"U\",\"wave\":\"super\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.3,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"len\":6},{\"note\":48,\"inst\":1,\"vol\":64,\"len\":6},{\"note\":48,\"inst\":2,\"vol\":64,\"len\":6}],[]]}],\"order\":[0]}"
     // Each wave on its own: the template plays a sine, replaced wave by wave.
     let template = "{\"title\":\"W\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"N\",\"wave\":\"sine\",\"attack\":0.001,\"decay\":0.05,\"sustain\":0.5,\"release\":0.05,\"gain\":0.5,\"pan\":0.5,\"fmRatio\":3.5,\"fmIndex\":0.7}],\"patterns\":[{\"name\":\"P\",\"lines\":2,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64,\"len\":6}],[]]}],\"order\":[0]}"
-    let noise = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"noise\""))?, 0.2)
-    let fm = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"fm\""))?, 0.2)
-    let sup = mix(daruma.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"super\""))?, 0.2)
+    let noise = mix(darumaz.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"noise\""))?, 0.2)
+    let fm = mix(darumaz.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"fm\""))?, 0.2)
+    let sup = mix(darumaz.song.from_drmi(template.replace("\"wave\":\"sine\"", "\"wave\":\"super\""))?, 0.2)
     assert channel_rms(noise.0) > 0.01
     assert channel_rms(fm.0) > 0.01
     assert channel_rms(sup.0) > 0.01
@@ -1083,14 +1184,14 @@ test "noise, fm and super waves render sound" {
         di += 1
     }
     assert diff > 0.1
-    let s = daruma.song.from_drmi(json)?
+    let s = darumaz.song.from_drmi(json)?
     let bytes = render(s, 0.2)
     assert bytes.len() == 44 + 8820 * 4
 }
 
 test "parsed drmi renders" {
     let json = "{\"title\":\"T\",\"bpm\":120,\"speed\":6,\"masterGain\":0.8,\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false}],\"instruments\":[{\"name\":\"S\",\"wave\":\"sine\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.7,\"release\":0.1,\"gain\":0.5,\"pan\":0.5}],\"patterns\":[{\"name\":\"P\",\"lines\":4,\"rows\":[[{\"note\":48,\"inst\":0,\"vol\":64}],[],[],[]]}],\"order\":[0]}"
-    let s = daruma.song.from_drmi(json)?
+    let s = darumaz.song.from_drmi(json)?
     let list = events(s)
     assert list.len() == 1
     let e = list.get_cloned(0) ?? list[0].clone()

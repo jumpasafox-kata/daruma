@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Daruma without an Apple Developer ID.
+# Build Daruma Tauri without an Apple Developer ID.
 #
 # This builds only the .app (not Tauri's DMG), then wraps it in the brand-controlled
 # DMG. The image ad-hoc signs the staged app and adds a Daruma-only quarantine
@@ -40,9 +40,9 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
 fi
 
 if [ "$ARCH" = "universal" ]; then
-  APP="$ROOT/src-tauri/target/universal-apple-darwin/release/bundle/macos/Daruma.app"
+  APP="$ROOT/src-tauri/target/universal-apple-darwin/release/bundle/macos/Daruma Tauri.app"
 else
-  APP="$ROOT/src-tauri/target/release/bundle/macos/Daruma.app"
+  APP="$ROOT/src-tauri/target/release/bundle/macos/Daruma Tauri.app"
 fi
 if [ ! -d "$APP" ]; then
   echo "missing $APP; build it first (ARCH=$ARCH)" >&2

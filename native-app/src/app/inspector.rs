@@ -1153,7 +1153,7 @@ impl NativeApp {
             });
             ui.label(RichText::new(&id).monospace().size(9.5).color(pal().dim_2));
             let note = if crashed {
-                "This plugin crashed the audio host earlier and stays unloaded until Daruma restarts. Pick another sound, or reload the project later."
+                "This plugin crashed the audio host earlier and stays unloaded until Daruma Rusty restarts. Pick another sound, or reload the project later."
             } else {
                 "The plugin renders this instrument. The internal synth, envelope and voice filter are not in the signal path; hosted effects on the FX tab still apply."
             };
@@ -1601,7 +1601,7 @@ impl NativeApp {
                         };
                         ui.label(RichText::new(sub).size(10.5).color(pal().dim));
                         let note = if crashed {
-                            "This plugin crashed the audio host earlier and stays unloaded until Daruma restarts — remove it, or reload the project later.".to_string()
+                            "This plugin crashed the audio host earlier and stays unloaded until Daruma Rusty restarts — remove it, or reload the project later.".to_string()
                         } else if off {
                             "Deactivated: unloaded from the audio host, so it costs no CPU and adds no latency. Its settings and automation stay — activate it to hear it again.".to_string()
                         } else {

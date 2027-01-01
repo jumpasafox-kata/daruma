@@ -1,0 +1,924 @@
+namespace darumaz.scroll;
+
+// Pure geometry and edit planning for the vertical Piano Scroll. The UI
+// paints and dispatches these results; tests exercise them without a window.
+
+@derive(Copy, Eq)
+pub struct Sel {
+    pub row: u64
+    pub track: u64
+    pub degree: i64
+}
+
+@derive(Copy)
+pub struct Bar {
+    pub track: u64
+    pub degree: i64
+    pub row: u64,
+    pub start: f64,
+    pub end: f64,
+}
+
+pub struct EditResult {
+    pub song: darumaz.song.Song,
+    pub changed: bool,
+    pub msg: str,
+}
+
+fn unchanged(s: darumaz.song.Song, msg: str) -> EditResult {
+    EditResult { song: s.clone(), changed: false, msg: msg.clone() }
+}
+
+fn pat_lines(s: darumaz.song.Song, p: u64) -> u64 {
+    if p >= s.patterns.len() {
+        return 0
+    }
+    let pat = s.patterns.get_cloned(p) ?? s.patterns[0].clone()
+    if pat.lines > 0 { pat.lines } else { pat.rows.len() }
+}
+
+pub fn speed(s: darumaz.song.Song) -> f64 {
+    if s.speed < 1 { 1.0 } else { s.speed.to_f64() }
+}
+
+pub fn start_of_row(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> f64 {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    let sp = speed(s.clone())
+    row.to_f64() + (darumaz.song.cell_at_ticks(s.clone(), cell) + darumaz.song.swing_ticks(s, track, row)) / sp
+}
+
+pub fn next_event_row(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> u64 {
+    let lines = pat_lines(s.clone(), p)
+    let r = row + 1
+    while r < lines {
+        let c = darumaz.song.cell_at(s.clone(), p, r, track)
+        if c.note is .Some(_) {
+            return r
+        }
+        r += 1
+    }
+    lines
+}
+
+pub fn bar_end_at(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> f64 {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    let sp = speed(s.clone())
+    let start = start_of_row(s.clone(), p, track, row)
+    if cell.len is .Some(l) {
+        let len = if l < 1 { 1 } else { l }
+        return start + len.to_f64() / sp
+    }
+    let nx = next_event_row(s.clone(), p, track, row)
+    let lines = pat_lines(s, p)
+    if nx < lines {
+        start_of_row(s.clone(), p, track, nx)
+    } else {
+        lines.to_f64()
+    }
+}
+
+/// The gate of a cell that relies on the tracker sustain rule, in ticks.
+pub fn bar_hold(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> Option<i64> {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    if darumaz.song.cell_notes(cell.clone()).len() == 0 || cell.len is .Some(_) {
+        return .None
+    }
+    let start = start_of_row(s.clone(), p, track, row)
+    let len = std.f64.round((bar_end_at(s.clone(), p, track, row) - start) * speed(s)).to_i64()
+    if len < 1 { .None } else { .Some(len) }
+}
+
+/// The event just before `row` whose end must shrink so the new event can
+/// sound, skipping one row (`skip`, or -1 for none).
+pub fn gate_before_row(s: darumaz.song.Song, p: u64, track: u64, row: u64, skip: i64) -> Option<(u64, i64)> {
+    if row == 0 {
+        return .None
+    }
+    let r = row.to_i64() - 1
+    while r >= 0 {
+        if r == skip {
+            r -= 1
+        } else {
+            let c = darumaz.song.cell_at(s.clone(), p, r.to_u64(), track)
+            if c.note is .Some(_) {
+                if darumaz.song.cell_notes(c.clone()).len() > 0 {
+                    if bar_hold(s.clone(), p, track, r.to_u64()) is .Some(len) {
+                        return .Some((r.to_u64(), len))
+                    }
+                }
+                return .None
+            }
+            r -= 1
+        }
+    }
+    .None
+}
+
+pub fn gate_before_add(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> Option<(u64, i64)> {
+    let c = darumaz.song.cell_at(s, p, row, track)
+    if darumaz.song.cell_notes(c).len() > 0 {
+        return .None
+    }
+    gate_before_row(s, p, track, row, -1)
+}
+
+/// The source event that must shrink to make an attack at `row` sound.
+pub fn retrigger_gate(s: darumaz.song.Song, p: u64, track: u64, source_row: u64, row: u64) -> Option<(u64, i64)> {
+    if row <= source_row {
+        return .None
+    }
+    let c = darumaz.song.cell_at(s.clone(), p, source_row, track)
+    if darumaz.song.cell_notes(c.clone()).len() == 0 {
+        return .None
+    }
+    let old: i64 = if c.len is .Some(l) { l } else { return .None }
+    let delta = (start_of_row(s.clone(), p, track, row) - start_of_row(s.clone(), p, track, source_row)) * speed(s)
+    let len = std.f64.round(delta).to_i64()
+    if len < 1 || len >= old { .None } else { .Some((source_row, len)) }
+}
+
+fn write_cell(s: darumaz.song.Song, p: u64, row: u64, track: u64, cell: darumaz.song.Cell) -> darumaz.song.Song {
+    let out = s.clone()
+    if p < out.patterns.len() {
+        let pat = out.patterns.get_cloned(p) ?? out.patterns[0].clone()
+        let rows = pat.rows.clone()
+        darumaz.song.put_cell(mut rows, row, track, cell)
+        out.patterns[p] = darumaz.song.Pattern { name: pat.name.clone(), lines: pat.lines, rows: rows }
+    }
+    out
+}
+
+pub fn set_len_raw(s: darumaz.song.Song, p: u64, track: u64, row: u64, len: Option<i64>) -> darumaz.song.Song {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    cell.len = len
+    write_cell(s, p, row, track, cell)
+}
+
+
+
+/// Write a cell keeping its lane values, note list, timing, instrument and gate.
+pub fn notes_i(cell: darumaz.song.Cell) -> Vec<i64> {
+    let ns = darumaz.song.cell_notes(cell)
+    let out = Vec.new<i64>()
+    let i: u64 = 0
+    while i < ns.len() {
+        out.push(std.f64.round(ns.get_cloned(i) ?? 0.0).to_i64())
+        i += 1
+    }
+    out
+}
+
+fn degrees_to_notes(degrees: Vec<i64>) -> Vec<f64> {
+    let sorted = Vec.new<i64>()
+    let i: u64 = 0
+    while i < degrees.len() {
+        let d = degrees.get_cloned(i) ?? -1
+        if d >= 0 {
+            let dup = false
+            let j: u64 = 0
+            while j < sorted.len() {
+                if (sorted.get_cloned(j) ?? -1) == d { dup = true }
+                j += 1
+            }
+            if !dup { sorted.push(d) }
+        }
+        i += 1
+    }
+    let a: u64 = 1
+    while a < sorted.len() {
+        let key = sorted.get_cloned(a) ?? 0
+        let b = a.to_i64() - 1
+        let j = b
+        while j >= 0 {
+            let prev = sorted.get_cloned(j.to_u64()) ?? 0
+            if prev > key {
+                sorted[(j + 1).to_u64()] = prev
+                j -= 1
+            } else {
+                break
+            }
+        }
+        sorted[(j + 1).to_u64()] = key
+        a += 1
+    }
+    let out = Vec.new<f64>()
+    let k: u64 = 0
+    while k < sorted.len() && k < darumaz.chords.MAX_VOICES {
+        out.push((sorted.get_cloned(k) ?? 0).to_f64())
+        k += 1
+    }
+    out
+}
+
+fn ensure_voices(s: darumaz.song.Song, track: u64, needed: u64) -> (darumaz.song.Song, u64) {
+    let out = s.clone()
+    if track >= out.tracks.len() {
+        return (out, 0)
+    }
+    let old = out.tracks[track].voices
+    if needed <= old {
+        return (out, 0)
+    }
+    out.tracks[track].voices = needed
+    (out, needed - old)
+}
+
+fn contains_degree(cell: darumaz.song.Cell, degree: i64) -> bool {
+    let ns = darumaz.song.cell_notes(cell)
+    let i: u64 = 0
+    while i < ns.len() {
+        if std.f64.abs((ns.get_cloned(i) ?? 0.0) - degree.to_f64()) < 0.5 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn note_label(s: darumaz.song.Song, degree: i64) -> str {
+    darumaz.tuning.note_name(s.tuning.clone(), degree)
+}
+
+pub fn write_note(s: darumaz.song.Song, p: u64, track: u64, row: u64, degree: i64, inst: u64) -> EditResult {
+    write_note_with(s, p, track, row, degree, inst, true)
+}
+
+fn write_note_with(s: darumaz.song.Song, p: u64, track: u64, row: u64, degree: i64, inst: u64, use_gate: bool) -> EditResult {
+    let lines = pat_lines(s.clone(), p)
+    if p >= s.patterns.len() || track >= s.tracks.len() || degree < 0 || row >= lines {
+        return unchanged(s, "")
+    }
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    let existing = notes_i(cell.clone())
+    if contains_degree(cell.clone(), degree) {
+        let nm = note_label(s.clone(), degree)
+        return unchanged(s, "$nm already starts on row ${row + 1}")
+    }
+    let room = cell_capacity(s.clone(), track)
+    if existing.len() >= room {
+        return unchanged(s, "That cell is full (${room} voices)")
+    }
+    let had_notes = existing.len() > 0
+    let nm = note_label(s.clone(), degree)
+    let out = s.clone()
+    let held_note = ""
+    let gate_note = ""
+    if use_gate && !had_notes {
+        if gate_before_add(s.clone(), p, track, row) is .Some(h) {
+            out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            let hn = note_label(s.clone(), (notes_i(darumaz.song.cell_at(s.clone(), p, h.0, track)).get_cloned(0) ?? 0))
+            held_note = " · held $hn at row ${h.0 + 1} to ${h.1} ticks"
+        }
+    }
+    let next = cell.clone()
+    let notes = existing.clone()
+    notes.push(degree)
+    let gate: Option<i64> = if had_notes { cell.len } else { .None }
+    next = cell_with_notes_direct(cell.clone(), notes, gate, inst)
+    if !had_notes {
+        next.at = .None
+    }
+    out = write_cell(out, p, row, track, next)
+    let needed = voices_needed_at(out.clone(), p, track, row, existing.len() + 1)
+    let (voiced, grew) = ensure_voices(out, track, needed)
+    out = voiced
+    if grew > 0 {
+        gate_note = " · raised track to ${needed} voices"
+    }
+    EditResult { song: out, changed: true, msg: "Added $nm at row ${row + 1}${held_note}${gate_note}" }
+}
+
+fn cell_with_notes_direct(base: darumaz.song.Cell, degrees: Vec<i64>, gate: Option<i64>, inst: u64) -> darumaz.song.Cell {
+    let notes = degrees_to_notes(degrees)
+    let cell = base.clone()
+    if cell.inst is .None {
+        cell.inst = .Some(inst)
+    }
+    if notes.len() == 0 {
+        cell.note = .None
+        cell.chord = Vec.new<f64>()
+        cell.len = gate
+        return cell
+    }
+    cell.note = .Some(notes.get_cloned(0) ?? 0.0)
+    cell.chord = Vec.new<f64>()
+    let i: u64 = 1
+    while i < notes.len() {
+        cell.chord.push(notes.get_cloned(i) ?? 0.0)
+        i += 1
+    }
+    cell.len = gate
+    cell
+}
+
+fn voices_needed_at(s: darumaz.song.Song, p: u64, track: u64, row: u64, target_count: u64) -> u64 {
+    let sp = speed(s.clone())
+    let start = start_of_row(s.clone(), p, track, row)
+    let held: u64 = 0
+    let r = row.to_i64() - 1
+    while r >= 0 {
+        let c = darumaz.song.cell_at(s.clone(), p, r.to_u64(), track)
+        let ns = darumaz.song.cell_notes(c.clone())
+        if ns.len() > 0 {
+            if c.len is .Some(l) {
+                let at = start_of_row(s.clone(), p, track, r.to_u64())
+                if at + l.to_f64() / sp > start + 0.000000001 {
+                    held += ns.len()
+                }
+            }
+        }
+        r -= 1
+    }
+    let total = target_count + held
+    if total > darumaz.chords.MAX_VOICES { darumaz.chords.MAX_VOICES } else { total }
+}
+
+fn cell_capacity(s: darumaz.song.Song, track: u64) -> u64 {
+    if track >= s.tracks.len() {
+        return 0
+    }
+    let v = s.tracks[track].voices
+    let cap = if v < 1 { 1 } else { v }
+    if cap > darumaz.chords.MAX_VOICES { darumaz.chords.MAX_VOICES } else { cap }
+}
+
+fn default_gate(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> Option<i64> {
+    let lines = pat_lines(s.clone(), p)
+    let nx = next_event_row(s.clone(), p, track, row)
+    let end_row = if nx < lines { nx } else { lines }
+    let len = std.f64.round((end_row.to_f64() - start_of_row(s.clone(), p, track, row)) * speed(s)).to_i64()
+    if len < 1 { .None } else { .Some(len) }
+}
+
+pub fn add_attack(s: darumaz.song.Song, p: u64, track: u64, bar_row: u64, row: u64, degree: i64, inst: u64) -> EditResult {
+    if row <= bar_row {
+        return unchanged(s, "")
+    }
+    let lines = pat_lines(s.clone(), p)
+    if p >= s.patterns.len() || track >= s.tracks.len() || degree < 0 || row >= lines {
+        return unchanged(s, "")
+    }
+    let bar_cell = darumaz.song.cell_at(s.clone(), p, bar_row, track)
+    if !contains_degree(bar_cell.clone(), degree) {
+        return unchanged(s, "")
+    }
+    let target = darumaz.song.cell_at(s.clone(), p, row, track)
+    let existing = notes_i(target.clone())
+    if contains_degree(target.clone(), degree) {
+        let nm = note_label(s.clone(), degree)
+        return unchanged(s, "$nm already sounds on row ${row + 1}")
+    }
+    let room = cell_capacity(s.clone(), track)
+    if existing.len() >= room {
+        return unchanged(s, "That cell is full (${room} voices)")
+    }
+    let nm = note_label(s.clone(), degree)
+    let out = s.clone()
+    let gate_note = ""
+    if existing.len() == 0 {
+        let chord = darumaz.song.cell_notes(bar_cell.clone()).len() > 1
+        let held = bar_hold(s.clone(), p, track, bar_row)
+        let source: Option<(u64, i64)> = if chord {
+            if held is .Some(len) { .Some((bar_row, len)) } else { .None }
+        } else {
+            retrigger_gate(s.clone(), p, track, bar_row, row)
+        }
+        if source is .Some(h) {
+            out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            gate_note = " · held the bar to row ${row + 1}"
+        }
+        if gate_before_row(s.clone(), p, track, row, bar_row.to_i64()) is .Some(h) {
+            if h.0 > bar_row {
+                out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            }
+        }
+    }
+    let notes = existing.clone()
+    notes.push(degree)
+    let gate: Option<i64> = if existing.len() > 0 { target.len } else { .None }
+    let next = cell_with_notes_direct(target.clone(), notes, gate, inst)
+    if existing.len() == 0 {
+        next.at = .None
+    }
+    out = write_cell(out, p, row, track, next)
+    let needed = voices_needed_at(out.clone(), p, track, row, existing.len() + 1)
+    let (voiced, grew) = ensure_voices(out, track, needed)
+    out = voiced
+    if grew > 0 { gate_note = "$gate_note · raised track to ${needed} voices" }
+    EditResult { song: out, changed: true, msg: "Added attack $nm at row ${row + 1}${gate_note}" }
+}
+
+pub fn erase_gate(s: darumaz.song.Song, p: u64, track: u64, row: u64) -> EditResult {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    if cell.note is .Some(n) {
+        if n < 0.0 {
+            let out = cell.clone()
+            out.note = .None
+            out.chord = Vec.new<f64>()
+            out.len = .None
+            out.at = .None
+            let next_song = write_cell(s, p, row, track, out)
+            return EditResult { song: next_song, changed: true, msg: "Erased the gate at row ${row + 1} — undo to restore" }
+        }
+    }
+    unchanged(s, "")
+}
+
+/// Erase one voice. When the last voice leaves, the previous event grows back
+/// up to this row (gate_before_row), matching the tracker's sustain rule.
+pub fn erase_note(s: darumaz.song.Song, p: u64, track: u64, row: u64, degree: i64) -> EditResult {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    let existing = notes_i(cell.clone())
+    if !contains_degree(cell.clone(), degree) {
+        return unchanged(s, "")
+    }
+    let nm = note_label(s.clone(), degree)
+    let out = s.clone()
+    let gate_note = ""
+    if existing.len() == 1 {
+        if gate_before_row(s.clone(), p, track, row, -1) is .Some(h) {
+            out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            let hn = note_label(s.clone(), (notes_i(darumaz.song.cell_at(s.clone(), p, h.0, track)).get_cloned(0) ?? 0))
+            gate_note = " · held $hn at row ${h.0 + 1}"
+        }
+        let cleared = cell.clone()
+        cleared.note = .None
+        cleared.chord = Vec.new<f64>()
+        cleared.len = .None
+        cleared.at = .None
+        out = write_cell(out, p, row, track, cleared)
+    } else {
+        let notes = Vec.new<i64>()
+        let i: u64 = 0
+        while i < existing.len() {
+            let d = existing.get_cloned(i) ?? -1
+            if d != degree { notes.push(d) }
+            i += 1
+        }
+        let next = cell_with_notes_direct(cell.clone(), notes, cell.len, cell.inst ?? 0)
+        out = write_cell(out, p, row, track, next)
+    }
+    EditResult { song: out, changed: true, msg: "Erased $nm at row ${row + 1}${gate_note} — undo to restore" }
+}
+
+/// Erase several selected voices as one undo step.
+pub fn erase_many(s: darumaz.song.Song, p: u64, sel: Vec<Sel>) -> EditResult {
+    let out = s.clone()
+    let count: u64 = 0
+    let last = ""
+    let i: u64 = 0
+    while i < sel.len() {
+        let item = sel.get_cloned(i) ?? Sel { row: 0, track: 0, degree: 0 }
+        let r = erase_note(out.clone(), p, item.track, item.row, item.degree)
+        if r.changed {
+            out = r.song
+            count += 1
+            last = r.msg
+        }
+        i += 1
+    }
+    if count == 0 { unchanged(s, "") } else { EditResult { song: out, changed: true, msg: "Erased ${count} note(s) — undo to restore" } }
+}
+
+/// Transpose selected voices together, keeping each cell's timing and gate.
+pub fn transpose_many(s: darumaz.song.Song, p: u64, sel: Vec<Sel>, delta: i64) -> EditResult {
+    if delta == 0 || sel.len() == 0 {
+        return unchanged(s, "")
+    }
+    let out = s.clone()
+    let touched: u64 = 0
+    let i: u64 = 0
+    while i < sel.len() {
+        let item = sel.get_cloned(i) ?? Sel { row: 0, track: 0, degree: 0 }
+        let cell = darumaz.song.cell_at(out.clone(), p, item.row, item.track)
+        let existing = notes_i(cell.clone())
+        if contains_degree(cell.clone(), item.degree) {
+            let notes = Vec.new<i64>()
+            let ok = true
+            let j: u64 = 0
+            while j < existing.len() {
+                let d = existing.get_cloned(j) ?? 0
+                let nd = if d == item.degree { d + delta } else { d }
+                if nd < 0 { ok = false }
+                notes.push(nd)
+                j += 1
+            }
+            if ok {
+                let next = cell_with_notes_direct(cell.clone(), notes, cell.len, cell.inst ?? 0)
+                out = write_cell(out, p, item.row, item.track, next)
+                touched += 1
+            }
+        }
+        i += 1
+    }
+    if touched == 0 { unchanged(s, "") } else { EditResult { song: out, changed: true, msg: "Transposed ${touched} note(s) by ${delta} degrees" } }
+}
+
+/// Explicitly set a bar's gate, clamped to the pattern end.
+pub fn resize_end(s: darumaz.song.Song, p: u64, track: u64, row: u64, new_len: i64) -> EditResult {
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    if darumaz.song.cell_notes(cell.clone()).len() == 0 {
+        return unchanged(s, "")
+    }
+    let lines = pat_lines(s.clone(), p)
+    let start = start_of_row(s.clone(), p, track, row)
+    let max_len = std.f64.floor((lines.to_f64() - start) * speed(s.clone()) + 0.000001).to_i64()
+    let cap = if max_len < 1 { 1 } else { max_len }
+    let len = new_len
+    if len < 1 { len = 1 }
+    if len > cap { len = cap }
+    if cell.len is .Some(old) {
+        if old == len {
+            return unchanged(s, "")
+        }
+    }
+    let out = set_len_raw(s, p, track, row, .Some(len))
+    EditResult { song: out, changed: true, msg: "Gate set to ${len} ticks at row ${row + 1}" }
+}
+
+/// Move one voice to another row and pitch on the same track. Carries the
+/// gate so a moved event keeps its length, and releases held gates at both
+/// the old and the new row.
+pub fn move_note(s: darumaz.song.Song, p: u64, track: u64, from_row: u64, from_degree: i64, to_row: u64, to_degree: i64) -> EditResult {
+    let lines = pat_lines(s.clone(), p)
+    if p >= s.patterns.len() || track >= s.tracks.len() || to_degree < 0 || from_row >= lines || to_row >= lines {
+        return unchanged(s, "")
+    }
+    let src = darumaz.song.cell_at(s.clone(), p, from_row, track)
+    let src_notes = notes_i(src.clone())
+    if !contains_degree(src.clone(), from_degree) {
+        return unchanged(s, "")
+    }
+    let same_place = from_row == to_row && from_degree == to_degree
+    if same_place {
+        return unchanged(s, "")
+    }
+    let dst = darumaz.song.cell_at(s.clone(), p, to_row, track)
+    let dst_notes = notes_i(dst.clone())
+    if from_row != to_row || from_degree != to_degree {
+        if contains_degree(dst.clone(), to_degree) {
+            let nm = note_label(s.clone(), to_degree)
+            return unchanged(s, "$nm already sounds on row ${to_row + 1}")
+        }
+    }
+    let joins = dst_notes.len() > 0
+    if joins {
+        let room = cell_capacity(s.clone(), track)
+        if dst_notes.len() >= room {
+            return unchanged(s, "That cell is full (${room} voices)")
+        }
+    }
+    let moving_last = src_notes.len() == 1
+    let bar_len = if src.len is .Some(l) {
+        l
+    } else {
+        bar_hold(s.clone(), p, track, from_row) ?? std.f64.round((bar_end_at(s.clone(), p, track, from_row) - start_of_row(s.clone(), p, track, from_row)) * speed(s.clone())).to_i64()
+    }
+    let max_len = std.f64.floor((lines.to_f64() - start_of_row(s.clone(), p, track, to_row)) * speed(s.clone()) + 0.000001).to_i64()
+    let carried = bar_len
+    if carried < 1 { carried = 1 }
+    if max_len >= 1 && carried > max_len { carried = max_len }
+    let out = s.clone()
+    let gate_note = ""
+    if from_row != to_row {
+        if moving_last {
+            if gate_before_row(s.clone(), p, track, from_row, -1) is .Some(h) {
+                out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            }
+        }
+        if !joins {
+            if gate_before_row(s.clone(), p, track, to_row, from_row.to_i64()) is .Some(h) {
+                out = set_len_raw(out, p, track, h.0, .Some(h.1))
+            }
+        }
+    }
+    // Remove the old voice.
+    let from_cell = darumaz.song.cell_at(out.clone(), p, from_row, track)
+    if moving_last {
+        from_cell.note = .None
+        from_cell.chord = Vec.new<f64>()
+        from_cell.len = .None
+        from_cell.at = .None
+    } else {
+        let keep = Vec.new<i64>()
+        let k: u64 = 0
+        while k < src_notes.len() {
+            let d = src_notes.get_cloned(k) ?? 0
+            if d != from_degree { keep.push(d) }
+            k += 1
+        }
+        from_cell = cell_with_notes_direct(from_cell, keep, src.len, src.inst ?? 0)
+    }
+    out = write_cell(out, p, from_row, track, from_cell)
+    // Insert at the destination.
+    let dst_cell = darumaz.song.cell_at(out.clone(), p, to_row, track)
+    let next_notes = notes_i(dst_cell.clone())
+    next_notes.push(to_degree)
+    let next_gate: Option<i64> = if joins {
+        dst_cell.len
+    } else if moving_last {
+        .Some(carried)
+    } else {
+        .Some(carried)
+    }
+    if !joins && moving_last && from_row == to_row {
+        // Pitch move inside one cell: keep the cell's own timing.
+        dst_cell.at = src.at
+    }
+    let new_inst = if src.inst is .Some(x) { x } else { dst_cell.inst ?? 0 }
+    dst_cell = cell_with_notes_direct(dst_cell, next_notes, next_gate, new_inst)
+    if !joins && moving_last {
+        if dst_cell.inst is .None && src.inst is .Some(x) { dst_cell.inst = .Some(x) }
+        if dst_cell.inst is .None && src.inst is .None {
+            // leave empty: the cell takes the track's instrument at playback
+        }
+    }
+    out = write_cell(out, p, to_row, track, dst_cell)
+    let needed = voices_needed_at(out.clone(), p, track, to_row, dst_notes.len() + 1)
+    let (voiced, grew) = ensure_voices(out, track, needed)
+    out = voiced
+    if grew > 0 { gate_note = " · raised track to ${needed} voices" }
+    let nm = note_label(s.clone(), to_degree)
+    let msg = "Moved $nm to row ${to_row + 1}"
+    if !joins && moving_last { msg = "Moved $nm to row ${to_row + 1} · gate ${carried} ticks" }
+    msg = "$msg$gate_note"
+    EditResult { song: out, changed: true, msg: msg }
+}
+
+/// Move a bar's start (top edge): keeps its end fixed, so the gate shrinks
+/// or grows with the distance moved. `to_row` must stay after any earlier
+/// event and before the next event's start.
+pub fn move_start(s: darumaz.song.Song, p: u64, track: u64, row: u64, degree: i64, to_row: u64) -> EditResult {
+    let lines = pat_lines(s.clone(), p)
+    if p >= s.patterns.len() || track >= s.tracks.len() || to_row >= lines || to_row == row {
+        return if to_row == row { unchanged(s, "") } else { move_note(s, p, track, row, degree, to_row, degree) }
+    }
+    let cell = darumaz.song.cell_at(s.clone(), p, row, track)
+    if !contains_degree(cell.clone(), degree) { return unchanged(s, "") }
+    let end = bar_end_at(s.clone(), p, track, row)
+    let new_start = start_of_row(s.clone(), p, track, to_row)
+    let new_len = std.f64.round((end - new_start) * speed(s.clone())).to_i64()
+    if new_len < 1 { return unchanged(s, "The bar is too short to move its head there") }
+    let r = move_note(s, p, track, row, degree, to_row, degree)
+    if !r.changed { return r }
+    let res = resize_end(r.song, p, track, to_row, new_len)
+    if !res.changed {
+        EditResult { song: r.song, changed: true, msg: "Moved head to row ${to_row + 1}" }
+    } else {
+        EditResult { song: res.song, changed: true, msg: "Moved head to row ${to_row + 1} · gate ${new_len} ticks" }
+    }
+}
+
+// ---- Bars and hit testing -------------------------------------------------
+
+pub fn bars_for_track(s: darumaz.song.Song, p: u64, track: u64) -> Vec<Bar> {
+    let out = Vec.new<Bar>()
+    let lines = pat_lines(s.clone(), p)
+    let r: u64 = 0
+    while r < lines {
+        let cell = darumaz.song.cell_at(s.clone(), p, r, track)
+        let notes = notes_i(cell.clone())
+        if notes.len() > 0 {
+            let start = start_of_row(s.clone(), p, track, r)
+            let end = bar_end_at(s.clone(), p, track, r)
+            let i: u64 = 0
+            while i < notes.len() {
+                out.push(Bar { track: track, degree: notes.get_cloned(i) ?? 0, row: r, start: start, end: end })
+                i += 1
+            }
+        }
+        r += 1
+    }
+    out
+}
+
+pub fn bar_at(bars: Vec<Bar>, track: u64, degree: i64, at_row: f64) -> Option<Bar> {
+    let best: Option<Bar> = .None
+    let i: u64 = 0
+    while i < bars.len() {
+        let b = bars.get_cloned(i) ?? Bar { track: 0, degree: 0, row: 0, start: 0.0, end: 0.0 }
+        if b.track == track && b.degree == degree && at_row >= b.start && at_row < b.end {
+            let replace = if best is .Some(cur) { b.start >= cur.start } else { true }
+            if replace { best = .Some(b) }
+        }
+        i += 1
+    }
+    best
+}
+
+/// Edge under a pointer on one bar: 1 = head, 2 = tail, 0 = middle/outside.
+pub fn edge_of(b: Bar, at_row: f64, row_h: f32) -> i64 {
+    let rh = if row_h < 0.1 { 0.1 } else { row_h }.to_f64()
+    let height = (if b.end > b.start { b.end - b.start } else { 0.0 }) * rh
+    let inside = 5.0
+    if height * 0.3 < inside { inside = height * 0.3 }
+    let half = ((height - 1.0) / 2.0)
+    if half < 0.1 { inside = 0.05 } else if half < inside { inside = half }
+    let below = (at_row - b.start) * rh
+    let above = (b.end - at_row) * rh
+    if at_row >= b.start && at_row <= b.end {
+        let near = if below < above { below } else { above }
+        if near > inside {
+            return 0
+        }
+        if below <= above { return 1 } else { return 2 }
+    }
+    if at_row > b.end {
+        let reach = if height < 8.0 { 2.0 } else { 0.0 }
+        if (at_row - b.end) * rh <= reach { return 2 }
+    }
+    0
+}
+
+/// Find the bar under a pointer for a track/pitch, including a tail pull
+/// just below a short bar. Returns (bar, edge).
+pub fn edge_bar_at(bars: Vec<Bar>, track: u64, degree: i64, at_row: f64, row_h: f32) -> Option<(Bar, i64)> {
+    if bar_at(bars.clone(), track, degree, at_row) is .Some(under) {
+        let e = edge_of(under, at_row, row_h)
+        if e != 0 {
+            return .Some((under, e))
+        }
+        return .None
+    }
+    let i: u64 = 0
+    while i < bars.len() {
+        let b = bars.get_cloned(i) ?? Bar { track: 0, degree: 0, row: 0, start: 0.0, end: 0.0 }
+        if b.track == track && b.degree == degree {
+            let e = edge_of(b, at_row, row_h)
+            if e != 0 {
+                return .Some((b, e))
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Clicking a bar at `bar_row` goes to the first row after it.
+pub fn attack_row_on_click(bar_row: u64, row: u64) -> Option<u64> {
+    if row > bar_row { .Some(row) } else { .None }
+}
+
+/// Ticks for a gate dragged to the pointer row, clamped to the pattern end.
+pub fn drawn_len_ticks(start: f64, pointer_row: f64, speed: f64, lines: u64) -> i64 {
+    let sp = if speed < 1.0 { 1.0 } else { speed }
+    let max_len = std.f64.floor((lines.to_f64() - start) * sp + 0.000000001).to_i64()
+    if max_len < 1 { max_len = 1 }
+    let raw = pointer_row - start
+    if raw < 0.0 { raw = 0.0 }
+    let len = std.f64.round(raw * sp).to_i64()
+    if len < 1 { len = 1 }
+    if len > max_len { len = max_len }
+    len
+}
+
+pub fn drag_scroll_row(start_scroll: u64, delta_y: f32, travel: f32, max_scroll: u64) -> u64 {
+    if travel <= 0.0 || max_scroll == 0 {
+        return 0
+    }
+    let steps = (delta_y / travel * max_scroll.to_f32()).round().to_i64()
+    let raw = start_scroll.to_i64() + steps
+    if raw < 0 { return 0 }
+    if raw > max_scroll.to_i64() { return max_scroll }
+    raw.to_u64()
+}
+
+// ---- tests -----------------------------------------------------------------
+
+test "scroll bars follow tracker sustain, gates and chords" {
+    let s = darumaz.song.demo(12)
+    s.speed = 6
+    s.swing = 0.0
+    let sp = speed(s.clone())
+    assert sp == 6.0
+    // Demo pattern A: Bass has an event at row 0 with no gate; next at row 4.
+    assert start_of_row(s.clone(), 0, 0, 0) == 0.0
+    assert bar_end_at(s.clone(), 0, 0, 0) == 4.0
+    assert bar_hold(s.clone(), 0, 0, 0) is .Some(24)
+    // Chord cell row 0 has an explicit gate of 24 ticks.
+    let chord_end = bar_end_at(s.clone(), 0, 1, 0)
+    assert std.f64.abs(chord_end - 4.0) < 0.001
+    assert bar_hold(s.clone(), 0, 1, 0) is .None
+    let bars = bars_for_track(s.clone(), 0, 1)
+    // First cell holds the triad: three bars.
+    let tri: u64 = 0
+    let bi: u64 = 0
+    while bi < bars.len() {
+        let b = bars.get_cloned(bi) ?? Bar { track: 0, degree: 0, row: 0, start: 0.0, end: 0.0 }
+        if b.row == 0 { tri += 1 }
+        bi += 1
+    }
+    assert tri == 3
+    let b0 = bar_at(bars.clone(), 1, notes_i(darumaz.song.cell_at(s.clone(), 0, 0, 1)).get_cloned(0) ?? 0, 1.0)
+    assert b0 is .Some(_)
+    // Explicit gate of 6 ticks on the Spiral lane lasts one row.
+    let spiral_end = bar_end_at(s.clone(), 0, 2, 0)
+    assert std.f64.abs(spiral_end - 1.0) < 0.001
+}
+
+test "scroll gates shrink and grow around inserted and erased notes" {
+    let s = darumaz.song.demo(12)
+    s.speed = 6
+    s.swing = 0.0
+    // Row 4 Bass (root) holds up to row 8; add a note at row 2 -> held.
+    let root4 = notes_i(darumaz.song.cell_at(s.clone(), 0, 4, 0)).get_cloned(0) ?? 0
+    let fifth = notes_i(darumaz.song.cell_at(s.clone(), 0, 8, 0)).get_cloned(0) ?? 0
+    let added = write_note(s.clone(), 0, 0, 2, fifth, 0)
+    assert added.changed
+    assert added.song.patterns[0].rows[0][0].len is .Some(24)
+    assert added.song.patterns[0].rows[4][0].len is .None
+    assert added.song.patterns[0].rows[2][0].note is .Some(_)
+    // The new cell uses the tracker sustain rule: its bar runs to the next event.
+    assert added.song.patterns[0].rows[2][0].len is .None
+    assert std.f64.abs(bar_end_at(added.song.clone(), 0, 0, 2) - 4.0) < 0.001
+    // Erase it: the held bar above keeps its explicit gate.
+    let erased = erase_note(added.song.clone(), 0, 0, 2, fifth)
+    assert erased.changed
+    assert erased.song.patterns[0].rows[2][0].note is .None
+    assert erased.song.patterns[0].rows[0][0].len is .Some(24)
+    // Same pitch twice is refused.
+    let dup = write_note(erased.song.clone(), 0, 0, 2, root4, 0)
+    assert dup.changed
+    let twice = write_note(dup.song.clone(), 0, 0, 3, fifth, 0)
+    assert twice.changed
+    let dup2 = write_note(twice.song.clone(), 0, 0, 3, fifth, 0)
+    assert !dup2.changed
+}
+
+test "chord cells join voices up to track limit and erase one voice" {
+    let s = darumaz.song.demo(12)
+    s.speed = 6
+    s.tracks[0].voices = 2
+    let cell = darumaz.song.cell_at(s.clone(), 0, 0, 0)
+    let first = notes_i(cell).get_cloned(0) ?? 0
+    let r1 = write_note(s.clone(), 0, 0, 0, first + 4, 0)
+    assert r1.changed
+    assert notes_i(r1.song.patterns[0].rows[0][0].clone()).len() == 2
+    let r2 = write_note(r1.song.clone(), 0, 0, 0, first + 7, 0)
+    assert !r2.changed
+    let r3 = erase_note(r1.song.clone(), 0, 0, 0, first)
+    assert r3.changed
+    let remain = notes_i(r3.song.patterns[0].rows[0][0].clone())
+    assert remain.len() == 1
+    assert (remain.get_cloned(0) ?? 0) == first + 4
+    // Last voice restored to the tracker rule once the cell empties.
+    let r4 = erase_note(r3.song.clone(), 0, 0, 0, first + 4)
+    assert r4.changed
+    assert r4.song.patterns[0].rows[0][0].note is .None
+}
+
+test "scroll move, transpose, resize and attack keep bars coherent" {
+    let s = darumaz.song.demo(12)
+    s.speed = 6
+    s.swing = 0.0
+    let root0 = notes_i(darumaz.song.cell_at(s.clone(), 0, 0, 0)).get_cloned(0) ?? 0
+    let sixth = root0 + 9
+    // Move Bass row 0 to row 2 and check old event gate releases and gate carries.
+    let moved = move_note(s.clone(), 0, 0, 0, root0, 2, sixth)
+    assert moved.changed
+    assert moved.song.patterns[0].rows[0][0].note is .None
+    assert moved.song.patterns[0].rows[2][0].note is .Some(_)
+    let moved_notes = notes_i(moved.song.patterns[0].rows[2][0].clone())
+    assert (moved_notes.get_cloned(0) ?? 0) == sixth
+    // The moved bar keeps its 24-tick gate and ends at row 6.
+    assert moved.song.patterns[0].rows[2][0].len is .Some(24)
+    assert std.f64.abs(bar_end_at(moved.song.clone(), 0, 0, 2) - 6.0) < 0.001
+    let resized = resize_end(moved.song.clone(), 0, 0, 2, 18)
+    assert resized.changed
+    assert resized.song.patterns[0].rows[2][0].len is .Some(18)
+    let too_long = resize_end(resized.song.clone(), 0, 0, 2, 1000)
+    assert too_long.song.patterns[0].rows[2][0].len is .Some(84)
+    // Attack below a bar: chord at row 0 held to 24 ticks, add attack on a chord pitch at row 2.
+    let chord_notes = notes_i(darumaz.song.cell_at(s.clone(), 0, 0, 1))
+    let c0 = chord_notes.get_cloned(0) ?? 0
+    let attack = add_attack(s.clone(), 0, 1, 0, 2, c0, 1)
+    assert attack.changed
+    assert notes_i(attack.song.patterns[0].rows[0][1].clone()).len() == 3
+    assert attack.song.patterns[0].rows[0][1].len is .Some(24)
+    assert notes_i(attack.song.patterns[0].rows[2][1].clone()).len() == 1
+    // Transpose two selected voices together.
+    let sel = Vec.new<Sel>()
+    sel.push(Sel { row: 0, track: 0, degree: root0 })
+    let tr = transpose_many(s.clone(), 0, sel, 2)
+    assert tr.changed
+    assert (notes_i(tr.song.patterns[0].rows[0][0].clone()).get_cloned(0) ?? 0) == root0 + 2
+    // Edge hit zones: head, middle, tail.
+    let bars = bars_for_track(s.clone(), 0, 0)
+    let b0 = bar_at(bars.clone(), 0, root0, 1.0) ?? Bar { track: 0, degree: 0, row: 0, start: 0.0, end: 0.0 }
+    assert b0.row == 0
+    let head = edge_bar_at(bars.clone(), 0, root0, 0.1, 16.0)
+    assert head is .Some(hb) && hb.1 == 1
+    assert edge_bar_at(bars.clone(), 0, root0, 2.0, 16.0) is .None
+    let tail = edge_bar_at(bars.clone(), 0, root0, 3.95, 16.0)
+    assert tail is .Some(tb) && tb.1 == 2
+}
+
+test "scroll drag mapping and timing clamp" {
+    assert drawn_len_ticks(0.0, 4.0, 6.0, 16) == 24
+    assert drawn_len_ticks(0.0, 0.0, 6.0, 16) == 1
+    assert drawn_len_ticks(4.0, 50.0, 6.0, 16) == 72
+    assert drag_scroll_row(0, 100.0, 200.0, 10) == 5
+    assert drag_scroll_row(5, -1000.0, 200.0, 10) == 0
+    assert drag_scroll_row(5, 1000.0, 200.0, 10) == 10
+    assert drag_scroll_row(5, 20.0, 0.0, 10) == 0
+}

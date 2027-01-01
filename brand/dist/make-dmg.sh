@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Daruma.dmg around a real .app.
 #
-#   ./brand/dist/make-dmg.sh /path/to/Daruma.app [version]
+#   ./brand/dist/make-dmg.sh "/path/to/Daruma Tauri.app" [version]
 #
 # Flags (environment):
 #   LAYOUT=0          skip the Finder arrangement (headless / CI)
@@ -22,8 +22,9 @@
 
 set -euo pipefail
 
-APP="${1:?usage: make-dmg.sh /path/to/Daruma.app [version]}"
+APP="${1:?usage: make-dmg.sh /path/to/Daruma Tauri.app [version]}"
 VERSION="${2:-0.1.0}"
+APP_NAME="$(basename "$APP" .app)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BRAND="$(dirname "$HERE")"
 NAME="Daruma"
@@ -112,13 +113,13 @@ if [ "$SIGN" != "1" ]; then
   # staged copy ad hoc, and give it an identity the helper can check.
   if [ "$HELPER" = "1" ]; then
     BUILD_STAMP="$(date +%Y%m%d%H%M%S)-$$"
-    PLIST="$STAGE/Daruma.app/Contents/Info.plist"
+    PLIST="$STAGE/$APP_NAME.app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :DarumaUnsignedBuild $BUILD_STAMP" "$PLIST" 2>/dev/null \
       || /usr/libexec/PlistBuddy -c "Add :DarumaUnsignedBuild string $BUILD_STAMP" "$PLIST"
   fi
   step "ad-hoc sign app"
-  codesign --force --deep --sign - "$STAGE/Daruma.app"
-  codesign --verify --deep --strict "$STAGE/Daruma.app"
+  codesign --force --deep --sign - "$STAGE/$APP_NAME.app"
+  codesign --verify --deep --strict "$STAGE/$APP_NAME.app"
 fi
 
 if [ "$HELPER" = "1" ]; then
@@ -162,7 +163,7 @@ tell application "Finder"
     set arrangement of opts to not arranged
     set icon size of opts to 96
     set background picture of opts to file ".background:background.png"
-    set position of item "$NAME.app" of container window to {165, 190}
+    set position of item "$APP_NAME.app" of container window to {165, 190}
     set position of item "Applications" of container window to {495, 190}
 ${HELPER_LAYOUT}
     close

@@ -14,7 +14,7 @@
   <string>public.app-category.music</string>
 
   <key>NSMicrophoneUsageDescription</key>
-  <string>Daruma records audio input for the scope and for capturing a take.</string>
+  <string>Daruma Tauri records audio input for the scope and for capturing a take.</string>
 
   <key>CFBundleDocumentTypes</key>
   <array>

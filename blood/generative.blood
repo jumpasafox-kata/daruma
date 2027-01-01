@@ -1,0 +1,1087 @@
+/// PolyMetatron: seeded minimal-techno rhythm generator ported from
+/// `src/generative.ts`. Six voices, Euclidean polymeter, a generative intro,
+/// Fibonacci-scheduled evolution, mutations and breakbeat bars.
+namespace darumaz.generative
+
+pub const STEPS_PER_BAR: u64 = 16
+pub const MAX_BARS: u64 = 16
+pub const VOICES: u64 = 6
+
+
+fn umax(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+fn umin(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn vel_u64(v: f64) -> u64 {
+    let r = v.round()
+    if r < 1.0 { 1 } else if r > 127.0 { 127 } else { r.to_u64() }
+}
+
+struct Rng {
+    state: i64
+}
+
+fn rng_new(seed: u64) -> Rng {
+    let s = (seed % 2147483647).to_i64()
+    Rng { state: if s < 1 { 1 } else { s } }
+}
+
+fn rng_next(mut r: Rng) -> f64 {
+    r.state = (r.state * 16807) % 2147483647
+    (r.state - 1).to_f64() / 2147483646.0
+}
+
+fn rng_int(mut r: Rng, lo: i64, hi: i64) -> i64 {
+    let n = rng_next(mut r)
+    lo + std.f64.floor(n * (hi - lo + 1).to_f64()).to_i64()
+}
+
+fn rng_chance(mut r: Rng, p: f64) -> bool {
+    rng_next(mut r) < p
+}
+
+fn clamp_i64(v: i64, lo: i64, hi: i64) -> i64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub struct GenVoice {
+    pub name: str
+    pub track: u64
+    pub note: u64
+    pub length: u64,
+    pub pulses: u64,
+    pub active: bool,
+    pub pattern: Vec<bool>,
+    pub velocity: f64,
+    pub gate: u64,
+    pub offset: u64,
+    pub pause: u64,
+    pub density: f64,
+    pub sync: f64,
+    pub division: u64,
+    pub phase: u64,
+    pub start_delay: u64,
+}
+
+pub struct GenHit {
+    pub row: u64,
+    pub voice: u64,
+    pub velocity: u64,
+}
+
+pub struct GenResult {
+    pub seed: u64,
+    pub bars: u64,
+    pub rows: u64,
+    pub density: f64,
+    pub evolution: f64,
+    pub intro: bool,
+    pub breakbeats: bool,
+    pub hits: Vec<GenHit>,
+    pub voices: Vec<GenVoice>,
+    pub intro_lead: str,
+    pub kick_entry_delay: u64,
+    pub break_bars: Vec<u64>,
+    pub evolutions: u64,
+    pub mutations: u64,
+}
+
+fn role_name(i: u64) -> str {
+    if i == 0 { "Kick" }
+    else if i == 1 { "Perc 1" }
+    else if i == 2 { "Clap" }
+    else if i == 3 { "Perc 2" }
+    else if i == 4 { "Hi-hat" }
+    else { "Texture" }
+}
+
+fn role_note(i: u64) -> u64 {
+    if i == 0 { 36 } else if i == 1 { 43 } else if i == 2 { 48 } else if i == 3 { 55 } else if i == 4 { 60 } else { 31 }
+}
+
+fn role_vel(i: u64) -> f64 {
+    if i == 0 { 118.0 } else if i == 1 { 94.0 } else if i == 2 { 103.0 } else if i == 3 { 88.0 } else if i == 4 { 75.0 } else { 84.0 }
+}
+
+fn role_len(i: u64) -> u64 {
+    if i == 0 { 16 } else if i == 1 { 15 } else if i == 2 { 13 } else if i == 3 { 11 } else if i == 4 { 9 } else { 7 }
+}
+
+fn role_density(i: u64) -> f64 {
+    if i == 0 { 0.25 } else if i == 1 { 0.45 } else if i == 2 { 0.32 } else if i == 3 { 0.42 } else if i == 4 { 0.58 } else { 0.34 }
+}
+
+fn role_sync(i: u64) -> f64 {
+    if i == 0 { 0.02 } else if i == 1 { 0.25 } else if i == 2 { 0.15 } else if i == 3 { 0.30 } else if i == 4 { 0.32 } else { 0.24 }
+}
+
+fn role_gate(i: u64) -> u64 {
+    if i == 5 { 2 } else { 1 }
+}
+
+fn new_voice(i: u64) -> GenVoice {
+    let len = role_len(i)
+    let pat = Vec.new<bool>()
+    let k: u64 = 0
+    while k < len {
+        pat.push(false)
+        k += 1
+    }
+    GenVoice {
+        name: role_name(i),
+        track: i,
+        note: role_note(i),
+        length: len,
+        pulses: 0,
+        active: true,
+        pattern: pat,
+        velocity: role_vel(i),
+        gate: role_gate(i),
+        offset: 0,
+        pause: 0,
+        density: role_density(i),
+        sync: role_sync(i),
+        division: 1,
+        phase: 0,
+        start_delay: 0,
+    }
+}
+
+fn set_length(mut voices: Vec<GenVoice>, i: u64, length: u64) {
+    let v = voices[i].clone()
+    let len = if length < 1 { 1 } else { length }
+    v.length = len
+    let pat = Vec.new<bool>()
+    let k: u64 = 0
+    while k < len {
+        pat.push(false)
+        k += 1
+    }
+    v.pattern = pat.clone()
+    voices[i] = v
+}
+
+fn set_pat(mut voices: Vec<GenVoice>, i: u64, pat: Vec<bool>) {
+    let v = voices[i].clone()
+    v.pattern = pat.clone()
+    voices[i] = v
+}
+
+fn set_bit(mut voices: Vec<GenVoice>, i: u64, at: u64, on: bool) {
+    let v = voices[i].clone()
+    if at < v.pattern.len() {
+        v.pattern[at] = on
+        voices[i] = v
+    }
+}
+
+fn set_active(mut voices: Vec<GenVoice>, i: u64, on: bool) {
+    let v = voices[i].clone()
+    v.active = on
+    voices[i] = v
+}
+
+fn set_field_i(mut voices: Vec<GenVoice>, i: u64, field: str, value: i64) {
+    let v = voices[i].clone()
+    if field == "offset" {
+        v.offset = if value < 0 { 0 } else { value.to_u64() }
+    } else if field == "pause" {
+        v.pause = if value < 0 { 0 } else { value.to_u64() }
+    } else if field == "division" {
+        v.division = if value < 1 { 1 } else { value.to_u64() }
+    } else if field == "phase" {
+        v.phase = if value < 0 { 0 } else { value.to_u64() }
+    } else if field == "start_delay" {
+        v.start_delay = if value < 0 { 0 } else { value.to_u64() }
+    } else if field == "pulses" {
+        v.pulses = if value < 0 { 0 } else { value.to_u64() }
+    }
+    voices[i] = v
+}
+
+fn set_density(mut voices: Vec<GenVoice>, i: u64, value: f64) {
+    let v = voices[i].clone()
+    v.density = clamp_f64(value, 0.18, 0.8)
+    voices[i] = v
+}
+
+fn calc_pulses(voices: Vec<GenVoice>, i: u64, mut rng: Rng) -> u64 {
+    let v = voices[i].clone()
+    if v.name == "Kick" {
+        return 4
+    }
+    let raw = std.f64.round(v.length.to_f64() * v.density).to_i64() + rng_int(mut rng, -1, 1)
+    let minus = if v.name == "Clap" || v.name == "Texture" { 1 } else { 0 }
+    let p = clamp_i64(raw - minus, 1, v.length.to_i64() - 1)
+    p.to_u64()
+}
+
+fn syncopate(mut voices: Vec<GenVoice>, i: u64, mut rng: Rng) {
+    let v = voices[i].clone()
+    if v.name == "Kick" {
+        return
+    }
+    let additions = rng_int(mut rng, 1, 3)
+    let a: i64 = 0
+    while a < additions {
+        if rng_chance(mut rng, v.sync) {
+            let at = rng_int(mut rng, 0, v.length.to_i64() - 1).to_u64()
+            set_bit(mut voices, i, at, true)
+        }
+        a += 1
+    }
+    let k: u64 = 0
+    while k < v.length {
+        let on = v.pattern.get_cloned(k) ?? false
+        if on && rng_chance(mut rng, 0.035) {
+            set_bit(mut voices, i, k, false)
+        }
+        k += 1
+    }
+}
+
+fn generate_voice_pattern(mut voices: Vec<GenVoice>, i: u64, mut rng: Rng) {
+    let v = voices[i].clone()
+    if v.name == "Kick" {
+        set_field_i(mut voices, i, "pulses", 4)
+        let pat = Vec.new<bool>()
+        let k: u64 = 0
+        while k < 16 {
+            pat.push(false)
+            k += 1
+        }
+        let steps = [0u64, 4u64, 8u64, 12u64]
+        let s: u64 = 0
+        while s < steps.len() {
+            pat[steps[s]] = true
+            s += 1
+        }
+        set_pat(mut voices, i, pat)
+        set_length(mut voices, i, 16)
+        return
+    }
+    let p = calc_pulses(voices.clone(), i, mut rng)
+    set_field_i(mut voices, i, "pulses", p.to_i64())
+    let golden = (v.length.to_f64() * 0.6180339887).to_u64()
+    let rotation = ((rng_int(mut rng, 0, v.length.to_i64() - 1).to_u64() + golden) % v.length).to_i64()
+    let pat = darumaz.euclid.euclid_mask(p, v.length, rotation)
+    set_pat(mut voices, i, pat)
+    syncopate(mut voices, i, mut rng)
+}
+
+fn new_combination(mut voices: Vec<GenVoice>, mut rng: Rng) {
+    let i: u64 = 0
+    while i < voices.len() {
+        set_active(mut voices, i, false)
+        set_field_i(mut voices, i, "pause", 0)
+        i += 1
+    }
+    set_active(mut voices, 0, true)
+    let target = rng_int(mut rng, 3, 5).to_u64()
+    let avail = Vec.new<u64>()
+    let a: u64 = 1
+    while a < voices.len() {
+        avail.push(a)
+        a += 1
+    }
+    let sh = avail.len().to_i64() - 1
+    while sh > 0 {
+        let j = rng_int(mut rng, 0, sh).to_u64()
+        let tmp = avail[sh.to_u64()]
+        avail[sh.to_u64()] = avail[j]
+        avail[j] = tmp
+        sh -= 1
+    }
+    let k: u64 = 0
+    while k + 1 < target && k < avail.len() {
+        set_active(mut voices, avail[k], true)
+        k += 1
+    }
+}
+
+fn randomize_speeds(mut voices: Vec<GenVoice>, mut rng: Rng, start_window: u64) {
+    set_field_i(mut voices, 0, "division", 1)
+    set_field_i(mut voices, 0, "phase", 0)
+    set_field_i(mut voices, 0, "start_delay", 0)
+    let divs = [1u64, 2u64, 3u64, 5u64, 8u64]
+    let i: u64 = 1
+    while i < voices.len() {
+        let d = divs[rng_int(mut rng, 0, 4).to_u64()]
+        set_field_i(mut voices, i, "division", d.to_i64())
+        set_field_i(mut voices, i, "phase", rng_int(mut rng, 0, d.to_i64() - 1))
+        set_field_i(mut voices, i, "start_delay", rng_int(mut rng, 0, start_window.to_i64()))
+        i += 1
+    }
+}
+
+fn randomize_polymeter(mut voices: Vec<GenVoice>, mut rng: Rng) {
+    let pool = Vec.new<u64>()
+    let lengths = [5u64, 6, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21]
+    let l: u64 = 0
+    while l < lengths.len() {
+        pool.push(lengths[l])
+        l += 1
+    }
+    let sh = pool.len().to_i64() - 1
+    while sh > 0 {
+        let j = rng_int(mut rng, 0, sh).to_u64()
+        let tmp = pool[sh.to_u64()]
+        pool[sh.to_u64()] = pool[j]
+        pool[j] = tmp
+        sh -= 1
+    }
+    set_length(mut voices, 0, 16)
+    let i: u64 = 1
+    while i < voices.len() && i - 1 < pool.len() {
+        set_length(mut voices, i, pool[i - 1])
+        i += 1
+    }
+}
+
+fn unused_length(voices: Vec<GenVoice>, mut rng: Rng) -> u64 {
+    let lengths = [5u64, 6, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21]
+    let free = Vec.new<u64>()
+    let i: u64 = 0
+    while i < lengths.len() {
+        let len = lengths[i]
+        let used = false
+        let v: u64 = 0
+        while v < voices.len() {
+            if voices[v].active && voices[v].length == len {
+                used = true
+            }
+            v += 1
+        }
+        if !used {
+            free.push(len)
+        }
+        i += 1
+    }
+    if free.len() > 0 {
+        free[rng_int(mut rng, 0, free.len().to_i64() - 1).to_u64()]
+    } else {
+        lengths[rng_int(mut rng, 0, lengths.len().to_i64() - 1).to_u64()]
+    }
+}
+
+fn generate_all_patterns(mut voices: Vec<GenVoice>, mut rng: Rng, base_density: f64) {
+    let i: u64 = 0
+    while i < voices.len() {
+        if i == 0 {
+            set_field_i(mut voices, i, "offset", 0)
+        } else {
+            let len = voices[i].length
+            set_field_i(mut voices, i, "offset", rng_int(mut rng, 0, len.to_i64() - 1))
+        }
+        let len = voices[i].length
+        let _ = len
+        let density = clamp_f64(base_density + (rng_next(mut rng) * 2.0 - 1.0) * 0.2, 0.18, 0.8)
+        set_density(mut voices, i, density)
+        set_field_i(mut voices, i, "pause", 0)
+        generate_voice_pattern(mut voices, i, mut rng)
+        i += 1
+    }
+}
+
+struct FibState {
+    index: i64
+    stride: i64
+}
+
+fn fib_init(mut rng: Rng) -> FibState {
+    FibState { index: rng_int(mut rng, 1, 7), stride: rng_int(mut rng, 1, 3) }
+}
+
+fn fib_next(mut f: FibState, mut rng: Rng) -> u64 {
+    let fib = [1u64, 2, 3, 5, 8, 13, 21, 34]
+    let value = fib[f.index.to_u64()]
+    f.index = (f.index + f.stride) % 8
+    if rng_chance(mut rng, 0.2) {
+        f.stride = rng_int(mut rng, 1, 3)
+    }
+    value
+}
+
+fn choose_break_start(bars: u64, mut rng: Rng) -> u64 {
+    if bars < 4 {
+        return bars + 1
+    }
+    let firsts = [2u64, 3, 5]
+    let first = firsts[rng_int(mut rng, 0, 2).to_u64()]
+    if first < bars - 1 { first } else { bars - 1 }
+}
+
+fn next_break_after(bar: u64, bars: u64, mut rng: Rng) -> u64 {
+    let gaps = [8u64, 13, 21]
+    let gap = gaps[rng_int(mut rng, 0, 2).to_u64()]
+    let rem = if bars > bar { bars - bar } else { 0 }
+    bar + umax(umin(gap, rem), 2)
+}
+
+struct KickVariation {
+    extra: i64
+    skip: i64
+}
+
+fn prepare_kick_variation(groove: u64, mut rng: Rng) -> KickVariation {
+    let extra: i64 = -1
+    let skip: i64 = -1
+    if groove == 1 {
+        let break_kick = [0i64, 2, 6, 10, 13]
+        if rng_chance(mut rng, 0.07) {
+            skip = break_kick[rng_int(mut rng, 0, 4).to_u64()]
+        }
+        if rng_chance(mut rng, 0.06) {
+            let ex = [1i64, 4, 8, 12, 15]
+            extra = ex[rng_int(mut rng, 0, 4).to_u64()]
+        }
+    } else {
+        let classic = [0i64, 4, 8, 12]
+        if rng_chance(mut rng, 0.025) {
+            skip = classic[rng_int(mut rng, 0, 3).to_u64()]
+        }
+        if rng_chance(mut rng, 0.075) {
+            let ex = [2i64, 6, 10, 14]
+            extra = ex[rng_int(mut rng, 0, 3).to_u64()]
+        }
+    }
+    KickVariation { extra, skip }
+}
+
+fn select_fill_voice(voices: Vec<GenVoice>, mut rng: Rng) -> i64 {
+    let avail = Vec.new<u64>()
+    let i: u64 = 1
+    while i < voices.len() {
+        if voices[i].active && voices[i].pause == 0 {
+            avail.push(i)
+        }
+        i += 1
+    }
+    if avail.len() == 0 {
+        return -1
+    }
+    avail[rng_int(mut rng, 0, avail.len().to_i64() - 1).to_u64()].to_i64()
+}
+
+fn mutate_voice(mut voices: Vec<GenVoice>, vi: u64, mut rng: Rng) -> bool {
+    let v = voices[vi].clone()
+    if v.name == "Kick" {
+        return false
+    }
+    let mutation = rng_int(mut rng, 0, 5)
+    if mutation == 0 {
+        generate_voice_pattern(mut voices, vi, mut rng)
+    } else if mutation == 1 {
+        let at = rng_int(mut rng, 0, v.length.to_i64() - 1).to_u64()
+        set_bit(mut voices, vi, at, true)
+    } else if mutation == 2 {
+        let hits = Vec.new<u64>()
+        let i: u64 = 0
+        while i < v.length {
+            if v.pattern.get_cloned(i) ?? false {
+                hits.push(i)
+            }
+            i += 1
+        }
+        if hits.len() > 1 {
+            let at = hits[rng_int(mut rng, 0, hits.len().to_i64() - 1).to_u64()]
+            set_bit(mut voices, vi, at, false)
+        }
+    } else if mutation == 3 {
+        let sources = Vec.new<u64>()
+        let i: u64 = 0
+        while i < v.length {
+            if v.pattern.get_cloned(i) ?? false {
+                sources.push(i)
+            }
+            i += 1
+        }
+        if sources.len() > 0 {
+            let from = sources[rng_int(mut rng, 0, sources.len().to_i64() - 1).to_u64()]
+            let to = rng_int(mut rng, 0, v.length.to_i64() - 1).to_u64()
+            set_bit(mut voices, vi, from, false)
+            set_bit(mut voices, vi, to, true)
+        }
+    } else if mutation == 4 {
+        let step = rng_int(mut rng, 1, v.length.to_i64() - 1).to_u64()
+        set_field_i(mut voices, vi, "offset", ((v.offset + step) % v.length).to_i64())
+    } else {
+        let delta = rng_int(mut rng, -8, 8).to_f64() / 100.0
+        set_density(mut voices, vi, v.density + delta)
+        generate_voice_pattern(mut voices, vi, mut rng)
+    }
+    true
+}
+
+fn evolve_combination(mut voices: Vec<GenVoice>, mut rng: Rng, entry_step: u64) -> bool {
+    let active_count: u64 = 0
+    let i: u64 = 0
+    while i < voices.len() {
+        if voices[i].active {
+            active_count += 1
+        }
+        i += 1
+    }
+    let add_p: f64 = if active_count <= 3 { 0.72 } else if active_count >= 5 { 0.2 } else { 0.52 }
+    let inactive = Vec.new<u64>()
+    let k: u64 = 0
+    while k < voices.len() {
+        if !voices[k].active {
+            inactive.push(k)
+        }
+        k += 1
+    }
+    if rng_chance(mut rng, add_p) && active_count < 5 && inactive.len() > 0 {
+        let index = inactive[rng_int(mut rng, 0, inactive.len().to_i64() - 1).to_u64()]
+        if index == 0 {
+            return false
+        }
+        set_active(mut voices, index, true)
+        set_field_i(mut voices, index, "pause", 0)
+        let ul = unused_length(voices.clone(), mut rng)
+        set_length(mut voices, index, ul)
+        set_field_i(mut voices, index, "offset", rng_int(mut rng, 0, ul.to_i64() - 1))
+        set_density(mut voices, index, 0.22 + rng_next(mut rng) * 0.48)
+        let divs = [1u64, 2, 3, 5, 8]
+        let d = divs[rng_int(mut rng, 0, 4).to_u64()]
+        set_field_i(mut voices, index, "division", d.to_i64())
+        set_field_i(mut voices, index, "phase", rng_int(mut rng, 0, d.to_i64() - 1))
+        set_field_i(mut voices, index, "start_delay", entry_step.to_i64())
+        generate_voice_pattern(mut voices, index, mut rng)
+        return true
+    }
+    if active_count > 2 {
+        let aux = Vec.new<u64>()
+        let a: u64 = 1
+        while a < voices.len() {
+            if voices[a].active {
+                aux.push(a)
+            }
+            a += 1
+        }
+        if aux.len() > 0 {
+            let index = aux[rng_int(mut rng, 0, aux.len().to_i64() - 1).to_u64()]
+            set_active(mut voices, index, false)
+            set_field_i(mut voices, index, "pause", 0)
+            return true
+        }
+    }
+    false
+}
+
+fn mutate_speeds(mut voices: Vec<GenVoice>, mut rng: Rng) -> bool {
+    let aux = Vec.new<u64>()
+    let i: u64 = 1
+    while i < voices.len() {
+        if voices[i].active {
+            aux.push(i)
+        }
+        i += 1
+    }
+    if aux.len() == 0 {
+        return false
+    }
+    let count = rng_int(mut rng, 1, 2)
+    let divs = [1u64, 2, 3, 5, 8]
+    let n: i64 = 0
+    while n < count && aux.len() > 0 {
+        let pick = rng_int(mut rng, 0, aux.len().to_i64() - 1).to_u64()
+        let index = aux[pick]
+        let d = divs[rng_int(mut rng, 0, 4).to_u64()]
+        set_field_i(mut voices, index, "division", d.to_i64())
+        set_field_i(mut voices, index, "phase", rng_int(mut rng, 0, d.to_i64() - 1))
+        n += 1
+    }
+    true
+}
+
+fn create_pause(mut voices: Vec<GenVoice>, mut rng: Rng, mut f: FibState) -> bool {
+    let aux = Vec.new<u64>()
+    let i: u64 = 1
+    while i < voices.len() {
+        if voices[i].active {
+            aux.push(i)
+        }
+        i += 1
+    }
+    if aux.len() == 0 {
+        return false
+    }
+    let voice = aux[rng_int(mut rng, 0, aux.len().to_i64() - 1).to_u64()]
+    let pause = fib_next(mut f, mut rng)
+    set_field_i(mut voices, voice, "pause", pause.to_i64())
+    true
+}
+
+struct DensityState {
+    value: f64
+    direction: f64
+}
+
+struct EvolveOut {
+    evolutions: u64
+    mutations: u64
+    global_rest: u64
+}
+
+fn evolve_section(
+    mut voices: Vec<GenVoice>,
+    mut rng: Rng,
+    mut f: FibState,
+    evolution: f64,
+    mut dens: DensityState,
+    entry_step: u64,
+) -> EvolveOut {
+    if evolution <= 0.0 {
+        return EvolveOut { evolutions: 0, mutations: 0, global_rest: 0 }
+    }
+    dens.value += dens.direction * 0.06
+    if dens.value >= 0.8 {
+        dens.value = 0.8
+        dens.direction = -1.0
+    }
+    if dens.value <= 0.3 {
+        dens.value = 0.3
+        dens.direction = 1.0
+    }
+    let i: u64 = 1
+    while i < voices.len() {
+        let old = voices[i].density
+        set_density(mut voices, i, clamp_f64(old + (dens.value - old) * 0.12, 0.18, 0.8))
+        i += 1
+    }
+    let eligible = Vec.new<u64>()
+    let e: u64 = 1
+    while e < voices.len() {
+        if voices[e].active {
+            eligible.push(e)
+        }
+        e += 1
+    }
+    let count: u64 = if rng_chance(mut rng, evolution) { 2 } else { 1 }
+    let mutations: u64 = 0
+    let m: u64 = 0
+    while m < count && eligible.len() > 0 {
+        let v = eligible[rng_int(mut rng, 0, eligible.len().to_i64() - 1).to_u64()]
+        if mutate_voice(mut voices, v, mut rng) {
+            mutations += 1
+        }
+        m += 1
+    }
+    if rng_chance(mut rng, 0.6 * evolution) {
+        evolve_combination(mut voices, mut rng, entry_step)
+    }
+    if rng_chance(mut rng, 0.42 * evolution) {
+        create_pause(mut voices, mut rng, mut f)
+    }
+    if rng_chance(mut rng, 0.65 * evolution) {
+        mutate_speeds(mut voices, mut rng)
+    }
+    let rest: u64 = if rng_chance(mut rng, 0.07 * evolution) { rng_int(mut rng, 2, 5).to_u64() } else { 0 }
+    EvolveOut { evolutions: count, mutations, global_rest: rest }
+}
+
+fn add_hit(mut hits: Vec<GenHit>, row: u64, voice: u64, velocity: u64, rows: u64) {
+    if row >= rows {
+        return
+    }
+    let i: u64 = 0
+    while i < hits.len() {
+        let h = hits[i]
+        if h.voice == voice && h.row == row {
+            return
+        }
+        i += 1
+    }
+    let v = if velocity < 1 { 1 } else if velocity > 127 { 127 } else { velocity }
+    hits.push(GenHit { row, voice, velocity: v })
+}
+
+/// Compile a seeded section. The same inputs always give the same hits.
+pub fn generate(seed_in: u64, bars_in: u64, density_in: f64, evolution_in: f64, intro: bool, breakbeats: bool) -> GenResult {
+    let seed = if seed_in < 1 { 1 } else if seed_in > 2147483646 { 2147483646 } else { seed_in }
+    let bars = clamp_i64(bars_in.to_i64(), 1, MAX_BARS.to_i64()).to_u64()
+    let density = clamp_f64(density_in, 0.2, 0.78)
+    let evolution = clamp_f64(evolution_in, 0.0, 1.0)
+    let rng = rng_new(seed)
+    let voices = Vec.new<GenVoice>()
+    let vi: u64 = 0
+    while vi < VOICES {
+        voices.push(new_voice(vi))
+        vi += 1
+    }
+    let rows = bars * STEPS_PER_BAR
+    let hits = Vec.new<GenHit>()
+    let fib = fib_init(mut rng)
+    let max_delay = rows - 1
+    let start_window = if max_delay < 21 { max_delay } else { 21 }
+    new_combination(mut voices, mut rng)
+    randomize_speeds(mut voices, mut rng, start_window)
+    randomize_polymeter(mut voices, mut rng)
+    generate_all_patterns(mut voices, mut rng, density)
+
+    let intro_lead: i64 = -1
+    let kick_entry_delay: u64 = 0
+    if intro {
+        let cands = Vec.new<u64>()
+        let c: u64 = 1
+        while c < voices.len() {
+            if voices[c].active {
+                cands.push(c)
+            }
+            c += 1
+        }
+        if cands.len() > 0 {
+            intro_lead = cands[rng_int(mut rng, 0, cands.len().to_i64() - 1).to_u64()].to_i64()
+        } else {
+            intro_lead = 0
+        }
+        if intro_lead > 0 {
+            let li = intro_lead.to_u64()
+            set_field_i(mut voices, li, "start_delay", 0)
+            set_field_i(mut voices, li, "division", 1)
+            set_field_i(mut voices, li, "phase", 0)
+            set_field_i(mut voices, li, "offset", 0)
+            let delays = [4u64, 8, 12, 16, 20, 24, 32]
+            let raw = delays[rng_int(mut rng, 0, 6).to_u64()]
+            let cap = if bars > 1 { (bars - 1) * STEPS_PER_BAR } else { 0 }
+            kick_entry_delay = umin(raw, cap)
+        }
+    }
+
+    let groove_mode: u64 = 0
+    let groove_remaining: u64 = 0
+    let next_break = if breakbeats { choose_break_start(bars, mut rng) } else { bars + 1 }
+    let break_bars = Vec.new<u64>()
+    let kick_var = prepare_kick_variation(0, mut rng)
+    let global_rest: u64 = 0
+    let break_active = false
+    let break_voice: i64 = -1
+    let fill_a: i64 = -1
+    let fill_b: i64 = -1
+    let mutations: u64 = 0
+    let evolutions: u64 = 0
+    let dens = DensityState { value: density, direction: 1.0 }
+    let fp = fib_next(mut fib, mut rng)
+    let next_evo = umin(umax(fp, 1), if bars > 1 { bars - 1 } else { 1 })
+    if bars >= 3 && next_evo < 2 {
+        next_evo = 2
+    }
+
+    let step_i: u64 = 0
+    while step_i < rows {
+        let bar = step_i / STEPS_PER_BAR
+        let step = step_i % STEPS_PER_BAR
+
+        if step == 0 {
+            break_active = false
+            if groove_mode == 1 {
+                groove_remaining -= 1
+                if groove_remaining == 0 {
+                    groove_mode = 0
+                    next_break = if breakbeats { next_break_after(bar, bars, mut rng) } else { bars + 1 }
+                }
+            }
+            if breakbeats && bar > 0 && groove_mode == 0 && bar >= next_break {
+                groove_mode = 1
+                groove_remaining = if rng_chance(mut rng, 0.22) { 2 } else { 1 }
+                let exists = false
+                let bi: u64 = 0
+                while bi < break_bars.len() {
+                    if break_bars[bi] == bar {
+                        exists = true
+                    }
+                    bi += 1
+                }
+                if !exists {
+                    break_bars.push(bar)
+                }
+            }
+            kick_var = prepare_kick_variation(groove_mode, mut rng)
+        }
+
+        if step == 8 {
+            break_active = false
+            break_voice = -1
+            fill_a = -1
+            fill_b = -1
+            if breakbeats && rng_chance(mut rng, 0.055 * (0.5 + evolution)) {
+                break_voice = select_fill_voice(voices.clone(), mut rng)
+                if break_voice >= 0 {
+                    break_active = true
+                    if rng_chance(mut rng, 0.72) {
+                        fill_a = 15
+                    } else {
+                        fill_a = 14
+                        fill_b = 15
+                    }
+                }
+            }
+        }
+
+        if global_rest == 0 {
+            let voice_i: u64 = 0
+            while voice_i < voices.len() {
+                let voice = voices[voice_i].clone()
+                let vstep = step_i % STEPS_PER_BAR
+                let skip_row = intro && step_i == 0 && voice_i != intro_lead.to_u64()
+                if !skip_row && voice.active && voice.pause == 0 {
+                    if intro && voice_i == intro_lead.to_u64() && step_i == 0 {
+                        let vel = vel_u64(voice.velocity + 5.0)
+                        add_hit(mut hits, step_i, voice_i, vel, rows)
+                    } else if !(voice_i == 0 && step_i < kick_entry_delay) {
+                        if voice_i == 2 && groove_mode == 1 {
+                            let snares = [2u64, 6, 10, 13]
+                            let in_snare = false
+                            let si: u64 = 0
+                            while si < snares.len() {
+                                if snares[si] == vstep {
+                                    in_snare = true
+                                }
+                                si += 1
+                            }
+                            if in_snare {
+                                let vel = vel_u64(voice.velocity + rng_int(mut rng, -5, 8).to_f64())
+                                add_hit(mut hits, step_i, voice_i, vel, rows)
+                            }
+                        } else if voice_i == 0 {
+                            let anchors = if groove_mode == 1 { [0i64, 2, 6, 10, 13] } else { [0i64, 4, 8, 12, 12] }
+                            let on = false
+                            let ai: u64 = 0
+                            while ai < anchors.len() {
+                                if anchors[ai] == vstep.to_i64() {
+                                    on = true
+                                }
+                                ai += 1
+                            }
+                            if kick_var.extra >= 0 && vstep.to_i64() == kick_var.extra {
+                                on = true
+                            }
+                            if kick_var.skip >= 0 && vstep.to_i64() == kick_var.skip {
+                                on = false
+                            }
+                            if on {
+                                let vel = voice.velocity + rng_int(mut rng, -3, 4).to_f64()
+                                if vstep == 0 {
+                                    vel += 5.0
+                                }
+                                add_hit(mut hits, step_i, voice_i, vel_u64(vel), rows)
+                            }
+                        } else if voice_i == break_voice.to_u64() && (vstep.to_i64() == fill_a || vstep.to_i64() == fill_b) {
+                            // The fill replaces the normal voice hit on these steps.
+                        } else {
+                            let start_delay = voice.start_delay
+                            let phase = voice.phase
+                            let division = if voice.division < 1 { 1 } else { voice.division }
+                            if step_i >= start_delay + phase {
+                                let elapsed = step_i - start_delay - phase
+                                if elapsed % division == 0 {
+                                    let local = elapsed / division
+                                    let position = ((local + voice.offset) % voice.length)
+                                    if position < voice.pattern.len() && voice.pattern[position] {
+                                        let vel = voice.velocity
+                                        if vstep == 0 {
+                                            vel += 5.0
+                                        }
+                                        if position == 0 {
+                                            vel += 7.0
+                                        }
+                                        if rng_chance(mut rng, 0.15) {
+                                            vel -= rng_int(mut rng, 4, 15).to_f64()
+                                        }
+                                        if rng_chance(mut rng, 0.08) {
+                                            vel -= rng_int(mut rng, 12, 24).to_f64()
+                                        }
+                                        add_hit(mut hits, step_i, voice_i, vel_u64(vel), rows)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                voice_i += 1
+            }
+            if break_active && break_voice >= 0 {
+                let bv = break_voice.to_u64()
+                if bv < voices.len() {
+                    let voice = voices[bv]
+                    if voice.active && voice.pause == 0 {
+                        let vstep = step_i % STEPS_PER_BAR
+                        if vstep.to_i64() == fill_a {
+                            add_hit(mut hits, step_i, bv, rng_int(mut rng, 52, 83).to_u64(), rows)
+                        }
+                        if vstep.to_i64() == fill_b {
+                            add_hit(mut hits, step_i, bv, rng_int(mut rng, 48, 76).to_u64(), rows)
+                        }
+                    }
+                }
+            }
+        }
+
+        let vi2: u64 = 0
+        while vi2 < voices.len() {
+            let p = voices[vi2].pause
+            if p > 0 {
+                set_field_i(mut voices, vi2, "pause", p.to_i64() - 1)
+            }
+            vi2 += 1
+        }
+        if global_rest > 0 {
+            global_rest -= 1
+        }
+
+        if step == STEPS_PER_BAR - 1 {
+            let next_bar = bar + 1
+            if next_bar < bars && next_bar >= next_evo {
+                let entry = next_bar * STEPS_PER_BAR
+                let eo = evolve_section(mut voices, mut rng, mut fib, evolution, mut dens, entry)
+                dens = DensityState { value: dens.value, direction: dens.direction }
+                evolutions += eo.evolutions
+                mutations += eo.mutations
+                if eo.global_rest > 0 {
+                    global_rest = eo.global_rest
+                }
+                let gap = umax(fib_next(mut fib, mut rng), 1)
+                next_evo = umin(next_bar + gap, bars)
+            }
+        }
+        step_i += 1
+    }
+
+    let lead_name = if intro_lead >= 0 { voices[intro_lead.to_u64()].name.clone() } else { "".clone() }
+    GenResult {
+        seed,
+        bars,
+        rows,
+        density,
+        evolution,
+        intro,
+        breakbeats,
+        hits,
+        voices,
+        intro_lead: lead_name,
+        kick_entry_delay,
+        break_bars,
+        evolutions,
+        mutations,
+    }
+}
+
+/// Write a generated section as a new pattern. The song gets at least six
+/// tracks (one per voice); earlier tracks are reused, extra tracks are added
+/// with `instrument_add`. Nothing already in the song is overwritten.
+pub fn write_pattern(s_in: darumaz.song.Song, res: GenResult) -> (darumaz.song.Song, u64, str) {
+    let out = s_in.clone()
+    while out.tracks.len() < VOICES {
+        out = darumaz.song.instrument_add(out)
+    }
+    let rows = Vec.new<Vec<darumaz.song.Cell>>()
+    let r: u64 = 0
+    while r < res.rows {
+        let line = Vec.new<darumaz.song.Cell>()
+        let t: u64 = 0
+        while t < out.tracks.len() {
+            if t < VOICES {
+                line.push(darumaz.song.empty_cell())
+            } else {
+                let pat = out.patterns[0]
+                let old = if r < pat.rows.len() && t < pat.rows[r].len() { pat.rows[r][t].clone() } else { darumaz.song.empty_cell() }
+                line.push(old)
+            }
+            t += 1
+        }
+        rows.push(line)
+        r += 1
+    }
+    let hi: u64 = 0
+    while hi < res.hits.len() {
+        let h = res.hits[hi]
+        let v = res.voices[h.voice].clone()
+        if v.track < rows[h.row].len() {
+            let cell = darumaz.song.empty_cell()
+            cell.note = .Some(v.note.to_f64())
+            cell.inst = .Some(v.track)
+            let vol = std.f64.round(h.velocity.to_f64() / 127.0 * 64.0).to_i64()
+            let clamped = if vol < 1 { 1 } else if vol > 64 { 64 } else { vol }
+            cell.vol = .Some(clamped.to_f64())
+            cell.len = .Some(v.gate.to_i64())
+            rows[h.row][v.track] = cell
+        }
+        hi += 1
+    }
+    let name = "Metatron ${res.seed}"
+    out.patterns.push(darumaz.song.Pattern { name: name.clone(), lines: res.rows, rows })
+    (out, res.rows, name)
+}
+
+/// Write a generated section into a new pattern at the end of the song and
+/// append that pattern to the order list.
+pub fn apply(song: darumaz.song.Song, res: GenResult) -> (darumaz.song.Song, u64, str) {
+    let built = write_pattern(song.clone(), res)
+    let s = built.0
+    let index = s.patterns.len() - 1
+    s.order.push(index)
+    (s, built.1, built.2)
+}
+
+test "generator is deterministic and writes one new pattern" {
+    let a = generate(42, 2, 0.5, 0.5, true, true)
+    let b = generate(42, 2, 0.5, 0.5, true, true)
+    assert a.hits.len() == b.hits.len()
+    assert a.hits.len() > 0
+    assert a.rows == 32
+    let same = true
+    let i: u64 = 0
+    while i < a.hits.len() && i < b.hits.len() {
+        let ha = a.hits[i]
+        let hb = b.hits[i]
+        if ha.row != hb.row || ha.voice != hb.voice || ha.velocity != hb.velocity {
+            same = false
+        }
+        if ha.voice >= 6 || ha.row >= a.rows {
+            same = false
+        }
+        i += 1
+    }
+    assert same
+    let c = generate(43, 2, 0.5, 0.5, true, true)
+    let differs = a.hits.len() != c.hits.len()
+    let j: u64 = 0
+    while j < a.hits.len() && j < c.hits.len() && !differs {
+        if a.hits[j].row != c.hits[j].row || a.hits[j].voice != c.hits[j].voice {
+            differs = true
+        }
+        j += 1
+    }
+    assert differs
+    let song = darumaz.song.demo(12)
+    let n0 = song.patterns.len()
+    let o0 = song.order.len()
+    let built = apply(song, a.clone())
+    assert built.0.patterns.len() == n0 + 1
+    assert built.0.order.len() == o0 + 1
+    assert built.0.order[built.0.order.len() - 1] == n0
+    assert built.0.patterns[n0].rows.len() == a.rows
+}
+
+test "generator bars clamp work for one bar and eight bars" {
+    let one = generate(7, 1, 0.3, 0.2, false, false)
+    assert one.rows == 16
+    let eight = generate(7, 8, 0.7, 0.9, true, true)
+    assert eight.rows == 128
+    let i: u64 = 0
+    while i < eight.hits.len() {
+        let h = eight.hits[i]
+        assert h.row < 128
+        assert h.voice < 6
+        i += 1
+    }
+}

@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>          <string>com.daruma.app</string>
-    <key>CFBundleName</key>                <string>Daruma</string>
-    <key>CFBundleDisplayName</key>         <string>Daruma</string>
+    <key>CFBundleName</key>                <string>Daruma Tauri</string>
+    <key>CFBundleDisplayName</key>         <string>Daruma Tauri</string>
     <key>CFBundleExecutable</key>          <string>Daruma</string>
     <key>CFBundleIconFile</key>            <string>Daruma</string>
     <key>CFBundlePackageType</key>         <string>APPL</string>
@@ -14,7 +14,7 @@
     <key>LSApplicationCategoryType</key>   <string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key>     <true/>
 
-    <!-- What Daruma opens. Renaming a UTI after release breaks every saved file. -->
+    <!-- What Daruma Tauri opens. Renaming a UTI after release breaks every saved file. -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

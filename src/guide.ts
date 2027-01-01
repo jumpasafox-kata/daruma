@@ -1,7 +1,7 @@
 // The in-app workflow and manual sheet.
 //
-// It is intentionally one surface with three readings: the seven-step path,
-// the full manual, and the keymap. Actions do not try to teach by themselves —
+// It is intentionally one surface with four readings: the seven-step path,
+// the full manual, the searchable FX reference, and the keymap. Actions do not try to teach by themselves —
 // they close the sheet and open the real chord wheel, spiral, arranger or
 // automation canvas, so practice happens in the instrument rather than in a
 // slideshow.
@@ -12,12 +12,13 @@ import {
   WORKFLOW_STEPS,
   type GuideActionId,
 } from './workflow';
+import { FxReferencePanel } from './fxreference';
 
 export interface GuideHost {
   action(id: GuideActionId): void;
 }
 
-type GuideTab = 'workflow' | 'manual' | 'keymap';
+type GuideTab = 'workflow' | 'manual' | 'fx' | 'keymap';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -37,6 +38,10 @@ export class WorkflowGuide {
   private step = 0;
   /** Which image map the Keymap tab shows; null means follow the platform. */
   private mapPlatform: 'mac' | 'pc' | null = null;
+  /** The FX reference panel, while the FX tab is showing. */
+  private fxPanel: FxReferencePanel | null = null;
+  /** The command to show first when the FX tab opens from the picker or F1. */
+  private fxCmd: number | null = null;
 
   constructor(private host: GuideHost) {}
 
@@ -44,8 +49,10 @@ export class WorkflowGuide {
     return this.root !== null;
   }
 
-  show(tab?: GuideTab): void {
+  show(tab?: GuideTab, fxCmd?: number | null): void {
     if (tab) this.tab = tab;
+    if (fxCmd !== undefined) this.fxCmd = fxCmd;
+    else if (tab && tab !== 'fx') this.fxCmd = null;
     if (this.root) {
       this.render();
       return;
@@ -68,6 +75,7 @@ export class WorkflowGuide {
     for (const [id, label] of [
       ['workflow', 'Workflow'],
       ['manual', 'Manual'],
+      ['fx', 'FX'],
       ['keymap', 'Keymap'],
     ] as const) {
       const b = el('button', 'workflow-tab', label);
@@ -95,6 +103,8 @@ export class WorkflowGuide {
   close(): void {
     if (!this.root) return;
     document.removeEventListener('keydown', this.onKey, true);
+    this.fxPanel?.destroy();
+    this.fxPanel = null;
     this.root.remove();
     this.root = null;
     this.body = null;
@@ -114,10 +124,27 @@ export class WorkflowGuide {
     root.querySelectorAll<HTMLButtonElement>('.workflow-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === this.tab);
     });
+    this.fxPanel?.destroy();
+    this.fxPanel = null;
     body.replaceChildren();
     if (this.tab === 'manual') this.renderManual(body);
+    else if (this.tab === 'fx') this.renderFx(body);
     else if (this.tab === 'keymap') this.renderKeymap(body);
     else this.renderWorkflow(body);
+  }
+
+  private renderFx(body: HTMLElement): void {
+    const panel = new FxReferencePanel({ mode: 'reference', initialCmd: this.fxCmd });
+    this.fxCmd = null;
+    this.fxPanel = panel;
+    body.appendChild(panel.el);
+    panel.focusSearch();
+    panel.revealSelected();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (this.fxPanel === panel) panel.revealSelected();
+      });
+    }
   }
 
   private renderWorkflow(body: HTMLElement): void {

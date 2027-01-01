@@ -6,6 +6,8 @@
 // The guide renders these steps; scripts/manual.ts renders the same records as
 // Markdown, so the manual cannot drift away from the buttons it describes.
 
+import { FX_REFERENCE_HEADING, FX_REFERENCE_INTRO, stepFxMarkdownTable } from './stepfx';
+
 export type GuideActionId =
   | 'play'
   | 'pattern'
@@ -78,12 +80,13 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
     lead: 'Type a phrase, then decide how fast the rows pass.',
     body: [
       'The four pattern columns are Note, Instrument (hex), Volume (hex) and FX. Put the cursor in the note column and use the computer-keyboard note map, or play a MIDI controller.',
+      'Double-click an FX cell, press FX… in the Pattern toolbar, or press F1 in the FX column to open the searchable FX reference and picker. Choose a command, set its value or use an example, then press Enter or Insert to write it as one undo step; Esc cancels.',
       '0 writes a note cut and 1 writes a note off. Step in the transport sets how many rows the cursor advances after a written note; Step 0 keeps it in place.',
       'The Scroll view (⌘3) shows the same cells as bars: time runs down, the tuning across, and a bar lasts until the next event or gate on its track. Adding a note on another pitch gates the bars already sounding there at their current end, and every scroll edit that adds, moves or removes an event holds the notes before it at their current ends, so editing one note never changes the length of another. A drawn gate snaps to whole ticks from the note’s own start; moving a bar keeps its length, clamped at the pattern end; a note without an explicit gate stops at the next event’s micro-timed or swung frame. Click an empty cell to write, and drag before you let go to set the gate; a click on a bar only auditions it, a drag moves it, ⌥-click below its head adds an attack, and right-drag erases. The grid and the scroll are two readings of one pattern, not two songs.',
       'Enter moves on without writing. Tab changes track. Shift plus the arrows extends a block, and ⌘C / ⌘V copies it.',
       'The Ops menu under the pattern transforms the selected block: Reverse, Invert, Glissando and Humanize. They act on the rectangle, not just the cursor, and each is one undo step.',
     ],
-    keys: ['Z–M / Q–P', '0', '1', 'Enter', 'Tab', 'Shift+arrows', '⌘C', '⌘V', 'Ops'],
+    keys: ['Z–M / Q–P', '0', '1', 'Enter', 'Tab', 'Shift+arrows', '⌘C', '⌘V', 'Ops', 'FX…', 'F1'],
     actions: [
       { id: 'pattern', label: 'Back to the grid' },
       { id: 'help', label: 'Open key reference' },
@@ -117,7 +120,7 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
       'Its hold switch builds a chord from held keys, up to four together. With Hold on, resting on a key past the dwell adds it to the held set, and clicking a key or pressing Shift+Enter toggles it in or out. When two or more keys are held, the empty bottom-right space of the window shows the held chord’s Lissajous signature, its shape name and mood when it matches a Chordomat shape, or “unclassified” with the real intervals when it does not. Every voice lists its interval above the lowest key and its nearest just ratio. The name on that card links back to Chordomat: click a named shape to select it in Chordomat, opening the wheel if it is closed, or click an unclassified chord’s name to open the nearest shape.',
       'Pressing Return with Hold on commits the held keys as one chord cell on the cursor track at the cursor row: the lowest key goes in the note column and the other voices stack in its pitch columns, raising the track’s voice count to fit. The cursor then advances one row, as a note write does, so the next chord lands on the next row. Pattern, Piano Roll and the scroll show the chord at once. The held selection stays lit and sounding, so a chord can be changed and committed again; Return with no held keys writes the hovered key, and Shift+Enter with Hold off still writes a single note. The Length selector beside the readout is shared with Chordomat and sets the gate for both clicked keys and committed held chords. Turn Hold off or press Stop to release the held sound.',
       'Its rec switch records the hovered key at the playhead, and with Hold on it records the whole held chord at the playhead each time the held set changes. The row’s notes — chord voices included — stay lit while you navigate the sequence, so Snail Keys is also a readout of the pattern.',
-      'Chordomat, Snail Keys and Piano Keys can stay open together: opening one does not close the others, clicking in any of their windows leaves the rest open, and each keeps its own position, Hold and readout. Opening the second picker fits Chordomat and Snail Keys inside the screen — side by side, stacked, or against opposite edges — and the ⤢ button in either titlebar fits them again; the places are remembered. All three share the four audition voices, so auditioning or holding a sound in one turns the others’ Hold off so their switches match what sounds, and the window that lost Hold shows a short note naming the picker that took the sound. With both pickers open, [ ] { } always walk Snail Keys, arrows walk Chordomat, and Return commits Snail Keys’ held chord while its Hold is on and picks the wheel’s shape otherwise.',
+      'Chordomat, Snail Keys and Piano Keys can stay open together: opening one does not close the others, clicking in any of their windows leaves the rest open, and each keeps its own position, Hold and readout. Opening the second picker fits Chordomat and Snail Keys inside the screen — side by side, stacked, or against opposite edges — and the ⤢ button in either titlebar fits them again; the places are remembered. All three share the four audition voices, so auditioning or holding a sound in one turns the others’ Hold off so their switches match what sounds, and the window that lost Hold shows a short note naming the picker that took the sound. With both pickers open, [ ] { } always walk Snail Keys, arrows walk Chordomat, and Return commits Snail Keys’ held chord while its Hold is on and picks the wheel’s shape otherwise. While the picker windows are open together, each window lights what the others select: the chord Chordomat shows (hovered, held or chosen, with its inversion and voicing) lights its keys in Snail Keys and Piano Keys; keys held in Snail Keys or Piano Keys while Hold is on, else the hovered key, light in the other keyboard, and a held chord draws a dashed ring round the matching or nearest shape on Chordomat’s wheel.',
     ],
     keys: ['⌘J', '[', ']', '{', '}', 'Shift+Enter', 'Return', 'Esc', 'rec', 'hold'],
     actions: [
@@ -245,6 +248,7 @@ export const MANUAL_REFERENCE: ManualSection[] = [
     title: 'Files and export',
     body: [
       'Projects save as .drmi (the primary document) or .drma (the legacy alias); sample banks use .drbi. A project carries its sample audio inside the document.',
+      'File → New (⌘N) opens the start screen: start a new project, open a file, or load the built-in demo.',
       'Export can write the project, a MIDI file with pitch bends for the tuning, and a WAV bounce. Stems write one WAV per track. A bounce needs the native host; the sheet reports that before it starts.',
     ],
   },
@@ -255,8 +259,9 @@ export const KEYMAP_GROUPS: KeymapGroup[] = [
     title: 'Transport and files',
     rows: [
       { keys: 'Space', action: 'Play / stop' },
-      { keys: 'F1', action: 'Open the Guide (workflow, manual and keymap)' },
+      { keys: 'F1', action: 'Open the Guide; in the FX column, open the FX reference at the current command' },
       { keys: 'Esc', action: 'Stop; close the open sheet or picker' },
+      { keys: '⌘N', action: 'Open the start screen to start a new project' },
       { keys: '⌘S', action: 'Save the project' },
       { keys: '⇧⌘S', action: 'Save As' },
       { keys: '⌘O', action: 'Open a project' },
@@ -295,6 +300,9 @@ export const KEYMAP_GROUPS: KeymapGroup[] = [
       { keys: 'Enter', action: 'Advance without writing' },
       { keys: '0 / 1', action: 'Note cut / note off in the note column' },
       { keys: 'Z–M, Q–P', action: 'Write the computer-keyboard note map' },
+      { keys: 'Double-click FX cell / FX…', action: 'Open the FX picker for that cell or the cursor cell' },
+      { keys: 'FX picker ↑ ↓ / ← →', action: 'Choose a command result; Enter, Insert or Use example writes it, Esc cancels' },
+      { keys: '/', action: 'In the FX picker or FX reference, move to the search box' },
       { keys: 'Delete / Backspace', action: 'Clear the cursor field' },
       { keys: '⌘C / ⌘X / ⌘V', action: 'Copy / cut / paste the selected cells' },
       { keys: '⌘D', action: 'Duplicate the cell at the next edit step, or the selected block directly below (overwrites rows below; clips at the pattern end)' },
@@ -387,31 +395,15 @@ export function manualMarkdown(): string {
   lines.push(
     '## Effect commands',
     '',
-    '| Command | Action |',
-    '| --- | --- |',
-    '| `0xy` | Arpeggio +x/+y degrees |',
-    '| `1xx` | Pitch slide up (cents/tick) |',
-    '| `2xx` | Pitch slide down (cents/tick) |',
-    '| `3xx` | Portamento (xx ticks) |',
-    '| `4xy` | Vibrato speed x, depth y |',
-    '| `5xy` | Volume slide up x / down y |',
-    '| `6xx` | Panning (00–FF) |',
-    '| `7xx` | Sample end (position 00–FF) |',
-    '| `8xx` | Loop start (position 00–FF) |',
-    '| `9xx` | Sample start (position 00–FF) |',
-    '| `Dxx` | Loop end (position 00–FF) |',
-    '| `Axx` | Set volume (00–40 = 0–100%, 41–80 = 100–200%) |',
-    '| `Exx` | Detune ±cents |',
-    '| `Bxx` | Jump order |',
-    '| `Cxx` | Break row |',
-    '| `Fxx` | Set speed / tempo |',
-    '| `Gxx` | Low-pass at a cutoff (20 Hz–20 kHz) |',
-    '| `Hxx` | High-pass at a cutoff (20 Hz–20 kHz) |',
-    '| `Ixx` | Band-pass at a cutoff (20 Hz–20 kHz) |',
-    '| `Jxx` | Drive into the soft clip (00–FF) |',
-    '| `Lxx` | Fade out over xx ticks (0 = one row) |',
+    `### ${FX_REFERENCE_HEADING}`,
     '',
-    'A step effect that sets a value — the pitch slides, vibrato, the volume slide, pan, the A volume, detune, the G–J filters and drive, and the L fade — holds from its row until the next note on the track. The note that follows ends it and returns the value to the note’s own or the instrument’s. Arpeggio, glide, the sample-window commands and the song commands stay on their row. A song saved before this rule keeps one-row effects; a new song holds them. The Song panel’s **Hold step effects** switch turns the rule on for an older song, and Undo turns it back.',
+    ...FX_REFERENCE_INTRO.map((line) => `- ${line}`),
+    '',
+    ...stepFxMarkdownTable(),
+    '',
+    'A step effect that sets a value — the pitch slides, vibrato, the volume slide, pan, the A volume, detune, the G–J filters and drive, and the L fade — holds from its row until the next note on the track. The note that follows ends it and returns the value to the note’s own or the instrument’s. Arpeggio, glide, the sample-window commands and the song commands stay on their row. A song saved before this rule keeps one-row effects; a new song holds them. The Song panel’s **Hold step effects** switch turns the rule on for an older song, and Undo turns it back. The `edo-host` renderer plays arpeggio, pitch slides, detune, vibrato, volume slides, A, fades and G–J filters/drive, pan, the sample-window commands, and song flow (B/C jumps and breaks, F speed and tempo); the Blood fallback renderer ignores step effects.',
+    '',
+    'In the app, the Guide’s **FX** tab shows the same records as a searchable reference. Double-click an FX cell, press **FX…** in the Pattern toolbar, or press F1 in the FX column to open it as a picker; the picker writes one effect at the cursor and closes, leaving one undo step. The FX column still accepts typed codes; K and M–V stay typeable and saved, report “Unused effect FX K” in the status line, and never appear in the picker.',
     '',
     '## The pattern grid',
     '',

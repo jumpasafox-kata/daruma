@@ -1,0 +1,4 @@
+.DS_Store
+/native/target/
+/native-app/target/
+*.wav

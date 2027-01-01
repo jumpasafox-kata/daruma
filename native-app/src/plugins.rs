@@ -1,4 +1,4 @@
-//! Plugin hosting for Daruma Native.
+//! Plugin hosting for Daruma Rusty.
 //!
 //! The audio host (`edo-host`) hosts the plugins; this module is the app side:
 //! the unified browser over the host's scan (AU, CLAP, VST3, VST2 and LADSPA), the

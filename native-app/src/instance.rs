@@ -1,9 +1,9 @@
 //! One running window and the file-open hand-off.
 //!
 //! `edo-host` holds one set of instrument and insert plugin slots. Two
-//! `daruma-native` windows would both sync their songs to that one host, and
+//! Daruma Rusty windows would both sync their songs to that one host, and
 //! the second window's chains and plugins would replace the first window's.
-//! So Daruma Native runs one window: a second launch with `--open FILE`, or
+//! So Daruma Rusty runs one window: a second launch with `--open FILE`, or
 //! the bundle launcher receiving a document from Finder, hands the path to
 //! the window that is already open and does not start another one.
 //!

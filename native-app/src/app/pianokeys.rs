@@ -1,10 +1,10 @@
-//! On-screen piano keys: Daruma Native's port of `src/pianokeys.ts` and of
+//! On-screen piano keys: Daruma Rusty's port of `src/pianokeys.ts` and of
 //! Reason's On-screen Piano Keys window. One key per degree of the loaded
 //! tuning over two octaves plus the top root, Mouse and Computer Keys modes,
 //! Repeat, Hold, Sustain, Velocity and Velocity Variation, octave stepping and
 //! REC into the pattern at the playhead with the velocity in the volume column.
 
-use super::chordwheel::centered_window_pos;
+use super::chordwheel::{centered_window_pos, linked_wash, unique_degrees};
 use super::*;
 use crate::i18n::tr;
 use crate::model::{row_seconds, AUDITION_VOICES};
@@ -297,6 +297,26 @@ fn voice_state(voices: &[PianoVoice], degree: f64) -> Option<u8> {
 }
 
 impl NativeApp {
+    /// The keys Piano Keys selects for the other pickers: voices pressed or
+    /// latched by Hold, else the hovered key. Sustain tails do not select.
+    pub(crate) fn piano_selected_keys(&self) -> Vec<f64> {
+        if !self.piano.open {
+            return Vec::new();
+        }
+        let mut out: Vec<f64> = Vec::new();
+        for v in &self.piano.voices {
+            if (v.down || v.latched) && !out.iter().any(|d| (*d - v.degree).abs() < 1e-6) {
+                out.push(v.degree);
+            }
+        }
+        if out.is_empty() {
+            if let Some(d) = self.piano.hover {
+                out.push(d);
+            }
+        }
+        unique_degrees(&out)
+    }
+
     /// Cmd+I and the Pattern toolbar's Piano Keys button: open or close the
     /// on-screen keyboard. Chordomat and Snail Keys stay open beside it; the
     /// rhythm window, scale explorer and chord library still give way.
@@ -781,10 +801,12 @@ impl NativeApp {
         base_degree: f64,
         state: Option<u8>,
         hover: bool,
+        linked: bool,
         mode: PianoMode,
         c: &Palette,
     ) {
         let at = |x: f32, y: f32| Pos2::new(rect.left() + x, rect.top() + y);
+        let base = if key.black { BLACK } else { WHITE };
         let fill = match state {
             Some(0) => c.accent,
             Some(1) => c.accent_2,
@@ -795,19 +817,14 @@ impl NativeApp {
                     SUSTAIN_WHITE
                 }
             }
-            _ => {
-                if key.black {
-                    BLACK
-                } else {
-                    WHITE
-                }
-            }
+            _ if linked => linked_wash(base, c.accent, key.black),
+            _ => base,
         };
         let key_rect = Rect::from_min_size(at(key.x, key.y), Vec2::new(key.w.max(1.0), key.h.max(1.0)));
         p.rect_filled(key_rect, CornerRadius::same(2), fill);
         let stroke = if state.is_some() {
             Stroke::new(1.5_f32, Color32::from_rgb(0x10, 0x12, 0x16))
-        } else if hover {
+        } else if hover || linked {
             Stroke::new(2.0_f32, c.accent)
         } else if key.black {
             Stroke::new(1.0_f32, BLACK)
@@ -941,6 +958,10 @@ impl NativeApp {
         let octave = self.octave.clamp(0, MAX_OCTAVE);
         let base_degree = octave as f64 * divisions_int(&t) as f64;
         let keys = layout_piano(&t, octave, BOARD_W, BOARD_H);
+        let picked_before = self.piano_selected_keys();
+        let mut linked = self.chord_wheel_degrees();
+        linked.extend(self.spiral_selected_keys());
+        let linked = unique_degrees(&linked);
         let mut open = true;
         let default_pos = centered_window_pos(ctx.screen_rect(), Vec2::new(900.0, 440.0));
         egui::Window::new("Piano Keys")
@@ -993,6 +1014,22 @@ impl NativeApp {
                             ),
                             CornerRadius::ZERO,
                             c.line,
+                        );
+                    }
+                }
+                for deg in &linked {
+                    let deg_i = deg.round() as i64;
+                    let oct = deg_i.div_euclid(d);
+                    let step = deg_i.rem_euclid(d);
+                    if (0..OVERVIEW_OCTAVES).contains(&oct) {
+                        let x = band.left() + (oct * d + step) as f32 * step_w;
+                        op.rect_filled(
+                            Rect::from_min_size(
+                                Pos2::new(x, band.top() + 1.0),
+                                Vec2::new(step_w.max(1.5), band_h - 2.0),
+                            ),
+                            CornerRadius::ZERO,
+                            c.accent,
                         );
                     }
                 }
@@ -1189,6 +1226,7 @@ impl NativeApp {
                             base_degree,
                             voice_state(&self.piano.voices, key.degree),
                             hover_deg.is_some_and(|d| (d - key.degree).abs() < 1e-6),
+                            linked.iter().any(|d| (*d - key.degree).abs() < 1e-6),
                             self.piano.mode,
                             &c,
                         );
@@ -1202,6 +1240,7 @@ impl NativeApp {
                             base_degree,
                             voice_state(&self.piano.voices, key.degree),
                             hover_deg.is_some_and(|d| (d - key.degree).abs() < 1e-6),
+                            linked.iter().any(|d| (*d - key.degree).abs() < 1e-6),
                             self.piano.mode,
                             &c,
                         );
@@ -1353,9 +1392,14 @@ impl NativeApp {
             });
         if !open {
             self.close_piano();
+            ctx.request_repaint();
             return;
         }
         self.piano_tick_repeat(ctx);
+        if self.piano_selected_keys() != picked_before {
+            // Chordomat and Snail Keys read this selection on the next frame.
+            ctx.request_repaint();
+        }
     }
 }
 

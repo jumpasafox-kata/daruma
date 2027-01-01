@@ -1,0 +1,856 @@
+/// Native Sternmull vector figure frames, ported from the shape functions in
+/// `native/src/vector.rs`. Each function returns one stereo frame: X and Y in
+/// -1..1. The Sound card samples a phase cycle at a fixed clock and draws the
+/// result on the 256 x 132 canvas.
+namespace darumaz.vectorfig
+
+const PI: f64 = 3.141592653589793
+const NYQUIST_RATE_DIVISOR: f64 = 5.0
+const NYQUIST_MAX_SCAN: f64 = 48.0
+const BUTTERFLY_PITCH_FULL: f64 = 12.0
+
+fn cl(v: f64, lo: f64, hi: f64) -> f64 {
+    if !std.f64.is_finite(v) || v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+fn fract(v: f64) -> f64 {
+    v - std.f64.floor(v)
+}
+
+fn trunc(v: f64) -> f64 {
+    if v >= 0.0 { std.f64.floor(v) } else { std.f64.ceil(v) }
+}
+
+fn triangle(phase: f64, shape: f64) -> f64 {
+    let p = fract(phase)
+    let s = cl(shape, 0.001, 0.999)
+    if p < s { p / s } else { (1.0 - p) / (1.0 - s) }
+}
+
+fn sign(v: f64) -> f64 {
+    if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 }
+}
+
+fn pv(p: [f64], i: u64, def: f64) -> f64 {
+    if i < p.len() {
+        let v = p[i]
+        if std.f64.is_finite(v) { v } else { def }
+    } else {
+        def
+    }
+}
+
+/// Deterministic 32-bit hash to 0..1, matching `hash01(u32)` in vector.rs.
+fn hash01(n: u64) -> f64 {
+    let x0 = ((n & 0xffffffffu64) * 747796405u64 + 2891336453u64) & 0xffffffffu64
+    let sh = (x0 >> 28) + 4u64
+    let x1 = ((((x0 >> sh) ^ x0) & 0xffffffffu64) * 277803737u64) & 0xffffffffu64
+    let x2 = (x1 >> 22) ^ x1
+    (x2 & 65535u64).to_f64() / 65535.0
+}
+
+fn kepler(p: [f64], phase: f64) -> (f64, f64) {
+    let start = cl(pv(p, 0, 3.0), 3.0, 12.0)
+    let count = cl(pv(p, 1, 7.0), 1.0, 12.0)
+    let blend = cl(pv(p, 2, 0.15), 0.0, 0.95)
+    let zoom = cl(pv(p, 3, 0.5), 0.02, 0.98)
+    let rotation = cl(pv(p, 4, 0.0), -1.0, 1.0)
+    let skew = cl(pv(p, 5, 0.5), 0.0, 1.0)
+
+    let f = triangle(phase, skew)
+    let step_phase = fract(f * count)
+    let polygon = cl(f * count - step_phase + start, 3.0, 14.0)
+    let polygon_phase = cl((step_phase - blend) / (1.0 - blend), 0.0, 1.0)
+    let circle_phase0 = cl(step_phase / std.f64.max(blend, 0.0001), 0.0, 1.0)
+    let circle_phase = if step_phase > blend { 0.0 } else { circle_phase0 }
+
+    let rad_in = std.f64.cos(PI / polygon)
+    let rad_prev0 = 1.0
+    let rad_prev = rad_prev0
+    if polygon > start {
+        let i = polygon.to_i64()
+        while i > start.to_i64() {
+            rad_prev *= std.f64.cos(PI / (i - 1).to_f64())
+            i -= 1
+        }
+    }
+    let rad_next = 1.0
+    let i = polygon.to_i64()
+    while i.to_f64() < start + count - 1.0 {
+        rad_next *= std.f64.cos(PI / (i + 1).to_f64())
+        i += 1
+    }
+
+    let first = std.f64.abs(polygon - start) < 0.001
+    let not_first = if first { 0.0 } else { 1.0 }
+    let wave_x = 0.0
+    let wave_y = 0.0
+
+    if circle_phase > 0.0 {
+        let cc = circle_phase
+        if !first {
+            let half = 0.5 / std.f64.max(polygon, 1.0)
+            if cc > 1.0 - half {
+                let bent = triangle((cc - (1.0 - half)) / half, 0.5 + 0.5 * blend)
+                cc = bent * half + 1.0 - half
+            }
+        }
+        let zterm = if first { 0.5 / polygon } else { 0.0 }
+        let angle = (cc + not_first * (1.0 - zoom) * 0.5 / (polygon - 1.0) - zoom * zterm) * 2.0 * PI
+        let radius = rad_in + zoom * (1.0 - rad_in)
+        wave_x = -std.f64.sin(angle) * radius
+        wave_y = std.f64.cos(angle) * radius
+    }
+
+    if polygon_phase > 0.0 {
+        let pp = fract(polygon_phase + 1.0 - (1.0 - zoom) * 0.5 / polygon)
+        let line_phase = fract(pp * polygon)
+        let pp_poly = pp * polygon
+        let line_number = std.f64.floor(pp_poly) + (if pp_poly > 0.0 { 1.0 } else { 0.0 })
+        if polygon < start + count - 1.0
+            && std.f64.abs(line_number - polygon) < 0.001
+            && line_phase > 0.5 * zoom
+            && line_phase < 0.5 + 0.5 * zoom
+        {
+            line_phase = triangle((line_phase - 0.5 * zoom) * 2.0, 1.0 - blend) / 2.0 + 0.5 * zoom
+        }
+        let line = (line_phase * 2.0 - 1.0) * std.f64.sin(PI / polygon)
+        let corner = line_number / polygon * 2.0 * PI
+        wave_x = line * std.f64.cos(corner) + rad_in * std.f64.sin(corner)
+        wave_y = rad_in * std.f64.cos(corner) - line * std.f64.sin(corner)
+    }
+
+    let radius = zoom * rad_prev + (1.0 - zoom) * rad_next
+    wave_x *= radius
+    wave_y *= radius
+    let angle = rotation * (polygon - start) * 2.0 * PI
+    let x = wave_x * std.f64.cos(angle) + wave_y * std.f64.sin(angle)
+    let y = wave_y * std.f64.cos(angle) - wave_x * std.f64.sin(angle)
+    (x * 0.62, y * 0.62)
+}
+
+fn sincos(p: [f64], phase: f64) -> (f64, f64) {
+    let point = cl(pv(p, 0, 0.5), 0.0, 1.0)
+    let pointer_int = cl(pv(p, 1, 0.5), 0.0, 1.0) * 0.2
+    let triangle_int = cl(pv(p, 2, 0.5), 0.0, 1.0) * 0.2
+    let crot = cl(pv(p, 3, 0.25), 0.0, 1.0)
+    let zoom = 0.75 * cl(pv(p, 4, 0.5), 0.0, 1.0)
+    let pos = cl(pv(p, 5, 0.25), 0.0, 1.0)
+
+    let phas = fract(phase)
+    let int1 = 1.0
+    let int2 = pointer_int
+    let int3 = triangle_int
+    let int4 = zoom / (1.01 - zoom)
+    let int5 = int4
+    let total = int1 + int2 + int3 + int4 + int5
+    let t1 = int1 / total
+    let t2 = (int1 + int2) / total
+    let t3 = (int1 + int2 + int3) / total
+    let t4 = (int1 + int2 + int3 + int4) / total
+    let t5 = 1.0
+
+    let cx = std.f64.cos(2.0 * PI * pos)
+    let sy = std.f64.sin(2.0 * PI * pos)
+    let wx = 0.0
+    let wy = 0.0
+    let z: f64 = 1.0
+
+    if phas < t1 {
+        let phas1 = phas / t1
+        let cc = cl(phas1 * (1.0 + point) - point / 2.0, 0.0, 1.0)
+        wx = std.f64.cos(2.0 * PI * (cc + pos))
+        wy = std.f64.sin(2.0 * PI * (cc + pos))
+    } else if phas < t2 {
+        let phas2 = (phas - t1) / (t2 - t1)
+        let hyp_shape = if triangle_int > 0.0 { 1.0 } else { 0.5 }
+        let line = 1.0 - triangle(phas2, hyp_shape)
+        wx = line * cx
+        wy = line * sy
+    } else if phas < t3 {
+        let phas3a = (phas - t2) / (t3 - t2)
+        let leg_shape = if pointer_int > 0.0 { 0.0 } else { 0.5 }
+        let phas3 = 1.0 - triangle(phas3a, leg_shape)
+        let sum = std.f64.abs(cx) + std.f64.abs(sy)
+        let ax = std.f64.abs(cx / sum)
+        let ay = std.f64.abs(sy / sum)
+        if phas3 < ax {
+            wx = phas3 / ax * cx
+            wy = 0.0
+        } else {
+            wy = if ay > 1e-9 { (phas3 - ax) / ay * sy } else { 0.0 }
+            wx = cx
+        }
+    } else if phas < t4 {
+        let phas4 = triangle((phas - t3) / (t4 - t3), 0.5)
+        let line_len = 1.0 - cx
+        let kk = 2.0 + 18.0 * zoom
+        if phas4 * kk < line_len {
+            wx = 1.0 - line_len + phas4 * kk
+            wy = sy
+        } else {
+            z = 0.0
+            let phes = if std.f64.abs(kk - line_len) > 1e-9 {
+                (phas4 * kk - line_len) / (kk - line_len)
+            } else {
+                0.0
+            }
+            wx = 1.0 - 2.0 * zoom + phes * 2.0 * zoom
+            wy = -zoom - (1.0 - zoom) * std.f64.sin(-2.0 * PI * pos + 2.0 * zoom * PI * phes / (1.0 - zoom))
+        }
+    } else if phas < t5 {
+        let phas5 = triangle((phas - t4) / (t5 - t4), 0.5)
+        let line_len = 1.0 - sy
+        let cret = crot * (1.0 - cx)
+        let line_time = line_len + cret
+        let kk = 2.0 + 18.0 * zoom
+        if phas5 * kk < line_time {
+            wx = cx
+            wy = 1.0 - line_len + phas5 * kk
+            if phas5 * kk >= line_len && crot > 1e-6 && (1.0 - cx) > 1e-6 {
+                let bend = 1.0 - cx
+                let v = (wy - 1.0) / bend
+                wx = -std.f64.cos(PI / 2.0 * v) * bend + 1.0
+                wy = std.f64.sin(PI / 2.0 * v) * bend + 1.0
+            }
+        } else {
+            z = 0.0
+            let denom = kk - line_len - cret
+            let phes = if std.f64.abs(denom) > 1e-9 {
+                (phas5 * kk - line_len - cret) / denom
+            } else {
+                0.0
+            }
+            let x1 = (std.f64.cos(-2.0 * PI * pos + 2.0 * zoom * PI * phes / (1.0 - zoom)) - 1.0) * (1.0 - zoom)
+            let y1 = phes * 2.0 * zoom
+            let ang = PI / 2.0 * crot
+            wx = x1 * std.f64.cos(ang) + y1 * std.f64.sin(ang) + 1.0 - 2.0 * zoom
+            wy = y1 * std.f64.cos(ang) - x1 * std.f64.sin(ang) + 1.0 - 2.0 * zoom
+        }
+    }
+
+    let x = wx * (1.0 - z * zoom) - z * zoom
+    let y = wy * (1.0 - z * zoom) - z * zoom
+    (x * 0.55, y * 0.55)
+}
+
+fn line_horizon(p: [f64], phase: f64, drive: f64) -> (f64, f64) {
+    let dens = cl(pv(p, 0, 5.0), 1.0, 12.0)
+    let skew = cl(pv(p, 1, 0.5), 0.02, 0.98)
+    let bow = cl(pv(p, 2, 0.45), 0.0, 1.0)
+    let split = cl(pv(p, 3, 0.75), 0.0, 1.0)
+    let squeeze = 1.0 - cl(pv(p, 4, 0.55), 0.0, 1.0)
+    let sunrise = cl(pv(p, 5, 0.3), 0.0, 1.0)
+    let edge = cl(pv(p, 6, 0.88), 0.0, 1.0)
+
+    let phas = triangle(phase, skew) * (1.0 + sunrise * 0.5)
+    let sun_angle = (cl(phas, 1.0, 2.0) - sunrise * 0.25) * 4.0 * PI
+    let sun_x = std.f64.cos(sun_angle)
+    let sun_y = std.f64.sin(sun_angle)
+    sun_x = cl((cl(sun_x, -edge, edge) - (1.0 + std.f64.cos(sunrise * PI))) * split, -split, 1.0)
+    sun_y = cl(sun_y, -edge, edge) * split
+
+    let vphas = cl(phas, 0.0, 1.0) * 2.0 - 1.0
+    let hphas = triangle(fract(vphas * dens * 0.5), 0.5) * 2.0 - 1.0
+    if phas > 1.0 {
+        vphas = 0.0
+        hphas = 0.0
+    } else {
+        sun_x = 0.0
+        sun_y = 0.0
+    }
+
+    let s = sign(vphas)
+    let vcut = trunc(vphas * dens) / dens
+    let vdrive = vcut + s * drive / dens
+    let vbow = (1.0 - bow) * vdrive + bow * vdrive * vdrive * vdrive
+    let vsplit = sign(vbow) * split + (1.0 - split) * vbow
+    let hsqueez = (1.0 - squeeze) * hphas + squeeze * hphas * std.f64.abs(vbow)
+    let x = cl((hsqueez + sun_y) * 0.8, -1.0, 1.0)
+    let y = cl((vsplit + sun_x) * 0.8, -1.0, 1.0)
+    (x, y)
+}
+
+fn nyquist(p: [f64], phase: f64) -> (f64, f64) {
+    let freq = cl(pv(p, 0, 9.5), 0.0, 100.0)
+    let rate = cl(freq * cl(pv(p, 1, 5.0), 0.0, 100.0) / NYQUIST_RATE_DIVISOR, 0.0, NYQUIST_MAX_SCAN)
+    let samples = cl(pv(p, 2, 20.0), 1.0, 100.0)
+    let dots = cl(pv(p, 3, 0.2), 0.0, 1.0)
+    let ps = 1.0 - cl(pv(p, 4, 0.0), 0.0, 1.0)
+    let skew = 1.0 - cl(pv(p, 5, 0.0), 0.0, 1.0)
+
+    let cycle = fract(phase * rate)
+    let fphas = triangle(cycle, skew)
+    let blend = 1.0 / (1.0 - dots + 0.001)
+    let stair = trunc(fphas * samples) / samples
+    let step = cl(fract(fphas * samples) * blend, 0.0, 1.0) / samples
+    let q = stair + step
+    let x = (q * 2.0 - 1.0) * 0.85
+    let y = if cycle < skew {
+        std.f64.sin(freq * 2.0 * PI * q + ps * PI)
+    } else {
+        -std.f64.sin(samples * PI * q + PI / 2.0)
+            * std.f64.sin(q * (samples * 0.5 - freq) * 2.0 * PI - ps * PI)
+    }
+    (cl(x, -1.0, 1.0), cl(y * 0.85, -1.0, 1.0))
+}
+
+fn butterfly(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let round = cl(pv(p, 0, 0.5), 0.0, 1.0)
+    let fly = cl(pv(p, 1, 0.5), 0.0, 1.0)
+    let flower = cl(pv(p, 2, 0.5), 0.0, 1.0)
+    let speed = cl(pv(p, 3, 0.5), 0.0, 10.0)
+    let flutter = cl(pv(p, 4, 0.03), 0.0, 1.0)
+
+    let a = 2.0 * PI * phase
+    let twelve0 = std.f64.cos(12.0 * a)
+    let twelve = std.f64.pow(if twelve0 > 0.0 { twelve0 } else { 0.0 }, 2.714)
+    let forty_eight = std.f64.cos(48.0 * a)
+    let s = std.f64.sin(a)
+    let fifth = s * s * s * s * s
+    let body = (fly / 3.0) * twelve - (flower / 3.0) * 2.0 * forty_eight - (round / 3.0) * fifth
+    let angle = phase * (12.0 + 12.0 * flutter * std.f64.cos(2.0 * PI * speed * seconds))
+    let x = cl(body * std.f64.sin(2.0 * PI * angle) * 1.1, -1.0, 1.0)
+    let y = cl(body * std.f64.cos(2.0 * PI * angle) * 1.1, -1.0, 1.0)
+    (x, y)
+}
+
+fn mushrooms(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let grow = cl(pv(p, 0, 0.5), 0.0, 1.0)
+    let count = cl(std.f64.round(pv(p, 1, 5.0)), 1.0, 12.0)
+    let width = cl(pv(p, 2, 0.45), 0.02, 1.0)
+    let cap = cl(pv(p, 3, 0.6), 0.0, 1.0)
+    let stem = cl(pv(p, 4, 0.5), 0.0, 1.0)
+    let spread = cl(pv(p, 5, 0.5), 0.0, 1.0)
+    let wobble = cl(pv(p, 6, 0.3), 0.0, 1.0)
+    let speed = cl(pv(p, 7, 0.5), 0.0, 4.0)
+    let sharp = cl(pv(p, 8, 0.5), 0.0, 1.0)
+    let kick = cl(pv(p, 9, 0.2), 0.0, 1.0)
+
+    let scaled = phase * count
+    let index = std.f64.floor(scaled).to_u64()
+    let u = scaled - std.f64.floor(scaled)
+    let dir = if index % 2 == 0 { 1.0 } else { -1.0 }
+    let sway = wobble * std.f64.sin(2.0 * PI * speed * seconds + index.to_f64() * 1.7)
+    let stair = if count > 1.0 { (index.to_f64() / (count - 1.0)) * 2.0 - 1.0 } else { 0.0 }
+    let base_x = dir * spread * 0.45 * stair + sway * 0.12
+    let base_y = -0.25 + 0.22 * spread * ((index % 3).to_f64() - 1.0)
+    let grow_scale = 0.4 + 0.6 * grow
+    let stem_h = (0.25 + 0.55 * stem) * 0.7
+    let cap_w = width * (0.55 + 0.45 * cap) * grow_scale
+
+    let x0 = if u < 0.5 {
+        let v = u / 0.5
+        base_x + sway * 0.06 * v
+    } else {
+        let v = (u - 0.5) / 0.5
+        let angle = PI * v
+        base_x + cap_w * (-std.f64.cos(angle)) * 0.85
+    }
+    let y0 = if u < 0.5 {
+        let v = u / 0.5
+        base_y - stem_h * 0.5 + stem_h * v
+    } else {
+        let v = (u - 0.5) / 0.5
+        let angle = PI * v
+        base_y + stem_h * 0.5 + cap * 0.6 * grow_scale * std.f64.pow(std.f64.sin(angle), 0.55 + sharp * 0.9)
+    }
+    let bounce = std.f64.exp(-9.0 * u) * kick
+    y0 += bounce * 0.2
+    (cl(x0 * grow_scale * 1.1, -1.0, 1.0), cl(y0 * 0.95 + 0.1, -1.0, 1.0))
+}
+
+fn blubb(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let size = cl(pv(p, 0, 0.4), 0.05, 1.0)
+    let rate = cl(pv(p, 1, 1.5), 0.1, 8.0)
+    let density = cl(std.f64.round(pv(p, 2, 4.0)), 1.0, 10.0).to_u64()
+    let rise = cl(pv(p, 3, 0.5), 0.0, 1.0)
+    let wobble = cl(pv(p, 4, 0.4), 0.0, 1.0)
+    let swirl = cl(pv(p, 5, 0.3), 0.0, 1.0)
+    let bright = cl(pv(p, 6, 0.5), 0.0, 1.0)
+    let scatter = cl(pv(p, 7, 0.4), 0.0, 1.0)
+
+    let x = 0.0
+    let y = 0.0
+    let weight = 0.0
+    let i: u64 = 0
+    while i < density {
+        let h1 = hash01(i * 31 + 3)
+        let h2 = hash01(i * 31 + 7)
+        let h3 = hash01(i * 31 + 11)
+        let speed = rate * (0.55 + 0.9 * h1)
+        let life = fract(seconds * speed + h2)
+        let env0 = std.f64.sin(PI * life)
+        let env = std.f64.pow(if env0 > 0.0 { env0 } else { 0.0 }, 0.7) * std.f64.exp(-1.1 * life)
+        let bx = (h3 * 2.0 - 1.0) * (0.25 + 0.75 * scatter)
+            + wobble * 0.18 * std.f64.sin(2.0 * PI * (seconds * speed * 2.3 + h1))
+        let by = (life - 0.5) * (0.8 + rise * 0.9)
+        let r = size * env * (0.35 + 0.5 * h2)
+        let ring = 2.0 * PI * phase * (1.0 + bright * 2.5) + life * 9.0 + i.to_f64()
+        let turn = swirl * 4.0 * PI * life
+        x += bx * env + r * std.f64.cos(ring) + r * 0.4 * std.f64.cos(turn)
+        y += by * env + r * std.f64.sin(ring) + r * 0.4 * std.f64.sin(turn)
+        weight += env + 0.15
+        i += 1
+    }
+    let norm = 1.0 / std.f64.max(weight, 0.1)
+    (cl(x * norm * 2.2, -1.0, 1.0), cl(y * norm * 2.2, -1.0, 1.0))
+}
+
+fn trop(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let rings = cl(std.f64.round(pv(p, 0, 4.0)), 1.0, 8.0).to_u64()
+    let count = cl(std.f64.round(pv(p, 1, 5.0)), 1.0, 12.0)
+    let radius = cl(pv(p, 2, 0.6), 0.1, 1.0)
+    let twist = cl(pv(p, 3, 0.3), 0.0, 1.0)
+    let orbit = cl(pv(p, 4, 0.7), 0.0, 2.0)
+    let spread = cl(pv(p, 5, 0.5), 0.0, 1.0)
+    let pulse = cl(pv(p, 6, 0.3), 0.0, 1.0)
+    let spin = cl(pv(p, 7, 0.2), -1.0, 1.0)
+
+    let x = 0.0
+    let y = 0.0
+    let amp = 1.0
+    let norm = 0.0
+    let k: u64 = 0
+    while k < rings {
+        let fk = k.to_f64()
+        let angle = 2.0 * PI
+            * (phase * count * (1.0 + fk * 0.41) + twist * fk * 0.33 + orbit * fk * 0.07
+                + std.f64.sin(2.0 * PI * seconds * 0.13) * orbit * 0.05)
+            + 2.0 * PI * spin * seconds
+        let breath = 1.0 - pulse * 0.45 * (0.5 + 0.5 * std.f64.sin(2.0 * PI * (phase * count + seconds * 0.4)))
+        let r = amp * breath
+        x += r * std.f64.cos(angle)
+        y += r * std.f64.sin(angle)
+        norm += amp
+        amp *= 0.55 + 0.3 * twist + 0.2 * spread
+        k += 1
+    }
+    let scale = 0.85 * radius / std.f64.max(norm, 0.25)
+    (cl(x * scale, -1.0, 1.0), cl(y * scale, -1.0, 1.0))
+}
+
+fn wirdo(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let arms = cl(std.f64.round(pv(p, 0, 3.0)), 1.0, 8.0)
+    let twist = cl(pv(p, 1, 3.0), 0.5, 12.0)
+    let curl = cl(pv(p, 2, 0.5), 0.0, 1.0)
+    let skew = cl(pv(p, 3, 0.2), -1.0, 1.0)
+    let warp = cl(pv(p, 4, 0.4), 0.0, 1.0)
+    let echo = cl(pv(p, 5, 0.3), 0.0, 1.0)
+    let zoom = cl(pv(p, 6, 0.7), 0.1, 1.0)
+    let spin = cl(pv(p, 7, 0.5), -2.0, 2.0)
+
+    let scaled = phase * arms
+    let arm = std.f64.floor(scaled)
+    let u = scaled - arm
+    let angle = 2.0 * PI * (twist * u + spin * seconds) + arm * 2.0 * PI / arms
+    let r = zoom * (0.12 + 0.88 * std.f64.pow(u, 1.0 + curl * 2.2))
+    let ripple = warp * 0.35 * std.f64.sin(2.0 * PI * (twist * 2.0 * u + seconds * 0.35)) * r
+    let x = r * std.f64.cos(angle) - ripple * std.f64.sin(angle) + skew * 0.22 * std.f64.sin(2.0 * PI * u)
+    let y = r * std.f64.sin(angle) + ripple * std.f64.cos(angle) + skew * 0.12 * u
+    let turn = 0.35 + 0.65 * echo
+    let r2 = r * (0.55 + 0.25 * echo)
+    x += echo * 0.75 * r2 * std.f64.cos(angle + PI * turn)
+    y += echo * 0.75 * r2 * std.f64.sin(angle + PI * turn)
+    (cl(x * 0.8, -1.0, 1.0), cl(y * 0.8, -1.0, 1.0))
+}
+
+fn boing(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let bounce = cl(std.f64.round(pv(p, 0, 3.0)), 1.0, 8.0)
+    let drop = cl(pv(p, 1, 0.5), 0.0, 1.0)
+    let elastic = cl(pv(p, 2, 0.4), 0.0, 1.0)
+    let ratio = cl(pv(p, 3, 2.5), 1.0, 8.0)
+    let squash = cl(pv(p, 4, 0.4), 0.0, 1.0)
+    let spin = cl(pv(p, 5, 0.3), 0.0, 1.0)
+    let damping = cl(pv(p, 6, 0.3), 0.0, 1.0)
+    let gravity = cl(pv(p, 7, 0.5), 0.0, 1.0)
+
+    let travel = fract(phase * bounce)
+    let arc0 = std.f64.sin(PI * travel)
+    let arc = std.f64.pow(if arc0 > 0.0 { arc0 } else { 0.0 }, 0.65 + drop * 0.9)
+    let damp = 1.0 - damping * 0.55 * travel
+    let height = (0.65 + gravity * 0.35) * arc * damp
+    let impact = std.f64.exp(-11.0 * travel) + std.f64.exp(-11.0 * (1.0 - travel))
+    let y = -0.62 + height * (1.0 - squash * 0.4 * impact)
+    let side = std.f64.sin(2.0 * PI * (phase * ratio + spin * seconds) + 0.6)
+    let x = side * (0.48 + 0.32 * drop) * (1.0 + squash * 0.4 * impact)
+    x += elastic * 0.2 * std.f64.sin(2.0 * PI * (phase * ratio * 3.0 + seconds * 0.5)) * impact
+    (cl(x * 0.9, -1.0, 1.0), cl((y + 0.12) * 0.95, -1.0, 1.0))
+}
+
+fn radar(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let sweep = cl(pv(p, 0, 1.2), 0.1, 6.0)
+    let rings = cl(std.f64.round(pv(p, 1, 4.0)), 1.0, 8.0)
+    let tunnels = cl(std.f64.round(pv(p, 2, 3.0)), 1.0, 8.0)
+    let beam = cl(pv(p, 3, 0.7), 0.0, 1.0)
+    let trail = cl(pv(p, 4, 0.5), 0.0, 1.0)
+    let spread = cl(pv(p, 5, 0.5), 0.0, 1.0)
+    let pulse = cl(pv(p, 6, 0.4), 0.0, 1.0)
+    let fade = cl(pv(p, 7, 0.5), 0.0, 1.0)
+    let kick = cl(pv(p, 8, 0.2), 0.0, 1.0)
+    let spin = cl(pv(p, 9, 0.2), -1.0, 1.0)
+
+    let angle = 2.0 * PI * (sweep * seconds + spin * phase)
+    let breath = 0.6 + 0.4 * std.f64.sin(2.0 * PI * (phase * rings + pulse * seconds * 0.5))
+    let radius = spread * (0.35 + 0.55 * breath)
+    let x = radius * std.f64.cos(angle)
+    let y = radius * std.f64.sin(angle)
+    let cross = fract(phase * tunnels)
+    let blip = std.f64.exp(-(8.0 + beam * 22.0) * cross) * beam
+    x += blip * 0.45 * std.f64.cos(angle)
+    y += blip * 0.45 * std.f64.sin(angle)
+    let behind = angle - 0.4 - trail * 1.3
+    x += radius * trail * 0.45 * std.f64.cos(behind)
+    y += radius * trail * 0.45 * std.f64.sin(behind)
+    let ring = std.f64.sin(2.0 * PI * (phase * rings + seconds * sweep * 0.7)) * fade * 0.22
+    x += ring * std.f64.cos(angle)
+    y += ring * std.f64.sin(angle)
+    let push = std.f64.exp(-14.0 * cross) * kick * 0.35
+    x += push * std.f64.cos(angle)
+    y += push * std.f64.sin(angle)
+    (cl(x * 0.95, -1.0, 1.0), cl(y * 0.95, -1.0, 1.0))
+}
+
+fn fractal(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let depth = cl(std.f64.round(pv(p, 0, 3.0)), 1.0, 5.0).to_u64()
+    let twist = cl(pv(p, 1, 2.0), 0.25, 8.0)
+    let scale = cl(pv(p, 2, 0.55), 0.2, 0.9)
+    let rotate = cl(pv(p, 3, 0.35), 0.0, 1.0)
+    let branches = cl(std.f64.round(pv(p, 4, 2.0)), 1.0, 4.0).to_u64()
+    let drift = cl(pv(p, 5, 0.3), 0.0, 1.0)
+    let echo = cl(pv(p, 6, 0.4), 0.0, 1.0)
+    let warp = cl(pv(p, 7, 0.3), 0.0, 1.0)
+    let spin = cl(pv(p, 8, 0.2), -1.0, 1.0)
+
+    let x = 0.0
+    let y = 0.0
+    let radius = 0.8
+    let norm = 0.0
+    let level: u64 = 0
+    while level < depth {
+        let lf = level.to_f64()
+        let branch: u64 = 0
+        while branch < branches {
+            let bf = branch.to_f64()
+            let weight = 1.0 - 0.35 * bf / branches.to_f64()
+            let angle = 2.0 * PI
+                * (phase * twist * (1.0 + lf * 0.35) + rotate * lf * 0.5 + spin * seconds
+                    + drift * 0.11 * seconds + bf * 0.37)
+                + lf * 0.6
+            let ripple = warp * 0.28 * std.f64.sin(2.0 * PI * (phase * (2.0 + lf) + seconds * 0.4))
+            let r = radius * weight
+            x += r * std.f64.cos(angle + ripple)
+            y += r * std.f64.sin(angle + ripple)
+            norm += r
+            branch += 1
+        }
+        radius *= scale
+        level += 1
+    }
+    let inv = 0.85 / std.f64.max(norm, 0.25)
+    x *= inv
+    y *= inv
+    let turn = 0.5 + 0.7 * warp
+    let ox = x
+    let oy = y
+    x += echo * 0.35 * (ox * std.f64.cos(turn) - oy * std.f64.sin(turn))
+    y += echo * 0.35 * (ox * std.f64.sin(turn) + oy * std.f64.cos(turn))
+    (cl(x, -1.0, 1.0), cl(y, -1.0, 1.0))
+}
+
+fn glyph_point(choice: u64, idx: u64) -> (f64, f64) {
+    if choice == 1 {
+        let xs: [f64; 4] = [1.0, 0.1, 0.1, 1.0]
+        let ys: [f64; 4] = [0.1, 0.1, 0.9, 0.9]
+        let i = if idx < 4 { idx } else { 3 }
+        (xs[i], ys[i])
+    } else if choice == 2 {
+        let xs: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0]
+        let ys: [f64; 5] = [0.5, 1.0, 0.5, 0.0, 0.5]
+        let i = if idx < 5 { idx } else { 4 }
+        (xs[i], ys[i])
+    } else if choice == 3 {
+        let xs: [f64; 5] = [0.5, 0.9, 0.5, 0.1, 0.5]
+        let ys: [f64; 5] = [0.1, 0.5, 0.9, 0.5, 0.1]
+        let i = if idx < 5 { idx } else { 4 }
+        (xs[i], ys[i])
+    } else if choice == 4 {
+        let xs: [f64; 5] = [0.0, 1.0, 0.5, 1.0, 0.0]
+        let ys: [f64; 5] = [0.0, 1.0, 0.5, 0.0, 1.0]
+        let i = if idx < 5 { idx } else { 4 }
+        (xs[i], ys[i])
+    } else if choice == 5 {
+        let xs: [f64; 5] = [0.2, 0.2, 0.8, 0.2, 1.0]
+        let ys: [f64; 5] = [0.0, 1.0, 0.6, 0.3, 0.0]
+        let i = if idx < 5 { idx } else { 4 }
+        (xs[i], ys[i])
+    } else {
+        let xs: [f64; 5] = [0.0, 0.2, 0.5, 0.8, 1.0]
+        let ys: [f64; 5] = [0.0, 1.0, 0.2, 1.0, 0.0]
+        let i = if idx < 5 { idx } else { 4 }
+        (xs[i], ys[i])
+    }
+}
+
+fn glyph(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let choice = cl(std.f64.round(pv(p, 0, 0.0)), 0.0, 5.0).to_u64()
+    let size = cl(pv(p, 1, 0.7), 0.2, 1.0)
+    let slant = cl(pv(p, 2, 0.25), -1.0, 1.0)
+    let space = cl(pv(p, 3, 0.5), 0.1, 1.0)
+    let repeat = cl(std.f64.round(pv(p, 4, 3.0)), 1.0, 6.0)
+    let jitter = cl(pv(p, 5, 0.1), 0.0, 1.0)
+    let weight = cl(pv(p, 6, 0.5), 0.0, 1.0)
+    let echo = cl(pv(p, 7, 0.2), 0.0, 1.0)
+
+    let scaled = phase * repeat
+    let copy = std.f64.floor(scaled).to_u64()
+    let u = scaled - std.f64.floor(scaled)
+    let segments = if choice == 1 { 3u64 } else { 4u64 }
+    let along = u * segments.to_f64()
+    let seg0 = std.f64.floor(along).to_u64()
+    let seg = if seg0 > segments - 1 { segments - 1 } else { seg0 }
+    let seg_u = along - seg.to_f64()
+    let a = glyph_point(choice, seg)
+    let b = glyph_point(choice, seg + 1)
+    let gx = a.0 + (b.0 - a.0) * seg_u
+    let gy = a.1 + (b.1 - a.1) * seg_u
+    let spread = 0.45 + 0.55 * space
+    let base_x = (copy.to_f64() / std.f64.max(repeat, 1.0) * 2.0 - 1.0) * 1.15 * spread
+    let jx = (hash01(copy * 17 + 1) - 0.5) * jitter * 0.25
+    let jy = (hash01(copy * 17 + 5) - 0.5) * jitter * 0.2
+    let x0 = base_x + (gx - 0.5) * size * 1.25 + slant * (gy - 0.5) * size * 0.55
+    let y0 = (gy - 0.5) * size * 1.1
+    let wobble = weight * 0.07 * std.f64.sin(2.0 * PI * (phase * repeat * 3.0 + gx * 2.0 + seconds * 0.25))
+    let x = x0 + jx + wobble
+    let y = y0 + jy + wobble * 0.4
+    let ex = x0 * 0.7 - y0 * 0.5 + 0.25
+    let ey = y0 * 0.7 + x0 * 0.5
+    x += echo * 0.45 * ex
+    y += echo * 0.45 * ey
+    (cl(x * 0.8, -1.0, 1.0), cl(y * 0.85, -1.0, 1.0))
+}
+
+fn starfield(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let stars = cl(std.f64.round(pv(p, 0, 24.0)), 4.0, 64.0).to_u64()
+    let speed = cl(pv(p, 1, 1.2), 0.1, 6.0)
+    let spread = cl(pv(p, 2, 0.7), 0.2, 1.0)
+    let depth = cl(pv(p, 3, 0.5), 0.0, 1.0)
+    let warp = cl(pv(p, 4, 0.3), 0.0, 1.0)
+    let twinkle = cl(pv(p, 5, 0.4), 0.0, 1.0)
+    let spin = cl(pv(p, 6, 0.1), -1.0, 1.0)
+    let jitter = cl(pv(p, 7, 0.3), 0.0, 1.0)
+
+    let x = 0.0
+    let y = 0.0
+    let i: u64 = 0
+    while i < stars {
+        let h1 = hash01(i * 41 + 1)
+        let h2 = hash01(i * 41 + 2)
+        let h3 = hash01(i * 41 + 3)
+        let h4 = hash01(i * 41 + 4)
+        let rate = speed * (0.35 + 0.9 * h1)
+        let z = fract(seconds * rate + h2)
+        let radius = spread * std.f64.pow(z, 1.0 + depth * 1.4)
+        let angle = h3 * 2.0 * PI + 2.0 * PI * spin * seconds
+            + warp * 0.9 * std.f64.sin(2.0 * PI * (z * 2.0 + h4 * 3.0) + phase)
+        let glow = 1.0 - twinkle * 0.65
+            * (0.5 + 0.5 * std.f64.sin(2.0 * PI * (seconds * rate * (2.0 + h4 * 3.0) + h1)))
+        let ti = (seconds * rate * 6.0).to_u64()
+        let jx = (hash01(i * 41 + 9 + ti) - 0.5) * jitter * 0.06
+        let jy = (hash01(i * 41 + 13 + ti) - 0.5) * jitter * 0.06
+        x += radius * std.f64.cos(angle) * glow + jx
+        y += radius * std.f64.sin(angle) * glow + jy
+        i += 1
+    }
+    let norm = 1.0 / (1.0 + stars.to_f64() * 0.045)
+    (cl(x * norm * 1.15, -1.0, 1.0), cl(y * norm * 1.15, -1.0, 1.0))
+}
+
+fn harmonics(p: [f64], phase: f64, seconds: f64) -> (f64, f64) {
+    let spread = cl(pv(p, 0, 0.4), 0.0, 1.0)
+    let fine = cl(pv(p, 1, 0.5), 0.0, 1.0)
+    let odd = cl(pv(p, 2, 0.6), 0.0, 1.0)
+    let even = cl(pv(p, 3, 0.4), 0.0, 1.0)
+    let tilt = cl(pv(p, 4, 0.5), 0.0, 1.0)
+    let phase0 = cl(pv(p, 5, 0.25), 0.0, 1.0)
+    let shimmer = cl(pv(p, 6, 0.2), 0.0, 1.0)
+    let stereo = cl(pv(p, 7, 0.5), 0.0, 1.0)
+    let focus = cl(pv(p, 8, 0.5), 0.0, 1.0)
+    let bloom = cl(pv(p, 9, 0.3), 0.0, 1.0)
+
+    let x = 0.0
+    let y = 0.0
+    let norm = 0.0
+    let tilt_base = 0.3 + 0.7 * tilt
+    let n: u64 = 1
+    while n <= 8 {
+        let nf = n.to_f64()
+        let parity = if n % 2 == 1 { odd } else { even }
+        let level = parity * std.f64.pow(tilt_base, (n - 1).to_f64()) / std.f64.sqrt(nf)
+            * (0.4 + 0.6 * bloom * std.f64.sqrt(nf / 8.0))
+        let detune = 1.0 + spread * 0.035 * (nf - 4.5) + (fine - 0.5) * 0.02 * nf
+        let shim = shimmer * 0.3 * std.f64.sin(2.0 * PI * (seconds * (0.4 + nf * 0.23) + nf * 0.17))
+        let angle = 2.0 * PI * (phase * nf * detune + phase0 * nf) + shim
+        let side = stereo * nf * 0.55
+        x += level * std.f64.cos(angle + side * 0.5)
+        y += level * std.f64.sin(angle + PI * (0.35 + 0.4 * focus) + side)
+        norm += level
+        n += 1
+    }
+    let inv = 0.9 / std.f64.max(norm, 0.2)
+    (cl(x * inv, -1.0, 1.0), cl(y * inv, -1.0, 1.0))
+}
+
+/// More points for a fast Nyquist scan within the canvas stroke budget.
+pub fn nyquist_steps(params: [f64]) -> u64 {
+    let freq = cl(pv(params, 0, 9.5), 0.0, 100.0)
+    let scan = cl(
+        freq * cl(pv(params, 1, 5.0), 0.0, 100.0) / NYQUIST_RATE_DIVISOR,
+        0.0,
+        NYQUIST_MAX_SCAN,
+    )
+    let wanted = std.f64.round(scan * 6.0).to_i64()
+    if wanted < 160 {
+        160
+    } else if wanted > 248 {
+        248
+    } else {
+        wanted.to_u64()
+    }
+}
+
+/// One stereo frame for a native vector shape. Out-of-range shapes fall back
+/// to Kepler-Bouwkamp; missing or non-finite parameters use the native default.
+/// This is the pure shape function: Butterfly's Whiny/Pitch gate moves the
+/// live phase clock, so it does not change one full zero-clock phase cycle.
+pub fn frame(shape: u64, params: [f64], phase: f64, seconds: f64, drive: f64) -> (f64, f64) {
+    if shape == 1 {
+        sincos(params, phase)
+    } else if shape == 2 {
+        line_horizon(params, phase, drive)
+    } else if shape == 3 {
+        nyquist(params, phase)
+    } else if shape == 4 {
+        butterfly(params, phase, seconds)
+    } else if shape == 5 {
+        mushrooms(params, phase, seconds)
+    } else if shape == 6 {
+        blubb(params, phase, seconds)
+    } else if shape == 7 {
+        trop(params, phase, seconds)
+    } else if shape == 8 {
+        wirdo(params, phase, seconds)
+    } else if shape == 9 {
+        boing(params, phase, seconds)
+    } else if shape == 10 {
+        radar(params, phase, seconds)
+    } else if shape == 11 {
+        fractal(params, phase, seconds)
+    } else if shape == 12 {
+        glyph(params, phase, seconds)
+    } else if shape == 13 {
+        starfield(params, phase, seconds)
+    } else if shape == 14 {
+        harmonics(params, phase, seconds)
+    } else {
+        kepler(params, phase)
+    }
+}
+
+test "native vector reference samples for line horizon, nyquist and butterfly" {
+    let lp = darumaz.vector.defaults(2)
+    let lx = frame(2, lp, 0.07, 0.2, 0.2)
+    assert std.f64.abs(lx.0 - 0.1340212) < 0.0001
+    assert std.f64.abs(lx.1 - (-0.693993)) < 0.0001
+    let ly = frame(2, lp, 0.31, 0.2, 0.2)
+    assert std.f64.abs(ly.0 - (-0.4002807)) < 0.0001
+    assert std.f64.abs(ly.1 - 0.6560666) < 0.0001
+
+    let np = darumaz.vector.defaults(3)
+    let nx = frame(3, np, 0.62, 0.0, 0.0)
+    assert std.f64.abs(nx.0 - 0.68) < 0.0001
+    assert std.f64.abs(nx.1 - 0.2626644) < 0.0001
+    let ny = frame(3, np, 0.89, 0.0, 0.0)
+    assert std.f64.abs(ny.0 - (-0.0734216)) < 0.0001
+    assert std.f64.abs(ny.1 - (-0.7185284)) < 0.0001
+
+    let bp = darumaz.vector.defaults(4)
+    bp[0] = 0.9
+    bp[1] = 0.2
+    bp[2] = 0.7
+    let bx = frame(4, bp, 0.31, 0.4, 0.0)
+    assert std.f64.abs(bx.0 - 0.60326556) < 0.0002
+    assert std.f64.abs(bx.1 - (-0.0170095)) < 0.0002
+    let by = frame(4, bp, 0.89, 0.4, 0.0)
+    assert std.f64.abs(by.0 - (-0.12874655)) < 0.0002
+    assert std.f64.abs(by.1 - 0.0237299) < 0.0002
+}
+
+test "all fifteen vector shapes match native default frames" {
+    let expected: [f64; 120] = [
+    -0.22973000, 0.18513516, -0.21197590, 0.25902715, -0.22796381, -0.15396833, 0.31622639, -0.01512531,
+    -0.54139549, -0.12981994, -0.20625003, 0.13728341, 0.20603770, 0.31100684, 0.06241064, 0.00819236,
+    -0.53010148, -0.65606660, 0.22474797, 0.74574339, 0.11646211, -0.60440576, -0.40028054, 0.65606660,
+    -0.43521884, -0.77382290, 0.85000002, 0.00000230, 0.34000000, 0.68766600, 0.76499999, -0.13297215,
+    0.02643568, 0.05470939, -0.01551217, -0.02925228, 0.13493823, -0.03693142, 0.27721852, 0.28093097,
+    -0.24577032, 0.12635058, -0.03049124, -0.12228791, 0.20133629, -0.25292000, -0.09600095, 0.11131027,
+    -0.11175419, -0.05169116, -0.46729556, 0.24545485, -0.35630217, 0.40702724, -0.36106983, 0.15921496,
+    0.05363396, -0.12223864, 0.12033765, 0.42379880, 0.16364917, -0.02262283, -0.07247664, -0.10888169,
+    -0.08828796, 0.08348083, -0.00721694, 0.08936878, 0.08887476, 0.13643894, -0.39991251, 0.31263733,
+    -0.16529021, 0.20913337, 0.57920539, 0.04992387, 0.57760090, 0.23266093, 0.59091264, -0.35991573,
+    -0.21962839, 0.00965779, -0.24984261, -0.10398128, -0.27451143, -0.30953079, -0.45603412, 0.16683160,
+    -0.11498367, -0.05188522, 0.12422691, 0.08490388, 0.05479623, -0.28745732, 0.14536676, 0.05079186,
+    -0.77619392, 0.00666199, -0.37566361, 0.32506657, 0.22034648, -0.03079725, -0.36940980, -0.16731587,
+    -0.67120433, -0.21771428, -0.71228528, -0.21895233, -0.75918007, -0.19328620, -0.36230698, -0.75556886,
+    -0.30959442, -0.37405586, -0.20089263, -0.12579352, 0.56435883, 0.38367298, -0.37144670, -0.30765605,
+    ]
+    let phases: [f64; 4] = [0.13, 0.42, 0.81, 0.31]
+    let seconds: [f64; 4] = [0.42, 0.42, 0.42, 1.17]
+    let shape: u64 = 0
+    while shape < 15 {
+        let defaults = darumaz.vector.defaults(shape)
+        let s: u64 = 0
+        while s < 4 {
+            let f = frame(shape, defaults, phases[s], seconds[s], 0.2)
+            let at = (shape * 4 + s) * 2
+            let ex = expected[at]
+            let ey = expected[at + 1]
+            assert std.f64.abs(f.0 - ex) < 0.001
+            assert std.f64.abs(f.1 - ey) < 0.001
+            s += 1
+        }
+        shape += 1
+    }
+}
+
+test "nyquist preview steps grow with scan rate inside the stroke budget" {
+    let low = darumaz.vector.defaults(3)
+    assert nyquist_steps(low) == 160
+    low[0] = 100.0
+    low[1] = 100.0
+    assert nyquist_steps(low) == 248
+}
+
+test "all fifteen vector shapes stay finite and inside range" {
+    let shape: u64 = 0
+    while shape < 15 {
+        let defaults = darumaz.vector.defaults(shape)
+        let phase = 0.0
+        let k: u64 = 0
+        while k < 64 {
+            let f = frame(shape, defaults, phase, 0.37, 0.2)
+            assert std.f64.is_finite(f.0) && std.f64.is_finite(f.1)
+            assert f.0 >= -1.0 && f.0 <= 1.0
+            assert f.1 >= -1.0 && f.1 <= 1.0
+            phase = fract(phase + 0.0731)
+            k += 1
+        }
+        shape += 1
+    }
+}

@@ -204,6 +204,8 @@ export interface PianoKeysOptions {
   /** One row in milliseconds, for Repeat. */
   rowMs: () => number;
   onOpen?: (open: boolean) => void;
+  /** The linked selection changed in Chordomat or Snail Keys; refresh every picker. */
+  linksChanged?: () => void;
 }
 
 export class PianoKeys {
@@ -249,6 +251,8 @@ export class PianoKeys {
   private pointerId: number | null = null;
   private pointerDegree: number | null = null;
   private hover: number | null = null;
+  /** Degrees selected in Chordomat or Snail Keys, drawn as linked keys. */
+  private linked: number[] = [];
   private lastDegree: number | null = null;
   private seq = 0;
   private repeatTimer = 0;
@@ -548,6 +552,25 @@ export class PianoKeys {
     window.addEventListener('blur', this.onBlur);
   }
 
+  /** Highlight keys selected in Chordomat or Snail Keys, in a linked style. */
+  setLinked(degrees: number[]): void {
+    const next = [...new Set(degrees.filter((d) => Number.isFinite(d) && d >= 0))].sort((a, b) => a - b);
+    if (next.length === this.linked.length && next.every((d, i) => Math.abs(d - this.linked[i]!) < 1e-9)) return;
+    this.linked = next;
+    if (this.open) this.draw();
+  }
+
+  /** The keys this window selects for the other pickers: pressed or latched keys, else the hovered key. */
+  selectedKeys(): number[] {
+    if (!this.open) return [];
+    const out: number[] = [];
+    for (const v of this.voices) {
+      if (v && (v.down || v.latched) && !out.some((d) => Math.abs(d - v.degree) < 1e-6)) out.push(v.degree);
+    }
+    if (out.length === 0 && this.hover !== null) out.push(this.hover);
+    return out.sort((a, b) => a - b);
+  }
+
   toggle(anchor: HTMLElement): void {
     if (this.open) {
       this.close();
@@ -624,6 +647,7 @@ export class PianoKeys {
     this.open = false;
     this.el.classList.add('hidden');
     this.opts.onOpen?.(false);
+    this.opts.linksChanged?.();
   }
 
   /** Follow the shared octave and tuning when the cursor or tuning moves. */
@@ -979,15 +1003,23 @@ export class PianoKeys {
     ctx.fillStyle = well;
     ctx.fillRect(0, 0, BOARD_W, BOARD_H);
     const drawKey = (key: PianoKey, active?: 'down' | 'latched' | 'sustained') => {
+      const isHover = !active && this.hover !== null && Math.abs(this.hover - key.degree) < 1e-6;
+      const isLinked = !active && this.linked.some((d) => Math.abs(d - key.degree) < 1e-6);
       let fill = key.black ? BLACK : WHITE;
       if (active === 'down') fill = accent;
       else if (active === 'latched') fill = accent2;
       else if (active === 'sustained') fill = key.black ? '#2d819f' : '#9edcf2';
       ctx.fillStyle = fill;
       ctx.fillRect(key.x, key.y, key.w, key.h);
-      const isHover = !active && this.hover !== null && Math.abs(this.hover - key.degree) < 1e-6;
-      ctx.strokeStyle = active ? '#101216' : isHover ? accent : key.black ? BLACK : WHITE_LINE;
-      ctx.lineWidth = active ? 1.5 : isHover ? 2 : 1;
+      if (isLinked) {
+        // A linked key keeps its key colour with a wash of the accent over it.
+        ctx.globalAlpha = key.black ? 0.5 : 0.36;
+        ctx.fillStyle = accent;
+        ctx.fillRect(key.x, key.y, key.w, key.h);
+        ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = active ? '#101216' : isHover || isLinked ? accent : key.black ? BLACK : WHITE_LINE;
+      ctx.lineWidth = active ? 1.5 : isHover || isLinked ? 2 : 1;
       ctx.strokeRect(key.x + 0.5, key.y + 0.5, Math.max(0, key.w - 1), Math.max(0, key.h - 1));
 
       const off = Math.round(key.degree - base);
@@ -1063,6 +1095,14 @@ export class PianoKeys {
         oc.fillRect(x, bandY, Math.max(1, stepW), bandH * 0.56);
       }
     }
+    oc.fillStyle = accent;
+    for (const deg of this.linked) {
+      const oct = Math.floor(deg / d);
+      const step = ((deg % d) + d) % d;
+      if (oct < 0 || oct >= OVERVIEW_OCTAVES) continue;
+      const x = bandX + (oct * d + step) * stepW;
+      oc.fillRect(x, bandY + 1, Math.max(1.5, stepW), bandH - 2);
+    }
     oc.fillStyle = accent2;
     for (const deg of states.keys()) {
       const oct = Math.floor(deg / d);
@@ -1106,5 +1146,6 @@ export class PianoKeys {
         ? 'Z–M lower octave · Q–U upper octave · − / = octave · Space plays · Esc closes'
         : 'Click or drag across keys to play · Mouse mode leaves typing to the pattern · Esc closes');
     this.foot.classList.toggle('pk-notice', Boolean(this.notice));
+    this.opts.linksChanged?.();
   }
 }

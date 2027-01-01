@@ -16,14 +16,16 @@ from art_kit import (ARIAL, GEORGIA, MUTED, RED, ROOT, WARM, add_icon,
                      background, font, spaced)
 
 OUT = ROOT / "brand" / "dist" / "gumroad"
-VERSION = "0.3.1"
-DMG_LABEL = "14 MB"
+VERSION = "0.5.0"
+DMG_LABEL = "16 MB"
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     title = font(GEORGIA, 104)
-    body = font(GEORGIA, 40)
+    subtitle = font(GEORGIA, 62)
+    body = font(GEORGIA, 34)
+    detail = font(ARIAL, 20)
     kicker = font(ARIAL, 18)
     small = font(ARIAL, 18)
     badge = font(ARIAL, 20)
@@ -32,23 +34,24 @@ def main() -> None:
     cover = background(1280, 720, 350, 360, 340)
     cover = add_icon(cover, 620, (36, 46))
     d = ImageDraw.Draw(cover)
-    d.text((680, 260), "DARUMA", font=title, fill=WARM, anchor="ls")
-    spaced(d, (682, 304), "MICROTONAL TRACKER SEQUENCER", kicker, RED, 3.2)
-    d.rectangle((682, 332, 782, 336), fill=RED)
-    d.text((680, 416), "Any-EDO tuning.", font=body, fill=WARM, anchor="ls")
-    d.text((680, 472), "Every degree.", font=body, fill=WARM, anchor="ls")
-    d.text((682, 570), "macOS 12+  \u00b7  Apple silicon & Intel", font=small, fill=MUTED, anchor="ls")
-    d.rounded_rectangle((680, 612, 806, 660), radius=10, fill=RED)
-    d.text((743, 638), "FREE", font=badge, fill=WARM, anchor="mm")
-    d.text((824, 640), f"{VERSION}  \u00b7  {DMG_LABEL}", font=tiny, fill=MUTED, anchor="lm")
+    spaced(d, (682, 134), "MICROTONAL TRACKER  \u00b7  THREE APPS", kicker, MUTED, 2.6)
+    d.text((680, 252), "DARUMA", font=title, fill=WARM, anchor="ls")
+    d.text((680, 330), "TRIFECTA", font=subtitle, fill=RED, anchor="ls")
+    d.rectangle((682, 356, 782, 360), fill=RED)
+    d.text((680, 432), "Daruma Tauri is complete.", font=body, fill=WARM, anchor="ls")
+    d.text((682, 472), "Rusty and B-type are experimental.", font=detail, fill=MUTED, anchor="ls")
+    d.text((682, 566), "macOS 12+  \u00b7  Apple silicon & Intel", font=small, fill=MUTED, anchor="ls")
+    d.rounded_rectangle((680, 606, 806, 654), radius=10, fill=RED)
+    d.text((743, 632), "FREE", font=badge, fill=WARM, anchor="mm")
+    d.text((824, 634), f"{VERSION}  \u00b7  {DMG_LABEL}", font=tiny, fill=MUTED, anchor="lm")
     cover.save(OUT / "cover-1280x720.png", "PNG", optimize=True)
 
     thumb = background(1024, 1024, 512, 470, 420)
     thumb = add_icon(thumb, 760, (132, 30))
     d = ImageDraw.Draw(thumb)
     d.text((512, 900), "DARUMA", font=font(GEORGIA, 48), fill=WARM, anchor="ms")
-    d.rectangle((482, 922, 542, 926), fill=RED)
-    d.text((512, 970), f"FREE  \u00b7  {VERSION}", font=font(ARIAL, 18), fill=MUTED, anchor="ms")
+    d.rectangle((482, 918, 542, 922), fill=RED)
+    d.text((512, 966), f"TRIFECTA  \u00b7  FREE  \u00b7  {VERSION}", font=font(ARIAL, 18), fill=MUTED, anchor="ms")
     thumb.save(OUT / "thumbnail-1024.png", "PNG", optimize=True)
 
     for path in (OUT / "cover-1280x720.png", OUT / "thumbnail-1024.png"):

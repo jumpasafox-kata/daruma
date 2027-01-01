@@ -1,11 +1,11 @@
-/// Daruma in Blood: a command-line microtonal tracker on the Blood language.
+/// Daruma B-type: the Blood-language microtonal tracker, with a command-line core.
 ///
 /// It carries the tuning engine, Chordomat's chord shapes and voicing, Snail
 /// Keys' spiral, the `.drmi` song model and a WAV renderer, and works on the
 /// same `.drmi` project files the web and native Daruma apps use.
-namespace daruma
+namespace darumaz
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.5.0"
 
 priv fn v(xs: [str]) -> Vec<str> {
     xs.to_vec()
@@ -80,7 +80,7 @@ priv fn positionals(args: Vec<str>) -> Vec<str> {
     let i: u64 = 1
     while i < args.len() {
         let a = args.get_cloned(i) ?? ""
-        if a == "--edo" || a == "--root" || a == "--invert" || a == "--origin" || a == "--seconds" || a == "--hz" || a == "--shape" || a == "--pattern" || a == "--row" || a == "--track" || a == "--length" || a == "--inst" {
+        if a == "--edo" || a == "--root" || a == "--invert" || a == "--origin" || a == "--seconds" || a == "--hz" || a == "--shape" || a == "--pattern" || a == "--row" || a == "--track" || a == "--length" || a == "--inst" || a == "--scale" || a == "--scl" || a == "--kbm" || a == "--category" || a == "--notation" {
             i += 2
         } else if a == "--open" || a == "--keys" {
             i += 1
@@ -92,46 +92,139 @@ priv fn positionals(args: Vec<str>) -> Vec<str> {
     out
 }
 
-priv fn cmd_tune(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let pos = positionals(args)
-    let divisions = parse_u64_opt(pos.get_cloned(0), 12)
-    let t = daruma.tuning.edo(divisions)
+/// Resolve the tuning options shared by tune, chords, spiral, demo and render:
+/// `--scale <name|id|query>` picks a Sevish scale, `--scl <file>` reads a Scala
+/// file, otherwise `--edo N` (or `default_edo`). `--kbm <id|file>` attaches a
+/// keyboard map. None when the scale or map cannot be read.
+priv fn resolve_tuning(args: Vec<str>, default_edo: u64) -> Option<darumaz.tuning.Tuning> needs { std.sys.Fs } {
+    let base: Option<darumaz.tuning.Tuning> = .None
+    let scale_opt = option(args, "--scale")
+    let scl_opt = option(args, "--scl")
+    if scale_opt is .Some(q) {
+        base = darumaz.sevish.tuning_for(q)
+    } else if scl_opt is .Some(path) {
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => return .None,
+            std.Malformed { .. } => return .None,
+        }
+        let parts = path.split("/")
+        let fname = parts.get_cloned(parts.len() - 1) ?? path.clone()
+        base = darumaz.tuning.parse_scl(text, fname)
+    } else {
+        let edo_n = parse_u64_opt(option(args, "--edo"), default_edo)
+        base = .Some(darumaz.tuning.edo(edo_n))
+    }
+    if base is .None {
+        return .None
+    }
+    let t = base ?? darumaz.tuning.edo(12)
+    let kbm_opt = option(args, "--kbm")
+    if kbm_opt is .Some(id) {
+        let from_pack = darumaz.sevish.tuning_with_kbm(t.clone(), id.clone())
+        if from_pack is .Some(mapped) {
+            return .Some(mapped)
+        }
+        // Also match a map by name (e.g. "7 on white") or id fragment.
+        let maps = darumaz.sevish.kbms()
+        let ql = id.lower()
+        let mi: u64 = 0
+        while mi < maps.len() {
+            let k = maps.get_cloned(mi) ?? maps[0].clone()
+            if k.id == id || k.name.lower() == ql || k.id.contains(ql.clone()) || k.name.lower().contains(ql.clone()) {
+                if darumaz.tuning.parse_kbm(k.text.clone(), k.file_name.clone()) is .Some(parsed) {
+                    return .Some(darumaz.tuning.with_kbm(t, parsed))
+                }
+            }
+            mi += 1
+        }
+        // A .kbm path on disk is also accepted.
+        let text = std.sys.Fs.read_text(id) catch {
+            std.sys.IoError { .. } => return .None,
+            std.Malformed { .. } => return .None,
+        }
+        let parts = id.split("/")
+        let fname = parts.get_cloned(parts.len() - 1) ?? id.clone()
+        let parsed = darumaz.tuning.parse_kbm(text, fname)
+        if parsed is .Some(k) {
+            return .Some(darumaz.tuning.with_kbm(t, k))
+        }
+        return .None
+    }
+    .Some(t)
+}
+
+/// The notation id from `--notation` (id or label, case-insensitive); names
+/// when absent or unknown.
+priv fn notation_option(args: Vec<str>) -> str {
+    let opt = option(args, "--notation")
+    if opt is .Some(q) {
+        let ql = q.lower()
+        let all = darumaz.notations.notations()
+        let i: u64 = 0
+        while i < all.len() {
+            let n = all.get_cloned(i) ?? all[0].clone()
+            if n.id == ql || n.label.lower() == ql {
+                return n.id
+            }
+            i += 1
+        }
+    }
+    "names"
+}
+
+priv fn cmd_tune(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pos = positionals(args.clone())
+    let notation = notation_option(args.clone())
+    let custom = option(args, "--scale") is .Some(_) || option(args, "--scl") is .Some(_)
+    let default_edo = if custom { 31 } else { parse_u64_opt(pos.get_cloned(0), parse_u64_opt(option(args, "--edo"), 12)) }
+    let resolved = resolve_tuning(args, default_edo)
+    if resolved is .None {
+        print("darumaz: unknown scale name, or the .scl/.kbm file cannot be read\n")?
+        return 2
+    }
+    let t = resolved ?? darumaz.tuning.edo(12)
     let out = ""
-    out.push("${t.name}  ${t.divisions} steps per period  ${daruma.tuning.fixed(t.period_cents, 1)} cents  root ${daruma.tuning.fixed(t.root_hz, 4)} Hz  step ${daruma.tuning.fixed(daruma.tuning.step_cents(t), 3)} cents\n")
+    let kind = if darumaz.tuning.is_edo(t) { "steps" } else { "notes" }
+    out.push("${t.name}  ${t.divisions} $kind per period  ${darumaz.tuning.fixed(t.period_cents, 1)} cents  root ${darumaz.tuning.fixed(t.root_hz, 4)} Hz  step ${darumaz.tuning.fixed(darumaz.tuning.step_cents(t), 3)} cents")
+    if t.kbm is .Some(k) {
+        out.push("\n  map: ${darumaz.tuning.kbm_summary(k)}")
+    }
+    out.push("\n")
+    let degree_index = if custom { 0 } else { 1 }
     let hz_opt = option(args, "--hz")
     if hz_opt is .Some(hz_text) {
         let hz_v = parse_f64_opt(hz_opt, -1.0)
         if hz_v > 0.0 {
-            let d = daruma.tuning.degree_near_hz(t, hz_v)
+            let d = darumaz.tuning.degree_near_hz(t, hz_v)
             let f = d.to_f64()
-            let cents = daruma.tuning.cents_of(t, f)
-            let hz = daruma.tuning.hz_of(t, f)
+            let cents = darumaz.tuning.cents_of(t, f)
+            let hz = darumaz.tuning.hz_of(t, f)
             let step = ((d % t.divisions.to_i64()) + t.divisions.to_i64()) % t.divisions.to_i64()
-            let oct = daruma.tuning.degree_to_octave(t, d)
-            out.push("  nearest to ${daruma.tuning.fixed(hz_v, 3)} Hz: ${daruma.tuning.note_name(t, d)}  degree $d  step $step  octave $oct  ${daruma.tuning.fixed(cents, 2)}c  ${daruma.tuning.fixed(hz, 3)} Hz\n")
+            let oct = darumaz.tuning.degree_to_octave(t, d)
+            out.push("  nearest to ${darumaz.tuning.fixed(hz_v, 3)} Hz: ${darumaz.notations.note_label(t.clone(), d, notation.clone())}  degree $d  step $step  octave $oct  ${darumaz.tuning.fixed(cents, 2)}c  ${darumaz.tuning.fixed(hz, 3)} Hz\n")
         } else {
             out.push("  '$hz_text' is not a frequency in Hz\n")
         }
-    } else if pos.len() >= 2 {
-        let text = pos.get_cloned(1) ?? ""
-        if daruma.tuning.parse_degree(t, text) is .Some(d) {
+    } else if pos.len() > degree_index {
+        let text = pos.get_cloned(degree_index) ?? ""
+        if darumaz.tuning.parse_degree(t, text) is .Some(d) {
             let f = d.to_f64()
-            let cents = daruma.tuning.cents_of(t, f)
-            let hz = daruma.tuning.hz_of(t, f)
+            let cents = darumaz.tuning.cents_of(t, f)
+            let hz = darumaz.tuning.hz_of(t, f)
             let step = ((d % t.divisions.to_i64()) + t.divisions.to_i64()) % t.divisions.to_i64()
-            let oct = daruma.tuning.degree_to_octave(t, d)
-            out.push("  ${daruma.tuning.note_name(t, d)}  degree $d  step $step  octave $oct  ${daruma.tuning.fixed(cents, 2)}c  ${daruma.tuning.fixed(hz, 3)} Hz\n")
+            let oct = darumaz.tuning.degree_to_octave(t, d)
+            out.push("  ${darumaz.notations.note_label(t.clone(), d, notation.clone())}  degree $d  step $step  octave $oct  ${darumaz.tuning.fixed(cents, 2)}c  ${darumaz.tuning.fixed(hz, 3)} Hz\n")
         } else {
             out.push("  '$text' is not a degree in ${t.name}\n")
         }
     } else {
-        let base = daruma.tuning.octave_to_degree(t, 0)
+        let base = darumaz.tuning.octave_to_degree(t, 0)
         let step: u64 = 0
         while step < t.divisions {
             let d = base + step.to_i64()
-            let cents = daruma.tuning.cents_of(t, d.to_f64())
-            let hz = daruma.tuning.hz_of(t, d.to_f64())
-            out.push("  ${daruma.tuning.note_name(t, d)}  step $step  ${daruma.tuning.fixed(cents, 2)}c  ${daruma.tuning.fixed(hz, 3)} Hz\n")
+            let cents = darumaz.tuning.cents_of(t, d.to_f64())
+            let hz = darumaz.tuning.hz_of(t, d.to_f64())
+            out.push("  ${darumaz.notations.note_label(t.clone(), d, notation.clone())}  step $step  ${darumaz.tuning.fixed(cents, 2)}c  ${darumaz.tuning.fixed(hz, 3)} Hz\n")
             step += 1
         }
     }
@@ -139,23 +232,27 @@ priv fn cmd_tune(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.I
     0
 }
 
-priv fn cmd_chords(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let edo_n = parse_u64_opt(option(args, "--edo"), 12)
-    let t = daruma.tuning.edo(edo_n)
+priv fn cmd_chords(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let resolved = resolve_tuning(args, 12)
+    if resolved is .None {
+        print("darumaz: unknown scale name, or the .scl/.kbm file cannot be read\n")?
+        return 2
+    }
+    let t = resolved ?? darumaz.tuning.edo(12)
     let root = parse_i64_opt(option(args, "--root"), 4 * t.divisions.to_i64())
     let inversion = parse_i64_opt(option(args, "--invert"), 0)
     let open = flag(args, "--open")
     let out = ""
-    out.push("Chordomat in ${t.name} at root $root (${daruma.tuning.note_name(t, root)}), inversion $inversion, ${if open { "open" } else { "close" }} spread\n")
-    let ids = daruma.chords.wheel_ids()
-    let labels = daruma.chords.wheel_labels()
+    out.push("Chordomat in ${t.name} at root $root (${darumaz.tuning.note_name(t, root)}), inversion $inversion, ${if open { "open" } else { "close" }} spread\n")
+    let ids = darumaz.chords.wheel_ids()
+    let labels = darumaz.chords.wheel_labels()
     let i: u64 = 1
     while i + 1 < ids.len() {
         let id = ids.get_cloned(i) ?? ""
         let label = labels.get_cloned(i) ?? ""
-        if daruma.chords.chord_by_id(id) is .Some(s) {
-            let r = daruma.chords.readout(t, s, root)
-            let degrees = daruma.chords.voiced_degrees(t, root, s, inversion, open)
+        if darumaz.chords.chord_by_id(id) is .Some(s) {
+            let r = darumaz.chords.readout(t, s, root)
+            let degrees = darumaz.chords.voiced_degrees(t, root, s, inversion, open)
             out.push("  $label ${s.name} [${r.intervals}] ->")
             let j: u64 = 0
             while j < degrees.len() {
@@ -163,15 +260,15 @@ priv fn cmd_chords(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys
                 j += 1
             }
             if !r.exact {
-                out.push("  (${daruma.tuning.fixed(r.worst, 1)}c off)")
+                out.push("  (${darumaz.tuning.fixed(r.worst, 1)}c off)")
             }
             out.push("\n      ${r.mood}: ${r.mood_text}\n")
         }
         i += 1
     }
-    if daruma.chords.shape_for("scl", t, root) is .Some(scl) {
-        let r = daruma.chords.readout(t, scl, root)
-        let degrees = daruma.chords.voiced_degrees(t, root, scl, inversion, open)
+    if darumaz.chords.shape_for("scl", t, root) is .Some(scl) {
+        let r = darumaz.chords.readout(t, scl, root)
+        let degrees = darumaz.chords.voiced_degrees(t, root, scl, inversion, open)
         out.push("  scl ${scl.name} [${r.intervals}] ->")
         let j: u64 = 0
         while j < degrees.len() {
@@ -184,12 +281,16 @@ priv fn cmd_chords(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys
     0
 }
 
-priv fn cmd_spiral(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let edo_n = parse_u64_opt(option(args, "--edo"), 12)
-    let t = daruma.tuning.edo(edo_n)
+priv fn cmd_spiral(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let resolved = resolve_tuning(args, 12)
+    if resolved is .None {
+        print("darumaz: unknown scale name, or the .scl/.kbm file cannot be read\n")?
+        return 2
+    }
+    let t = resolved ?? darumaz.tuning.edo(12)
     let origin = parse_i64_opt(option(args, "--origin"), 0)
-    let keys = daruma.chords.spiral_keys(t, origin)
-    let darks = daruma.chords.black_steps(t)
+    let keys = darumaz.chords.spiral_keys(t, origin)
+    let darks = darumaz.chords.black_steps(t)
     let out = ""
     out.push("Snail Keys in ${t.name}: ${keys.len()} keys from degree $origin, three laps\n")
     out.push("  dark steps:")
@@ -203,9 +304,9 @@ priv fn cmd_spiral(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys
         let i: u64 = 0
         while i < keys.len() {
             let k = keys.get_cloned(i) ?? keys[0]
-            let cents = daruma.tuning.cents_of(t, k.degree.to_f64())
-            let hz = daruma.tuning.hz_of(t, k.degree.to_f64())
-            out.push("  ${k.degree}  ${daruma.tuning.note_name(t, k.degree)}  ${daruma.tuning.fixed(cents, 2)}c  ${daruma.tuning.fixed(hz, 2)} Hz  ${if k.black { "black" } else { "white" }}${if k.turn { "  (lap)" } else { "" }}\n")
+            let cents = darumaz.tuning.cents_of(t, k.degree.to_f64())
+            let hz = darumaz.tuning.hz_of(t, k.degree.to_f64())
+            out.push("  ${k.degree}  ${darumaz.tuning.note_name(t, k.degree)}  ${darumaz.tuning.fixed(cents, 2)}c  ${darumaz.tuning.fixed(hz, 2)} Hz  ${if k.black { "black" } else { "white" }}${if k.turn { "  (lap)" } else { "" }}\n")
             i += 1
         }
     }
@@ -213,15 +314,15 @@ priv fn cmd_spiral(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys
     0
 }
 
-priv fn note_events(pat: daruma.song.Pattern) -> u64 {
+priv fn note_events(pat: darumaz.song.Pattern) -> u64 {
     let n: u64 = 0
     let r: u64 = 0
     while r < pat.rows.len() {
-        let line = pat.rows.get_cloned(r) ?? Vec.new<daruma.song.Cell>()
+        let line = pat.rows.get_cloned(r) ?? Vec.new<darumaz.song.Cell>()
         let c: u64 = 0
         while c < line.len() {
-            let cell = line.get_cloned(c) ?? daruma.song.empty_cell()
-            n += daruma.song.cell_notes(cell).len()
+            let cell = line.get_cloned(c) ?? darumaz.song.empty_cell()
+            n += darumaz.song.cell_notes(cell).len()
             c += 1
         }
         r += 1
@@ -232,14 +333,14 @@ priv fn note_events(pat: daruma.song.Pattern) -> u64 {
 priv fn cmd_chord(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let pos = positionals(args)
     if pos.len() < 2 {
-        print("usage: daruma chord <in.drmi> <out.drmi> --shape ID [--pattern P] [--row R] [--track T] [--root DEG] [--invert I] [--open] [--length half|1|2|4|8|16|auto] [--inst I]\n")?
+        print("usage: darumaz chord <in.drmi> <out.drmi> --shape ID [--pattern P] [--row R] [--track T] [--root DEG] [--invert I] [--open] [--length half|1|2|4|8|16|auto] [--inst I]\n")?
         return 2
     }
     let in_path = pos.get_cloned(0) ?? ""
     let out_path = pos.get_cloned(1) ?? ""
     let shape_id = option(args, "--shape") ?? "maj"
     let text = std.sys.Fs.read_text(in_path)?
-    let s = daruma.song.from_drmi(text)?
+    let s = darumaz.song.from_drmi(text)?
     let p = parse_u64_opt(option(args, "--pattern"), 0)
     let row = parse_u64_opt(option(args, "--row"), 0)
     let track = parse_u64_opt(option(args, "--track"), 0)
@@ -247,8 +348,8 @@ priv fn cmd_chord(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
     let inversion = parse_i64_opt(option(args, "--invert"), 0)
     let open = flag(args, "--open")
     let inst = parse_u64_opt(option(args, "--inst"), 0)
-    if daruma.chords.shape_for(shape_id, s.tuning, root) is .Some(shape) {
-        let voiced = daruma.chords.voiced_degrees(s.tuning, root, shape, inversion, open)
+    if darumaz.chords.shape_for(shape_id, s.tuning, root) is .Some(shape) {
+        let voiced = darumaz.chords.voiced_degrees(s.tuning, root, shape, inversion, open)
         let degrees = Vec.new<f64>()
         let di: u64 = 0
         while di < voiced.len() {
@@ -260,7 +361,7 @@ priv fn cmd_chord(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
         let bad_len = false
         if len_opt is .Some(lv) {
             if lv != "auto" {
-                if daruma.chords.note_length_ticks(lv, s.speed) is .Some(ticks) {
+                if darumaz.chords.note_length_ticks(lv, s.speed) is .Some(ticks) {
                     len = .Some(ticks)
                 } else {
                     bad_len = true
@@ -268,22 +369,22 @@ priv fn cmd_chord(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
             }
         }
         if bad_len {
-            print("daruma: unknown length (use half, 1, 2, 4, 8, 16 or auto)\n")?
+            print("darumaz: unknown length (use half, 1, 2, 4, 8, 16 or auto)\n")?
             return 2
         }
         // Patch the project JSON in place so fields the song model does not
         // track (effects, sends, swing, tempo lane, samples) are kept.
-        let patched = daruma.song.patch_chord_drmi(text, p, row, track, degrees, inst, len)?
+        let patched = darumaz.song.patch_chord_drmi(text, p, row, track, degrees, inst, len)?
         if patched is .Some(json) {
             std.sys.write_text(out_path, json)?
             print("wrote $out_path: $shape_id chord at pattern $p row $row track $track\n")?
             0
         } else {
-            print("daruma: pattern, row or track out of range\n")?
+            print("darumaz: pattern, row or track out of range\n")?
             2
         }
     } else {
-        print("daruma: unknown shape '$shape_id'\n")?
+        print("darumaz: unknown shape '$shape_id'\n")?
         2
     }
 }
@@ -291,31 +392,31 @@ priv fn cmd_chord(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fail
 priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let pos = positionals(args)
     if pos.len() < 1 {
-        print("usage: daruma inspect <file.drmi>\n")?
+        print("usage: darumaz inspect <file.drmi>\n")?
         return 2
     }
     let path = pos.get_cloned(0) ?? ""
     let text = std.sys.Fs.read_text(path)?
-    let s = daruma.song.from_drmi(text)?
+    let s = darumaz.song.from_drmi(text)?
     let out = ""
     out.push("title: ${s.title}\n")
-    out.push("tempo: ${daruma.tuning.fixed(s.bpm, 2)} bpm  speed ${s.speed}  row ${daruma.tuning.fixed(daruma.song.row_seconds(s), 4)} s  master ${daruma.tuning.fixed(s.master, 2)}  swing ${daruma.tuning.fixed(s.swing, 2)}")
+    out.push("tempo: ${darumaz.tuning.fixed(s.bpm, 2)} bpm  speed ${s.speed}  row ${darumaz.tuning.fixed(darumaz.song.row_seconds(s), 4)} s  master ${darumaz.tuning.fixed(s.master, 2)}  swing ${darumaz.tuning.fixed(s.swing, 2)}")
     if s.tempo_lane.len() > 0 {
         out.push("  tempo lane ${s.tempo_lane.len()} points")
     }
     out.push("\n")
     let li: u64 = 0
     while li < s.tempo_lane.len() {
-        let pt = s.tempo_lane.get_cloned(li) ?? daruma.song.TempoPoint { row: 0.0, bpm: 120.0 }
-        out.push("  tempo row ${daruma.tuning.fixed(pt.row, 2)} -> ${daruma.tuning.fixed(pt.bpm, 2)} bpm\n")
+        let pt = s.tempo_lane.get_cloned(li) ?? darumaz.song.TempoPoint { row: 0.0, bpm: 120.0 }
+        out.push("  tempo row ${darumaz.tuning.fixed(pt.row, 2)} -> ${darumaz.tuning.fixed(pt.bpm, 2)} bpm\n")
         li += 1
     }
-    out.push("tuning: ${s.tuning.name}  ${s.tuning.divisions} divisions  ${daruma.tuning.fixed(s.tuning.period_cents, 1)} cents  root ${daruma.tuning.fixed(s.tuning.root_hz, 4)} Hz\n")
-    out.push("order: ${daruma.song.play_order(s).len()} slots  ${daruma.song.order_rows(s)} rows  ${daruma.tuning.fixed(daruma.song.order_seconds(s), 2)} s\n")
+    out.push("tuning: ${s.tuning.name}  ${s.tuning.divisions} divisions  ${darumaz.tuning.fixed(s.tuning.period_cents, 1)} cents  root ${darumaz.tuning.fixed(s.tuning.root_hz, 4)} Hz\n")
+    out.push("order: ${darumaz.song.play_order(s).len()} slots  ${darumaz.song.order_rows(s)} rows  ${darumaz.tuning.fixed(darumaz.song.order_seconds(s), 2)} s\n")
     out.push("tracks (${s.tracks.len()}):\n")
     let i: u64 = 0
     while i < s.tracks.len() {
-        out.push("  $i ${s.tracks[i].name}  gain ${daruma.tuning.fixed(s.tracks[i].gain, 2)}  pan ${daruma.tuning.fixed(s.tracks[i].pan, 2)}  voices ${s.tracks[i].voices}")
+        out.push("  $i ${s.tracks[i].name}  gain ${darumaz.tuning.fixed(s.tracks[i].gain, 2)}  pan ${darumaz.tuning.fixed(s.tracks[i].pan, 2)}  voices ${s.tracks[i].voices}")
         if s.tracks[i].mute {
             out.push("  mute")
         }
@@ -337,7 +438,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fa
             out.push("  sends")
             let si2: u64 = 0
             while si2 < 4 {
-                out.push(" ${daruma.tuning.fixed(s.tracks[i].sends.get_cloned(si2) ?? 0.0, 2)}")
+                out.push(" ${darumaz.tuning.fixed(s.tracks[i].sends.get_cloned(si2) ?? 0.0, 2)}")
                 si2 += 1
             }
         }
@@ -347,7 +448,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fa
     out.push("instruments (${s.instruments.len()}):\n")
     let j: u64 = 0
     while j < s.instruments.len() {
-        out.push("  $j ${s.instruments[j].name}  wave ${s.instruments[j].wave}  A ${daruma.tuning.fixed(s.instruments[j].attack, 3)} D ${daruma.tuning.fixed(s.instruments[j].decay, 3)} S ${daruma.tuning.fixed(s.instruments[j].sustain, 2)} R ${daruma.tuning.fixed(s.instruments[j].release, 3)}  gain ${daruma.tuning.fixed(s.instruments[j].gain, 2)}  pan ${daruma.tuning.fixed(s.instruments[j].pan, 2)}  cutoff ${daruma.tuning.fixed(s.instruments[j].cutoff, 0)} Hz  res ${daruma.tuning.fixed(s.instruments[j].res, 2)}")
+        out.push("  $j ${s.instruments[j].name}  wave ${s.instruments[j].wave}  A ${darumaz.tuning.fixed(s.instruments[j].attack, 3)} D ${darumaz.tuning.fixed(s.instruments[j].decay, 3)} S ${darumaz.tuning.fixed(s.instruments[j].sustain, 2)} R ${darumaz.tuning.fixed(s.instruments[j].release, 3)}  gain ${darumaz.tuning.fixed(s.instruments[j].gain, 2)}  pan ${darumaz.tuning.fixed(s.instruments[j].pan, 2)}  cutoff ${darumaz.tuning.fixed(s.instruments[j].cutoff, 0)} Hz  res ${darumaz.tuning.fixed(s.instruments[j].res, 2)}")
         if s.instruments[j].fx.len() > 0 {
             out.push("  fx ${s.instruments[j].fx.len()}")
         }
@@ -357,7 +458,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fa
     out.push("returns (${s.returns.len()}):\n")
     let ri: u64 = 0
     while ri < s.returns.len() {
-        out.push("  $ri ${s.returns[ri].name}  ${daruma.song.filter_kind_name(s.returns[ri].kind)}  cutoff ${daruma.tuning.fixed(s.returns[ri].cutoff, 0)} Hz  res ${daruma.tuning.fixed(s.returns[ri].res, 2)}  gain ${daruma.tuning.fixed(s.returns[ri].gain, 2)}  pan ${daruma.tuning.fixed(s.returns[ri].pan, 2)}\n")
+        out.push("  $ri ${s.returns[ri].name}  ${darumaz.song.filter_kind_name(s.returns[ri].kind)}  cutoff ${darumaz.tuning.fixed(s.returns[ri].cutoff, 0)} Hz  res ${darumaz.tuning.fixed(s.returns[ri].res, 2)}  gain ${darumaz.tuning.fixed(s.returns[ri].gain, 2)}  pan ${darumaz.tuning.fixed(s.returns[ri].pan, 2)}\n")
         ri += 1
     }
     out.push("patterns (${s.patterns.len()}):\n")
@@ -371,57 +472,227 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fa
         out.push("  $k ${s.patterns[k].name}  ${s.patterns[k].rows.len()} rows x $cols tracks  ${note_events(s.patterns[k])} note events\n")
         k += 1
     }
+    out.push("${darumaz.host.summary(s)}\n")
     print(out)?
     0
 }
 
-priv fn cmd_render(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn cmd_render(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let pos = positionals(args)
     if pos.len() < 2 {
-        print("usage: daruma render <file.drmi> <out.wav> [--seconds S]\n")?
+        print("usage: darumaz render <file.drmi> <out.wav> [--seconds S] [--track N] [--engine blood|host]\n")?
         return 2
     }
     let in_path = pos.get_cloned(0) ?? ""
     let out_path = pos.get_cloned(1) ?? ""
     let seconds = parse_f64_opt(option(args, "--seconds"), 20.0)
+    let engine_opt = option(args, "--engine")
+    let engine = engine_opt ?? "blood"
+    let use_host = engine == "host" || flag(args, "--host")
     let text = std.sys.Fs.read_text(in_path)?
-    let s = daruma.song.from_drmi(text)?
-    let wav = daruma.render.render(s, seconds)
+    let s = darumaz.song.from_drmi(text)?
+    let track_opt = option(args, "--track")
+    let solo_name = ""
+    if track_opt is .Some(t_text) {
+        let ti = parse_u64_opt(track_opt, 0)
+        if ti >= s.tracks.len() {
+            print("darumaz: track $ti is out of range (${s.tracks.len()} tracks)\n")?
+            return 2
+        }
+        // A stem is one track alone in the mix, with its own sends and returns.
+        let i: u64 = 0
+        while i < s.tracks.len() {
+            let tr = s.tracks.get_cloned(i) ?? s.tracks[0].clone()
+            tr.mute = i != ti
+            tr.solo = false
+            s.tracks[i] = tr
+            i += 1
+        }
+        solo_name = s.tracks[ti].name.clone()
+    }
+    if use_host {
+        if darumaz.host.find_host() is .None {
+            print("darumaz: edo-host was not found; run scripts/build-edo-host.sh (or sh build-edo-host.sh in the standalone repo) or install Daruma B-type\n")?
+            return 2
+        }
+        if !darumaz.host.render_opts(s.clone(), seconds, out_path.clone(), track_opt is .Some(_)) {
+            print("darumaz: edo-host render failed\n")?
+            return 1
+        }
+        let dur = darumaz.host.duration(s.clone(), seconds)
+        print("wrote $out_path: ${darumaz.tuning.fixed(dur, 2)} s (edo-host: Plaits, vector, samples, clips, plugins)\n")?
+        return 0
+    }
+    let wav = darumaz.render.render(s, seconds)
     std.sys.Fs.write_atomic(out_path, wav.clone())?
     let frames = (wav.len() - 44) / 4
-    print("wrote $out_path: ${daruma.tuning.fixed(frames.to_f64() / 44100.0, 2)} s, ${wav.len()} bytes\n")?
+    if track_opt is .Some(_) {
+        print("wrote $out_path: ${darumaz.tuning.fixed(frames.to_f64() / 44100.0, 2)} s, ${wav.len()} bytes (stem: $solo_name)\n")?
+    } else {
+        print("wrote $out_path: ${darumaz.tuning.fixed(frames.to_f64() / 44100.0, 2)} s, ${wav.len()} bytes\n")?
+    }
     0
+}
+
+priv fn cmd_tunings(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let pos = positionals(args)
+    let q = pos.get_cloned(0) ?? ""
+    let cat = option(args, "--category")
+    let all = darumaz.sevish.entries()
+    if cat is .Some(c) {
+        all = darumaz.sevish.in_category(c.clone())
+        if all.len() == 0 {
+            all = darumaz.sevish.search(c)
+        }
+    } else if !q.is_empty() {
+        all = darumaz.sevish.search(q)
+    }
+    let out = "Sevish Tunings Pack (v1.1) · ${all.len()} scale(s)\n"
+    let i: u64 = 0
+    while i < all.len() {
+        let e = all.get_cloned(i) ?? all[0].clone()
+        let map_note = if e.kbm_id.is_empty() { "" } else { "  [kbm]" }
+        out.push("  ${i + 1}. [${e.category}] ${e.name}  ·  ${e.notes} notes  ·  ${darumaz.tuning.fixed(e.period_cents, 1)}c  ·  ${e.id}$map_note\n")
+        i += 1
+    }
+    print(out)?
+    0
+}
+
+priv fn cmd_kbms(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let all = darumaz.sevish.kbms()
+    let out = "Sevish keyboard maps (.kbm) · ${all.len()}\n"
+    let i: u64 = 0
+    while i < all.len() {
+        let k = all.get_cloned(i) ?? all[0].clone()
+        out.push("  ${i + 1}. [${k.category}] ${k.name}  ·  ${k.id}\n")
+        i += 1
+    }
+    out.push("Use --kbm <id> with tune or demo, or 'darumaz kbm <id> [out.kbm]'.\n")
+    print(out)?
+    0
+}
+
+priv fn cmd_scl(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pos = positionals(args)
+    let edo_opt = option(args, "--edo")
+    let out_index = if edo_opt is .Some(_) { 0 } else { 1 }
+    let out_path = pos.get_cloned(out_index) ?? ""
+    let text_opt: Option<str> = .None
+    let label = ""
+    if edo_opt is .Some(n_text) {
+        let n = parse_u64_opt(edo_opt, 12)
+        let t = darumaz.tuning.edo(n)
+        text_opt = .Some(darumaz.tuning.scl_text(t))
+        label = t.name.clone()
+    } else if pos.len() >= 1 {
+        let q = pos.get_cloned(0) ?? ""
+        let chosen: Option<darumaz.sevish.Entry> = darumaz.sevish.entry_by_id(q)
+        if chosen is .None {
+            let found = darumaz.sevish.search(q)
+            if found.len() > 0 {
+                chosen = .Some(found.get_cloned(0) ?? found[0].clone())
+            }
+        }
+        if chosen is .Some(e) {
+            text_opt = .Some(e.scl.clone())
+            label = e.name.clone()
+        }
+    }
+    if text_opt is .Some(text) {
+        if out_path.is_empty() {
+            print(text)?
+        } else {
+            std.sys.write_text(out_path, text.clone())?
+            print("wrote $out_path: $label .scl\n")?
+        }
+        0
+    } else {
+        print("usage: darumaz scl <scale name|id> [out.scl] | darumaz scl --edo N [out.scl]\n")?
+        2
+    }
+}
+
+priv fn cmd_kbm(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pos = positionals(args)
+    if pos.len() >= 1 {
+        let q = pos.get_cloned(0) ?? ""
+        let out_path = pos.get_cloned(1) ?? ""
+        let all = darumaz.sevish.kbms()
+        let text_opt: Option<str> = .None
+        let label = ""
+        let i: u64 = 0
+        let ql = q.lower()
+        while i < all.len() {
+            let k = all.get_cloned(i) ?? all[0].clone()
+            if k.id == q || k.name.lower() == ql || k.id.contains(ql) {
+                if text_opt is .None {
+                    text_opt = .Some(k.text.clone())
+                    label = k.name.clone()
+                }
+            }
+            i += 1
+        }
+        if text_opt is .Some(text) {
+            if out_path.is_empty() {
+                print(text)?
+            } else {
+                std.sys.write_text(out_path, text.clone())?
+                print("wrote $out_path: $label .kbm\n")?
+            }
+            return 0
+        }
+        print("darumaz: no keyboard map matches '$q' (run 'darumaz kbms')\n")?
+        return 2
+    }
+    cmd_kbms(args)?
 }
 
 priv fn cmd_demo(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let pos = positionals(args)
     if pos.len() < 1 {
-        print("usage: daruma demo <out.drmi> [--edo N]\n")?
+        print("usage: darumaz demo <out.drmi> [--edo N]\n")?
         return 2
     }
     let out_path = pos.get_cloned(0) ?? ""
-    let edo_n = parse_u64_opt(option(args, "--edo"), 31)
-    let s = daruma.song.demo(edo_n)
-    let json = daruma.song.to_drmi(s)?
+    let custom = option(args, "--scale") is .Some(_) || option(args, "--scl") is .Some(_)
+    let resolved = resolve_tuning(args, 31)
+    if resolved is .None {
+        print("darumaz: unknown scale name, or the .scl/.kbm file cannot be read\n")?
+        return 2
+    }
+    let t = resolved ?? darumaz.tuning.edo(31)
+    let base_edo = if darumaz.tuning.is_edo(t) && !custom { t.divisions } else { 31 }
+    let s = darumaz.song.demo(base_edo)
+    s.tuning = t
+    let json = darumaz.song.to_drmi(s)?
     std.sys.write_text(out_path, json)?
-    print("wrote $out_path: ${s.title}  ${s.tuning.name}  ${s.patterns.len()} patterns  ${s.order.len()} order slots  ${daruma.tuning.fixed(daruma.song.order_seconds(s), 2)} s\n")?
+    print("wrote $out_path: ${s.title}  ${s.tuning.name}  ${s.patterns.len()} patterns  ${s.order.len()} order slots  ${darumaz.tuning.fixed(darumaz.song.order_seconds(s), 2)} s\n")?
     0
 }
 
-priv fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     if args.len() < 1 {
-        print("daruma $VERSION (Blood): microtonal tracker sequencer\n\nRun 'daruma-blood help' for the commands.\n")?
+        print("Daruma B-type $VERSION (Blood): microtonal tracker sequencer\n\nRun 'darumaz help' for the commands.\n")?
         return 2
     }
     let cmd = args.get_cloned(0) ?? ""
     if cmd == "version" || cmd == "--version" || cmd == "-V" {
-        print("daruma $VERSION (Blood)\n")?
+        print("Daruma B-type $VERSION (Blood)\n")?
         0
     } else if cmd == "help" || cmd == "--help" || cmd == "-h" {
         print(HELP)?
         0
     } else if cmd == "tune" {
         cmd_tune(args)?
+    } else if cmd == "tunings" {
+        cmd_tunings(args)?
+    } else if cmd == "kbms" {
+        cmd_kbms(args)?
+    } else if cmd == "scl" {
+        cmd_scl(args)?
+    } else if cmd == "kbm" {
+        cmd_kbm(args)?
     } else if cmd == "chords" {
         cmd_chords(args)?
     } else if cmd == "spiral" {
@@ -435,33 +706,31 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { st
     } else if cmd == "demo" {
         cmd_demo(args)?
     } else {
-        print("daruma: unknown command '$cmd'\n\n")?
+        print("darumaz: unknown command '$cmd'\n\n")?
         print(HELP)?
         2
     }
 }
 
-const HELP: str = "Commands:\n  version                              print the Blood Daruma version\n  tune [EDO] [DEGREE] [--hz H]         list one octave, one degree, or the degree nearest a frequency\n  chords [--edo N] [--root D] [--invert I] [--open]\n                                       Chordomat: all shapes, intervals, voiced degrees\n  spiral [--edo N] [--origin D] [--keys]\n                                       Snail Keys: spiral size, dark keys, key list\n  chord <in.drmi> <out.drmi> --shape ID [--pattern P] [--row R] [--track T] [--root D] [--invert I] [--open] [--length half|1|2|4|8|16|auto] [--inst I]
-                                       Chordomat: write a voiced chord into a project cell
-  inspect <file.drmi>                  show a project: tempo, tuning, tracks, instruments, patterns\n  render <file.drmi> <out.wav> [--seconds S]\n                                       render a project to 16-bit stereo WAV (S=0: whole order)\n  demo <out.drmi> [--edo N]            write a demo project made from Chordomat and Snail Keys\n"
+const HELP: str = "Commands:\n  version                              print the Daruma B-type version\n  tune [EDO] [DEGREE] [--hz H] [--scale Q | --scl FILE] [--kbm ID|FILE] [--notation N]\n                                       list one octave, one degree, or the degree nearest a frequency\n  tunings [QUERY] [--category C]        list the 90 Sevish Tunings Pack scales (.scl)\n  kbms                                 list the 9 Sevish keyboard maps (.kbm)\n  scl <scale|id> [out.scl] | scl --edo N [out.scl]\n                                       write a tuning as a Scala .scl file, or print it\n  kbm [id] [out.kbm]                   write a Sevish keyboard map as .kbm, or list maps\n  chords [--edo N | --scale Q | --scl FILE] [--kbm ID] [--root D] [--invert I] [--open]\n                                       Chordomat: all shapes, intervals, voiced degrees\n  spiral [--edo N | --scale Q | --scl FILE] [--kbm ID] [--origin D] [--keys]\n                                       Snail Keys: spiral size, dark keys, key list\n  chord <in.drmi> <out.drmi> --shape ID [--pattern P] [--row R] [--track T] [--root D] [--invert I] [--open] [--length half|1|2|4|8|16|auto] [--inst I]\n                                       Chordomat: write a voiced chord into a project cell\n  inspect <file.drmi>                  show a project: tempo, tuning, tracks, instruments, patterns\n  render <file.drmi> <out.wav> [--seconds S] [--track N] [--engine blood|host]\n                                       render a project (or one track as a stem) to 16-bit stereo WAV;\n                                       --engine host uses edo-host for Plaits, vectors, samples, clips\n                                       and hosted plugins\n  demo <out.drmi> [--edo N | --scale Q | --scl FILE] [--kbm ID]\n                                       write a demo project made from Chordomat and Snail Keys\n"
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
     let args = std.os.args()
     try {
         run(args)?
     } catch {
-        std.sys.IoError { .. } => report("daruma: input/output error"),
-        std.json.Bad { .. } => report("daruma: this file is not valid JSON"),
-        std.Malformed { .. } => report("daruma: malformed text or number"),
+        std.sys.IoError { .. } => report("darumaz: input/output error"),
+        std.json.Bad { .. } => report("darumaz: this file is not valid JSON"),
+        std.Malformed { .. } => report("darumaz: malformed text or number"),
     }
 }
 
 test "version and help" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
-        assert VERSION == "0.4.0"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
+        assert VERSION == "0.5.0"
         let code = run(v(["version"]))?
         assert code == 0
-        assert std.sys.Stdio.Capture.stdout_text()? == "daruma 0.4.0 (Blood)\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == "Daruma B-type 0.5.0 (Blood)\n"
         std.sys.Stdio.Capture.clear_stdout()
         let help_code = run(v(["help"]))?
         assert help_code == 0
@@ -469,12 +738,12 @@ test "version and help" {
         std.sys.Stdio.Capture.clear_stdout()
         let bare_code = run(v([]))?
         assert bare_code == 2
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("Run 'daruma-blood help' for the commands.")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Run 'darumaz help' for the commands.")
     }
 }
 
 test "tune prints an octave and one degree" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let code = run(v(["tune", "31"]))?
         assert code == 0
         let text = std.sys.Stdio.Capture.stdout_text()?
@@ -506,7 +775,7 @@ test "tune prints an octave and one degree" {
 }
 
 test "chords prints every shape with its degrees" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let code = run(v(["chords", "--edo", "31", "--root", "124"]))?
         assert code == 0
         let text = std.sys.Stdio.Capture.stdout_text()?
@@ -521,7 +790,7 @@ test "chords prints every shape with its degrees" {
 }
 
 test "spiral prints Snail Keys" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let code = run(v(["spiral", "--edo", "12", "--keys"]))?
         assert code == 0
         let text = std.sys.Stdio.Capture.stdout_text()?
@@ -534,7 +803,7 @@ test "spiral prints Snail Keys" {
 }
 
 test "demo then inspect and render through the CLI" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let code = run(v(["demo", "blood-demo.drmi", "--edo", "31"]))?
         assert code == 0
         let wrote = std.sys.Stdio.Capture.stdout_text()?
@@ -554,18 +823,28 @@ test "demo then inspect and render through the CLI" {
         assert code3 == 0
         let rendered = std.sys.Stdio.Capture.stdout_text()?
         assert rendered.contains("wrote blood-demo.wav: 0.50 s")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code4 = run(v(["render", "blood-demo.drmi", "stem.wav", "--seconds", "0.5", "--track", "1"]))?
+        assert code4 == 0
+        let stem = std.sys.Stdio.Capture.stdout_text()?
+        assert stem.contains("wrote stem.wav: 0.50 s")
+        assert stem.contains("(stem: Chords)")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code5 = run(v(["render", "blood-demo.drmi", "bad.wav", "--track", "9"]))?
+        assert code5 == 2
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("track 9 is out of range")
     }
 }
 
 test "chord writes a voiced shape into a project" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let made = run(v(["demo", "in.drmi", "--edo", "12"]))?
         assert made == 0
         std.sys.Stdio.Capture.clear_stdout()
         let code = run(v(["chord", "in.drmi", "out.drmi", "--shape", "maj7", "--pattern", "0", "--row", "2", "--track", "1", "--root", "48", "--invert", "1", "--open", "--length", "2", "--inst", "1"]))?
         assert code == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("wrote out.drmi: maj7 chord at pattern 0 row 2 track 1")
-        let written = daruma.song.from_drmi(std.sys.Fs.read_text("out.drmi")?)?
+        let written = darumaz.song.from_drmi(std.sys.Fs.read_text("out.drmi")?)?
         assert written.patterns[0].rows[2][1].note is .Some(_)
         assert written.patterns[0].rows[2][1].chord.len() == 3
         assert written.patterns[0].rows[2][1].len == .Some(12)
@@ -583,7 +862,7 @@ test "chord writes a voiced shape into a project" {
 }
 
 test "inspect shows swing and tempo lane points" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let json = "{\"title\":\"Lane\",\"bpm\":120,\"speed\":6,\"swing\":0.25,\"tempoLane\":[{\"row\":0,\"bpm\":120},{\"row\":8.5,\"bpm\":90}],\"tuning\":{\"name\":\"12-EDO\",\"type\":\"edo\",\"divisions\":12,\"periodCents\":1200,\"rootHz\":16.351597831287414,\"steps\":null},\"tracks\":[{\"name\":\"A\",\"gain\":0.9,\"pan\":0.5,\"mute\":false,\"solo\":false,\"sends\":[0.5,0,0,0]}],\"instruments\":[{\"name\":\"Lead\",\"wave\":\"saw\",\"attack\":0.005,\"decay\":0.1,\"sustain\":0.6,\"release\":0.1,\"gain\":0.5,\"pan\":0.5,\"cutoff\":900,\"res\":0.3,\"fx\":[{\"kind\":\"filtermangler\",\"on\":true,\"type\":\"lowpass\",\"cutoff\":1200,\"res\":0.2}]}],\"returns\":[{\"name\":\"Room\",\"gain\":0.5,\"pan\":0.4,\"type\":\"highpass\",\"cutoff\":1800,\"res\":0.2}],\"patterns\":[{\"name\":\"P\",\"lines\":16,\"rows\":[[],[],[],[],[],[],[],[],[]]}],\"order\":[0]}"
         std.sys.write_text("lane.drmi", json)?
         let code = run(v(["inspect", "lane.drmi"]))?
@@ -601,8 +880,72 @@ test "inspect shows swing and tempo lane points" {
     }
 }
 
+test "tunings, scl, kbm and notation commands" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
+        let code = run(v(["tunings"]))?
+        assert code == 0
+        let list = std.sys.Stdio.Capture.stdout_text()?
+        assert list.starts_with("Sevish Tunings Pack (v1.1) · 90 scale(s)")
+        assert list.contains("[Eikosany]")
+        assert list.contains("[World Scales] Chopi Xylophone")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_cat = run(v(["tunings", "--category", "World Scales"]))?
+        assert code_cat == 0
+        let cats = std.sys.Stdio.Capture.stdout_text()?
+        assert cats.starts_with("Sevish Tunings Pack (v1.1) · 26 scale(s)")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_kbms = run(v(["kbms"]))?
+        assert code_kbms == 0
+        let kbms = std.sys.Stdio.Capture.stdout_text()?
+        assert kbms.starts_with("Sevish keyboard maps (.kbm) · 9")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_scale = run(v(["tune", "--scale", "10 ED3"]))?
+        assert code_scale == 0
+        let scale = std.sys.Stdio.Capture.stdout_text()?
+        assert scale.starts_with("10 ED3  10 notes per period  1902.0 cents")
+        assert scale.contains("step 9  1711.76c")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_note = run(v(["tune", "--scale", "10 ED3", "--notation", "jianpu", "0"]))?
+        assert code_note == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("  1/0  degree 0  step 0  octave 0")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_map = run(v(["tune", "--scale", "Chopi Xylophone", "--kbm", "7 on white"]))?
+        assert code_map == 0
+        let mapped = std.sys.Stdio.Capture.stdout_text()?
+        assert mapped.contains("  map: 7 on white")
+        assert mapped.contains("on key 60")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_to = run(v(["tune", "--scale", "10 ED3", "--notation", "trigram", "1"]))?
+        assert code_to == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\u{2630}\u{2631}0  degree 1  step 1  octave 0")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_scl = run(v(["scl", "Porcupine[7]", "porc.scl"]))?
+        assert code_scl == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("wrote porc.scl")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_scl_out = run(v(["scl", "--edo", "12"]))?
+        assert code_scl_out == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("12-EDO\n12\n100.0")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_kbm = run(v(["kbm", "Chopi Xylophone", "chopi.kbm"]))?
+        assert code_kbm == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("wrote chopi.kbm")
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_kbm_missing = run(v(["kbm", "no such map"]))?
+        assert code_kbm_missing == 2
+        std.sys.Stdio.Capture.clear_stdout()
+        let code_scl_in = run(v(["tune", "--scl", "porc.scl"]))?
+        assert code_scl_in == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("7 notes per period")
+        std.sys.Stdio.Capture.clear_stdout()
+        let demo_scale = run(v(["demo", "sevish.drmi", "--scale", "10 EDphi"]))?
+        assert demo_scale == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Blood Demo  10 EDphi")
+    }
+}
+
 test "unknown command reports and exits 2" {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test } {
         let code = run(v(["nope"]))?
         assert code == 2
         assert std.sys.Stdio.Capture.stdout_text()?.contains("unknown command 'nope'")

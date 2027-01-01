@@ -72,7 +72,7 @@ const button = html.match(/<button id="btn-piano"[\s\S]*?<\/button>/);
 check('Piano Keys toolbar button exists', Boolean(button));
 check('Piano Keys button stays visible in the desktop shell', Boolean(button) && !/menu-only/.test(button![0]));
 check('Piano Keys button has its own icon', Boolean(button) && /<svg class="tb-icon"/.test(button![0]) && button![0].includes('M7.5 5 V19'));
-check('Piano Keys button keeps a label span', Boolean(button) && button![0].includes('<span class="tb-label">Piano Keys</span>'));
+check('Piano Keys button is icon-only with an aria-label', Boolean(button) && !button![0].includes('tb-label') && button![0].includes('aria-label="Piano Keys"'));
 check('Piano Keys uses the shared floating titlebar', piano.includes('addFloatingTitlebar') && piano.includes("'Piano Keys'") && piano.includes("'edo.pianokeys.position'"));
 check('Piano Keys offers the Reason controls', ['Mouse', 'Computer Keys', 'Repeat', 'Hold', 'Sustain', 'Velocity', 'Velocity Variation'].every((s) => piano.includes(`'${s}'`)));
 check('Piano Keys offers Velocity Variation choices', piano.includes("make('span', 'pk-label', 'Velocity Variation')") && piano.includes("'Subtle'") && piano.includes("'Wide'"));
@@ -86,6 +86,7 @@ check('Piano Keys hands the shared voices over with a note', piano.includes('too
 check('Piano Keys styles exist', css.includes('.chord-wheel.piano-keys') && css.includes('.piano-keys .pk-board') && css.includes('.piano-keys .pk-toggle.on'));
 check('Tauri Pattern menu has Piano Keys with Cmd+I', tauri.includes('"pattern-piano"') && tauri.includes('CmdOrCtrl+I') && tauri.includes('&piano,'));
 check('manual and keymap describe Piano Keys', workflow.includes('title: \'Piano Keys\'') && workflow.includes("keys: '⌘I'") && workflow.includes('Piano REC'));
+check('Piano Keys shares linked highlights with the other pickers', piano.includes('setLinked(degrees: number[]): void') && piano.includes('selectedKeys(): number[]') && piano.includes('this.linked.some((d) => Math.abs(d - key.degree) < 1e-6)') && piano.includes('for (const deg of this.linked)') && main.includes('linksChanged: () => refreshPickerLinks()') && piano.includes('this.opts.linksChanged?.();'));
 
 if (failed > 0) {
   console.error(`pianokeys: ${failed} check${failed === 1 ? '' : 's'} failed`);

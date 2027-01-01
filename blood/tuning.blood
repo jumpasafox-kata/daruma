@@ -4,7 +4,7 @@
 /// A degree is a step index (a whole number in the sequencer, a fraction while
 /// a chord voice is placed). Pitch is resolved from the degree at play time, so
 /// one song re-pitches when the tuning changes.
-namespace daruma.tuning
+namespace darumaz.tuning
 
 /// C0 = 16.351597831287414 Hz: A4 = 440 Hz with degree 57 = A4 in 12-EDO.
 pub const C0_HZ: f64 = 16.351597831287414
@@ -12,13 +12,39 @@ pub const C0_HZ: f64 = 16.351597831287414
 /// Highest equal division Daruma offers.
 pub const MAX_EDO: u64 = 64
 
+/// A Scala `.kbm` keyboard map: which key plays which degree of the scale.
+pub struct Kbm {
+    /// Where the mapping came from, for the tuning panel.
+    pub name: str
+    /// Keys in one repeat of the map, i.e. the scale's size.
+    pub size: u64
+    /// Playable MIDI range.
+    pub first: i64
+    pub last: i64
+    /// Key that plays degree 0 of the map.
+    pub middle: i64
+    /// Key that sounds at `ref_hz` (-1 when the file gives no reference).
+    pub ref_note: i64
+    /// Reference frequency in Hz (0 leaves the scale's root alone).
+    pub ref_hz: f64
+    /// Degrees the map moves over one keyboard period.
+    pub octave: i64
+    /// Degree for each key of the repeat; -1 marks a key that plays nothing.
+    pub map: Vec<i64>
+}
+
 pub struct Tuning {
     pub name: str
     /// Cents of each step of an unequal scale; empty for an EDO.
     pub scale_steps: Vec<f64>
+    /// Original Scala interval spellings, parallel to `scale_steps`; an empty
+    /// string writes that degree as cents. Empty for an EDO.
+    pub intervals: Vec<str>
     pub divisions: u64
     pub period_cents: f64
     pub root_hz: f64
+    /// Optional Scala `.kbm` keyboard mapping.
+    pub kbm: Option<Kbm>
 }
 
 /// An equal division of the octave, clamped to 1..=64 like the app.
@@ -33,21 +59,36 @@ pub fn edo(divisions: u64) -> Tuning {
     Tuning {
         name: "${n}-EDO",
         scale_steps: Vec.new<f64>(),
+        intervals: Vec.new<str>(),
         divisions: n,
         period_cents: 1200.0,
         root_hz: C0_HZ,
+        kbm: .None,
     }
 }
 
 /// An unequal scale: `steps` are cents above the period start, one per period.
 pub fn scale(name: str, period_cents: f64, root_hz: f64, steps: Vec<f64>) -> Tuning {
+    scale_with_intervals(name, period_cents, root_hz, steps, Vec.new<str>())
+}
+
+/// An unequal scale that keeps the original Scala spellings of its steps.
+pub fn scale_with_intervals(name: str, period_cents: f64, root_hz: f64, steps: Vec<f64>, intervals: Vec<str>) -> Tuning {
     let n = if steps.len() < 1 { 1 } else { steps.len() }
+    let ints = Vec.new<str>()
+    let i: u64 = 0
+    while i < steps.len() {
+        ints.push(intervals.get_cloned(i) ?? "")
+        i += 1
+    }
     Tuning {
         name: name.clone(),
         scale_steps: steps.clone(),
+        intervals: ints,
         divisions: n,
         period_cents,
         root_hz,
+        kbm: .None,
     }
 }
 
@@ -255,7 +296,481 @@ pub fn parse_degree(t: Tuning, text: str) -> Option<i64> {
     .None
 }
 
-/// A float without trailing noise: `places` digits after the point, rounded.
+// ---- Scala .scl / .kbm, tuning export and keyboard maps ----------------------
+
+priv fn content_part(line: str) -> str {
+    let parts = line.split("!")
+    (parts.get_cloned(0) ?? "").trim()
+}
+
+priv fn parse_f64_opt(s: str) -> Option<f64> {
+    let t = s.trim()
+    if t.is_empty() {
+        return .None
+    }
+    let v = std.num.parse_f64(t) catch {
+        std.Malformed { .. } => return .None,
+    }
+    if std.f64.is_finite(v) {
+        .Some(v)
+    } else {
+        .None
+    }
+}
+
+priv fn parse_i64_opt(s: str) -> Option<i64> {
+    let t = s.trim()
+    if t.is_empty() {
+        return .None
+    }
+    let n = std.num.parse_i64(t) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(n)
+}
+
+priv fn parse_u64_opt(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.is_empty() {
+        return .None
+    }
+    let n = std.num.parse_u64(t) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(n)
+}
+
+priv fn clamp_i(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}
+
+priv fn is_plain_int_token(token: str) -> bool {
+    if token.is_empty() {
+        return false
+    }
+    let i: u64 = 0
+    let digits: u64 = 0
+    while i < token.len() {
+        let b = token.byte(i)
+        if b == 43 || b == 45 {
+            if i != 0 {
+                return false
+            }
+        } else if b >= 48 && b <= 57 {
+            digits += 1
+        } else {
+            return false
+        }
+        i += 1
+    }
+    digits > 0
+}
+
+/// Parse one Scala pitch value: `5/4`, `5\\4`, a bare integer ratio (`2`),
+/// or a decimal number of cents. Same rules as `parseInterval` in `src/tuning.ts`.
+pub fn parse_interval(line: str) -> Option<f64> {
+    let clean = content_part(line)
+    if clean.is_empty() {
+        return .None
+    }
+    let parts = clean.split(" ")
+    let token = (parts.get_cloned(0) ?? "").trim()
+    if token.is_empty() {
+        return .None
+    }
+    if token.contains("/") {
+        let pair = token.split("/")
+        let a = parse_f64_opt(pair.get_cloned(0) ?? "") ?? 0.0
+        let b = parse_f64_opt(pair.get_cloned(1) ?? "") ?? 0.0
+        if a > 0.0 && b > 0.0 {
+            return .Some(1200.0 * std.f64.log2(a / b))
+        }
+        return .None
+    }
+    if token.contains("\\") {
+        let pair = token.split("\\")
+        let a = parse_f64_opt(pair.get_cloned(0) ?? "") ?? 0.0
+        let b = parse_f64_opt(pair.get_cloned(1) ?? "") ?? 0.0
+        if b > 0.0 {
+            return .Some((1200.0 * a) / b)
+        }
+        return .None
+    }
+    if is_plain_int_token(token) {
+        let ratio = parse_f64_opt(token) ?? 0.0
+        if ratio > 0.0 {
+            return .Some(1200.0 * std.f64.log2(ratio))
+        }
+        return .None
+    }
+    parse_f64_opt(token)
+}
+
+/// Parse a Scala `.scl` file into a Tuning. Scala omits the implicit 1/1 root
+/// and makes the last pitch the period; the engine keeps the root in
+/// `scale_steps` and leaves the period implicit. Returns None on a bad file.
+pub fn parse_scl(text: str, filename: str) -> Option<Tuning> {
+    let raw = text.split("\n")
+    let nlines = raw.len()
+    // Skip leading comment lines to the description. A legal Scala description
+    // may be empty, so keep the first non-comment line even when it is blank.
+    let at: u64 = 0
+    while at < nlines && (raw.get_cloned(at) ?? "").trim().starts_with("!") {
+        at += 1
+    }
+    if at >= nlines {
+        return .None
+    }
+    let description = content_part(raw.get_cloned(at) ?? "")
+    at += 1
+    while at < nlines && content_part(raw.get_cloned(at) ?? "").is_empty() {
+        at += 1
+    }
+    if at >= nlines {
+        return .None
+    }
+    let count = parse_u64_opt(content_part(raw.get_cloned(at) ?? ""))
+    if count is .None {
+        return .None
+    }
+    let count = count ?? 0
+    at += 1
+    let values = Vec.new<f64>()
+    let spellings = Vec.new<str>()
+    let i: u64 = 0
+    while i < count {
+        while at < nlines && content_part(raw.get_cloned(at) ?? "").is_empty() {
+            at += 1
+        }
+        if at >= nlines {
+            return .None
+        }
+        let spelling = content_part(raw.get_cloned(at) ?? "")
+        let cents = parse_interval(spelling)
+        if cents is .None {
+            return .None
+        }
+        values.push(cents ?? 0.0)
+        spellings.push(spelling)
+        at += 1
+        i += 1
+    }
+    let name = if description.is_empty() { filename.clone() } else { description.clone() }
+    // A zero-note file is just the implicit 1/1; keep it as a one-note scale.
+    if values.len() == 0 {
+        let one = Vec.new<f64>()
+        one.push(0.0)
+        let one_i = Vec.new<str>()
+        one_i.push("")
+        return .Some(scale_with_intervals(name, 1200.0, C0_HZ, one, one_i))
+    }
+    let period = values.get_cloned(values.len() - 1) ?? 0.0
+    if !(period > 0.0) || !std.f64.is_finite(period) {
+        return .None
+    }
+    let steps = Vec.new<f64>()
+    let ints = Vec.new<str>()
+    steps.push(0.0)
+    ints.push("")
+    let s: u64 = 0
+    while s + 1 < values.len() {
+        let c = values.get_cloned(s) ?? 0.0
+        if !std.f64.is_finite(c) || c < 0.0 {
+            return .None
+        }
+        // A few pack files repeat the period as the step before it (Slendro):
+        // a step at or past the period has no width, so leave it out.
+        if c < period {
+            steps.push(c)
+            ints.push(spellings.get_cloned(s) ?? "")
+        }
+        s += 1
+    }
+    // Sort the steps and carry each spelling with its cents value.
+    let j: u64 = 1
+    while j < steps.len() {
+        let key = steps.get_cloned(j) ?? 0.0
+        let kint = ints.get_cloned(j) ?? ""
+        let k: i64 = j.to_i64() - 1
+        while k >= 0 && (steps.get_cloned(k.to_u64()) ?? 0.0) > key {
+            let ku = k.to_u64()
+            steps[ku + 1] = steps.get_cloned(ku) ?? 0.0
+            ints[ku + 1] = ints.get_cloned(ku) ?? ""
+            k -= 1
+        }
+        let pos = (k + 1).to_u64()
+        steps[pos] = key
+        ints[pos] = kint
+        j += 1
+    }
+    // Collapse repeated steps: the World Scales pack repeats measured pitches
+    // (Slendro repeats its root too), and a zero-width step is not a note.
+    // The first spelling survives.
+    let uniq = Vec.new<f64>()
+    let uniq_i = Vec.new<str>()
+    let u: u64 = 0
+    while u < steps.len() {
+        let c = steps.get_cloned(u) ?? 0.0
+        if uniq.len() == 0 || c - (uniq.get_cloned(uniq.len() - 1) ?? 0.0) > 0.000001 {
+            uniq.push(c)
+            uniq_i.push(ints.get_cloned(u) ?? "")
+        }
+        u += 1
+    }
+    .Some(scale_with_intervals(name, period, C0_HZ, uniq, uniq_i))
+}
+
+/// Parse a Scala `.kbm` keyboard mapping file. None when it is too short.
+pub fn parse_kbm(text: str, filename: str) -> Option<Kbm> {
+    let body = Vec.new<str>()
+    let raw = text.split("\n")
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = content_part(raw.get_cloned(i) ?? "")
+        if !c.is_empty() {
+            body.push(c)
+        }
+        i += 1
+    }
+    if body.len() < 7 {
+        return .None
+    }
+    let size = clamp_i(parse_i64_opt(body.get_cloned(0) ?? "") ?? 12, 1, 128).to_u64()
+    let first = clamp_i(parse_i64_opt(body.get_cloned(1) ?? "") ?? 0, 0, 127)
+    let last_raw = clamp_i(parse_i64_opt(body.get_cloned(2) ?? "") ?? 127, 0, 127)
+    let last = if last_raw >= first { last_raw } else { 127 }
+    let middle = clamp_i(parse_i64_opt(body.get_cloned(3) ?? "") ?? 60, 0, 127)
+    let ref_note = clamp_i(parse_i64_opt(body.get_cloned(4) ?? "") ?? -1, -1, 127)
+    let hz_text = (body.get_cloned(5) ?? "").replace(",", ".")
+    let hz = parse_f64_opt(hz_text) ?? 0.0
+    let ref_hz = if hz > 0.0 {
+        if hz > 20000.0 { 20000.0 } else { hz }
+    } else {
+        0.0
+    }
+    let octave = clamp_i(parse_i64_opt(body.get_cloned(6) ?? "") ?? size.to_i64(), 1, 1024)
+    let map = Vec.new<i64>()
+    let m: u64 = 0
+    while m < size && 7 + m < body.len() {
+        let line = body.get_cloned(7 + m) ?? ""
+        let low = line.lower()
+        if low == "x" {
+            map.push(-1)
+        } else {
+            let v = parse_i64_opt(line) ?? -1
+            map.push(if v < -1 { -1 } else { v })
+        }
+        m += 1
+    }
+    if map.len() == 0 {
+        let k: u64 = 0
+        while k < size {
+            map.push(k.to_i64())
+            k += 1
+        }
+    }
+    .Some(Kbm {
+        name: filename.clone(),
+        size,
+        first,
+        last,
+        middle,
+        ref_note,
+        ref_hz,
+        octave,
+        map,
+    })
+}
+
+pub fn kbm_summary(k: Kbm) -> str {
+    let ref = if k.ref_hz > 0.0 && k.ref_note >= 0 {
+        "${fixed(k.ref_hz, 2)} Hz on key ${k.ref_note}"
+    } else {
+        "scale root"
+    }
+    "${k.name} · ${k.size}-key map · ${ref}"
+}
+
+/// Degree a MIDI key plays, or None when that key is unmapped.
+/// Without a map: key 0 is the tuning root and each key sits as far above it
+/// as an equal twelve-tone key would, like `noteToDegree` in `src/kbm.ts`.
+pub fn note_to_degree(t: Tuning, note: i64) -> Option<i64> {
+    if t.kbm is .Some(k) {
+        if note < k.first || note > k.last {
+            return .None
+        }
+        let rel = note - k.middle
+        let size = if k.size < 1 { 1 } else { k.size }.to_i64()
+        let rep = std.f64.floor(rel.to_f64() / size.to_f64()).to_i64()
+        let idx = rel - rep * size
+        if idx < 0 || idx.to_u64() >= k.map.len() {
+            return .None
+        }
+        let d = k.map.get_cloned(idx.to_u64()) ?? -1
+        if d < 0 {
+            return .None
+        }
+        .Some(default_degree(t, k.middle) + d + rep * k.octave)
+    } else {
+        .Some(default_degree(t, note))
+    }
+}
+
+priv fn default_degree(t: Tuning, note: i64) -> i64 {
+    let divs = if t.divisions < 1 { 1 } else { t.divisions }.to_f64()
+    let per_octave = divs * (1200.0 / t.period_cents)
+    let deg = std.f64.round(((note - 12).to_f64() * per_octave) / 12.0).to_i64()
+    if deg < 0 { 0 } else { deg }
+}
+
+/// Attach a keyboard map, moving the root so its reference key sounds at its
+/// frequency, like `withKbm` in `src/kbm.ts`.
+pub fn with_kbm(t: Tuning, kbm: Kbm) -> Tuning {
+    let next = t.clone()
+    next.kbm = .Some(kbm.clone())
+    if kbm.ref_hz > 0.0 && kbm.ref_note >= 0 {
+        if note_to_degree(next, kbm.ref_note) is .Some(deg) {
+            next.root_hz = kbm.ref_hz / std.f64.pow(2.0, cents_of(next, deg.to_f64()) / 1200.0)
+        }
+    }
+    next
+}
+
+/// A cents value with a decimal point, as the `.scl` format requires.
+pub fn scl_cents(cents: f64) -> str {
+    let s = fixed(cents, 5)
+    let end = s.len()
+    let has_dot = s.contains(".")
+    if has_dot {
+        while end > 0 && s[end - 1..end] == "0" {
+            end -= 1
+        }
+        if end > 0 && s[end - 1..end] == "." {
+            end -= 1
+        }
+    }
+    let cut = s[0..end].clone()
+    if cut.contains(".") {
+        cut
+    } else {
+        "${cut}.0"
+    }
+}
+
+priv fn scl_pitch(cents: f64, raw: str) -> str {
+    let spelling = raw.trim()
+    if !spelling.is_empty() {
+        let parsed = parse_interval(spelling)
+        if parsed is .Some(v) && std.f64.abs(v - cents) <= 0.0001 {
+            return spelling
+        }
+    }
+    scl_cents(cents)
+}
+
+/// Serialize a tuning as a Scala `.scl` file. Scala's count includes the
+/// period but omits the implicit root; the period goes last.
+pub fn scl_text(t: Tuning) -> str {
+    let clean = t.name.replace("\r", " ").replace("\n", " ").replace("!", " ").trim()
+    let desc = if clean.is_empty() { "Daruma B-type tuning" } else { clean }
+    let written = Vec.new<str>()
+    if is_edo(t) {
+        let n = if t.divisions < 1 { 1 } else { t.divisions }
+        let i: u64 = 1
+        while i <= n {
+            written.push(scl_cents((i.to_f64() * t.period_cents) / n.to_f64()))
+            i += 1
+        }
+    } else {
+        let steps = Vec.new<f64>()
+        let ints = Vec.new<str>()
+        let i: u64 = 0
+        while i < t.scale_steps.len() {
+            steps.push(t.scale_steps.get_cloned(i) ?? 0.0)
+            ints.push(t.intervals.get_cloned(i) ?? "")
+            i += 1
+        }
+        if steps.len() == 0 {
+            steps.push(0.0)
+            ints.push("")
+        }
+        let has_zero = false
+        let z: u64 = 0
+        while z < steps.len() {
+            if std.f64.abs((steps.get_cloned(z) ?? 1.0)) < 0.000000001 {
+                has_zero = true
+            }
+            z += 1
+        }
+        if !has_zero {
+            steps.push(0.0)
+            ints.push("")
+        }
+        let j: u64 = 1
+        while j < steps.len() {
+            let key = steps.get_cloned(j) ?? 0.0
+            let kint = ints.get_cloned(j) ?? ""
+            let k: i64 = j.to_i64() - 1
+            while k >= 0 && (steps.get_cloned(k.to_u64()) ?? 0.0) > key {
+                let ku = k.to_u64()
+                steps[ku + 1] = steps.get_cloned(ku) ?? 0.0
+                ints[ku + 1] = ints.get_cloned(ku) ?? ""
+                k -= 1
+            }
+            let pos = (k + 1).to_u64()
+            steps[pos] = key
+            ints[pos] = kint
+            j += 1
+        }
+        let r: u64 = 1
+        while r < steps.len() {
+            let c = steps.get_cloned(r) ?? 0.0
+            if c < 0.0 || c >= t.period_cents || !std.f64.is_finite(c) {
+                return ""
+            }
+            written.push(scl_pitch(c, ints.get_cloned(r) ?? ""))
+            r += 1
+        }
+        written.push(scl_cents(t.period_cents))
+    }
+    if written.len() == 0 {
+        written.push(scl_cents(t.period_cents))
+    }
+    let out = "! ${desc}\n${desc}\n${written.len()}\n"
+    let i: u64 = 0
+    while i < written.len() {
+        out.push("${written.get_cloned(i) ?? ""}\n")
+        i += 1
+    }
+    out
+}
+
+/// Serialize a keyboard mapping as a Scala `.kbm` file.
+pub fn kbm_text(k: Kbm) -> str {
+    let clean = k.name.replace("\r", " ").replace("\n", " ").trim()
+    let desc = if clean.is_empty() { "Daruma B-type keyboard map" } else { clean }
+    let out = "! ${desc}\n${k.size}\n${k.first}\n${k.last}\n${k.middle}\n${k.ref_note}\n${fixed(k.ref_hz, 6)}\n${k.octave}\n"
+    let i: u64 = 0
+    while i < k.size {
+        let d = k.map.get_cloned(i) ?? -1
+        if d < 0 {
+            out.push("x\n")
+        } else {
+            out.push("${d}\n")
+        }
+        i += 1
+    }
+    out
+}
+
 pub fn fixed(x: f64, places: u64) -> str {
     let neg = x < 0.0
     let ax = std.f64.abs(x)
@@ -372,4 +887,82 @@ test "fixed decimals" {
     assert fixed(-12.9, 1) == "-12.9"
     assert fixed(0.0, 2) == "0.00"
     assert fixed(440.0, 0) == "440"
+}
+
+test "scala intervals, scl parse and export" {
+    let fifth = parse_interval("3/2") ?? 0.0
+    assert std.f64.abs(fifth - 701.955) < 0.001
+    let major = parse_interval("5/4 cents") ?? 0.0
+    assert std.f64.abs(major - 386.314) < 0.001
+    assert (parse_interval("2") ?? 0.0) == 1200.0
+    assert std.f64.abs((parse_interval("5\\4") ?? 0.0) - 1500.0) < 0.001
+    assert (parse_interval("701.955") ?? 0.0) == 701.955
+    assert parse_interval("") is .None
+    assert parse_interval("nope") is .None
+
+    let text = "! comment\nPorcupine test\n 7\n!\n 163.63636\n 327.27273\n 490.90909\n 709.09091\n 872.72727\n 1036.36364\n 2/1\n"
+    let parsed = parse_scl(text, "porc.scl")
+    assert parsed is .Some(_)
+    let t = parsed ?? edo(12)
+    assert t.name == "Porcupine test"
+    assert t.divisions == 7
+    assert t.period_cents == 1200.0
+    assert t.scale_steps.len() == 7
+    assert t.scale_steps[1] == 163.63636
+    assert t.intervals[1] == "163.63636"
+    let out = scl_text(t)
+    assert out.contains("! Porcupine test")
+    assert out.contains("7\n")
+    let back = parse_scl(out, "porc.scl")
+    assert back is .Some(_)
+    let b = back ?? edo(12)
+    assert b.divisions == 7
+    assert b.period_cents == 1200.0
+    assert scl_cents(1200.0) == "1200.0"
+    assert scl_cents(163.63636) == "163.63636"
+
+    // Ratio spellings survive an export and a re-parse.
+    let hex = "Hexany\n 6\n 7/6\n 5/4\n 35/24\n 5/3\n 7/4\n 2/1\n"
+    let h = parse_scl(hex, "hex.scl") ?? edo(12)
+    assert h.intervals[1] == "7/6"
+    let hout = scl_text(h)
+    assert hout.contains("7/6")
+    assert hout.contains("35/24")
+    let hback = parse_scl(hout, "hex.scl") ?? edo(12)
+    assert std.f64.abs(hback.scale_steps[1] - h.scale_steps[1]) < 0.001
+    assert parse_scl("not a scala file", "bad.scl") is .None
+    assert parse_scl("", "bad.scl") is .None
+
+    // EDO exports as a Scala file and comes back as a scale with the same pitches.
+    let e = edo(12)
+    let et = scl_text(e)
+    let eback = parse_scl(et, "12.scl") ?? edo(12)
+    assert eback.divisions == 12
+    assert std.f64.abs(eback.scale_steps[1] - 100.0) < 0.001
+    assert std.f64.abs(eback.period_cents - 1200.0) < 0.001
+}
+
+test "scala kbm maps keyboard keys to degrees" {
+    let text = "! test map\n12\n0\n127\n60\n60\n440.0\n12\n0\n0\n1\n1\n2\n2\n3\n3\n4\n4\n5\n5\n"
+    let parsed = parse_kbm(text, "map.kbm")
+    assert parsed is .Some(_)
+    let k = parsed ?? Kbm { name: "map", size: 12, first: 0, last: 127, middle: 60, ref_note: 60, ref_hz: 440.0, octave: 12, map: Vec.new<i64>() }
+    assert k.size == 12
+    assert k.middle == 60
+    assert k.ref_hz == 440.0
+    assert k.map.len() == 12
+    assert k.map[3] == 1
+    let t = edo(31)
+    let mapped = with_kbm(t, k)
+    assert mapped.kbm is .Some(_)
+    // Middle key 60 plays the degree an unmapped 31-EDO keyboard gives it (124).
+    assert note_to_degree(mapped, 60) == .Some(124)
+    assert note_to_degree(mapped, 63) == .Some(124 + 1)
+    // The 440 Hz reference key 60 is now tuned to 440 Hz.
+    let hz = hz_of(mapped, 124.0)
+    assert std.f64.abs(hz - 440.0) < 0.001
+    let back = parse_kbm(kbm_text(mapped.kbm ?? k), "map.kbm")
+    assert back is .Some(_)
+    assert (back ?? k).size == 12
+    assert parse_kbm("too short", "bad.kbm") is .None
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Daruma Native and install it as an app bundle for this Mac.
+# Build Daruma Rusty and install it as an app bundle for this Mac.
 #
 #   sh scripts/install-native-app.sh
 #   sh scripts/install-native-app.sh "$HOME/Applications"
@@ -13,19 +13,28 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
-VERSION=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+VERSION=$(python3 - <<'PY'
+import json, pathlib, re
+p = pathlib.Path("package.json")
+if p.is_file():
+    print(json.loads(p.read_text())["version"])
+else:
+    text = pathlib.Path("native-app/Cargo.toml").read_text()
+    print(re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1))
+PY
+)
 DEST="${1:-/Applications}"
-APP="$DEST/Daruma Native.app"
+APP="$DEST/Daruma Rusty.app"
 
 sh scripts/build-native-app.sh
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
-B="$STAGE/Daruma Native.app"
+B="$STAGE/Daruma Rusty.app"
 mkdir -p "$B/Contents/MacOS" "$B/Contents/Resources"
 cp native-app/target/release/daruma-native "$B/Contents/MacOS/daruma-native"
 cp native/target/release/edo-host "$B/Contents/MacOS/edo-host"
-cp src-tauri/icons/icon.icns "$B/Contents/Resources/icon.icns"
+cp brand/DarumaRusty.icns "$B/Contents/Resources/icon.icns"
 cp brand/dist/DarumaProject.icns "$B/Contents/Resources/DarumaProject.icns"
 printf 'APPL????' > "$B/Contents/PkgInfo"
 
@@ -44,9 +53,9 @@ cat > "$B/Contents/Info.plist" <<EOF
   <key>CFBundleDevelopmentRegion</key>
   <string>English</string>
   <key>CFBundleDisplayName</key>
-  <string>Daruma Native</string>
+  <string>Daruma Rusty</string>
   <key>CFBundleName</key>
-  <string>Daruma Native</string>
+  <string>Daruma Rusty</string>
   <key>CFBundleIdentifier</key>
   <string>com.roseaudio.daruma.native</string>
   <key>CFBundleExecutable</key>

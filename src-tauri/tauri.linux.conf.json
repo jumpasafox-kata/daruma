@@ -3,7 +3,7 @@
   "app": {
     "windows": [
       {
-        "title": "Daruma",
+        "title": "Daruma Tauri",
         "url": "index.html?host=127.0.0.1:8767",
         "width": 1480,
         "height": 920,
@@ -25,7 +25,7 @@
     ],
     "category": "Music",
     "shortDescription": "Microtonal tracker with native plugin hosting",
-    "longDescription": "Daruma is a microtonal tracker with any-EDO tuning, native CLAP plugin hosting, Windows VST2 plugins through Wine, and a pattern-based sequencer.",
+    "longDescription": "Daruma Tauri is a microtonal tracker with any-EDO tuning, native CLAP plugin hosting, Windows VST2 plugins through Wine, and a pattern-based sequencer.",
     "resources": [],
     "externalBin": [
       "binaries/edo-host",

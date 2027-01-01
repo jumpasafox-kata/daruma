@@ -1,0 +1,901 @@
+/// Pure engine metadata for the Instrument Sound panel, ported from
+/// `native-app/src/app/voicefig.rs`: short engine tags, the one-line readout
+/// under an engine's name, the footer percentages, wavetable bank names and
+/// the wavetable drag mapping, plus the canvas painters for every engine and
+/// vector figure (called from `gui.blood`).
+namespace darumaz.voicefig
+
+pub fn engine_count() -> u64 {
+    24
+}
+
+/// Short names keyed by engine index, as in `ENGINE_SHORT`.
+pub fn engine_short(n: u64) -> str {
+    let names = [
+        "VA VCF", "PHASE DIST", "6-OP A", "6-OP B", "6-OP C", "WAVE TERRAIN",
+        "STRING MACHINE", "CHIPTUNE", "CLASSIC", "WAVESHAPING", "2-OP FM",
+        "GRANULAR", "ADDITIVE", "WAVETABLE", "CHORD", "SPEECH", "SWARM",
+        "FILTER NOISE", "PARTICLES", "INHARMONIC", "MODAL", "BASS DRUM",
+        "SNARE", "HI-HAT",
+    ]
+    let i = if n < names.len() { n } else { 0 }
+    names[i].clone()
+}
+
+fn clamp_unit(v: f64) -> f64 {
+    if !std.f64.is_finite(v) {
+        0.0
+    } else if v < 0.0 {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+fn pct(v: f64) -> str {
+    let n = std.f64.round(clamp_unit(v) * 100.0).to_i64()
+    "${n}%"
+}
+
+/// Wavetable bank pair: HARMONICS walks A..D and folds back down past 3.
+fn bank_name(harmonics: f64) -> str {
+    let z = clamp_unit(harmonics) * 6.9999
+    let z0 = std.f64.floor(z).to_i64()
+    let z1 = z0 + 1
+    let b0 = if z0 >= 4 { 7 - z0 } else { z0 }
+    let b1 = if z1 >= 4 { 7 - z1 } else { z1 }
+    let names = ["A", "B", "C", "D"]
+    let first = names[b0.to_u64()].clone()
+    let second = names[b1.to_u64()].clone()
+    let zf = z - std.f64.floor(z)
+    if second != first && zf > 0.01 {
+        "${first}–${second}"
+    } else {
+        first
+    }
+}
+
+/// Wavetable readout, including bank folding and the selected row.
+pub fn wavetable_readout(harmonics: f64, timbre: f64) -> str {
+    let bank = bank_name(harmonics)
+    let row = std.f64.round(clamp_unit(timbre) * 7.0).to_i64() + 1
+    "BANK ${bank} · ROW ${row}/8"
+}
+
+/// The one-line readout under an engine's name, word for word from
+/// `src/graphs.ts`. `decay` is the VoiceModel decay macro (used by modal and
+/// bass drum).
+pub fn voice_readout(engine: u64, harmonics: f64, timbre: f64, morph: f64, decay: f64) -> str {
+    if engine == 0 {
+        "CUTOFF ${pct(harmonics)} · RES ${pct(timbre)}"
+    } else if engine == 1 {
+        "WARP ${pct(timbre)}"
+    } else if engine == 2 {
+        "BANK A · 6 OPS"
+    } else if engine == 3 {
+        "BANK B · 6 OPS"
+    } else if engine == 4 {
+        "BANK C · 6 OPS"
+    } else if engine == 5 {
+        "TERRAIN ${pct(morph)}"
+    } else if engine == 6 {
+        "ENSEMBLE ${pct(harmonics)}"
+    } else if engine == 7 {
+        "DUTY ${pct(timbre)}"
+    } else if engine == 8 {
+        let sq = std.f64.round(clamp_unit(morph) * 100.0).to_i64()
+        "${sq}% SQUARE"
+    } else if engine == 9 {
+        "FOLD ${pct(harmonics)}"
+    } else if engine == 10 {
+        let ratios: [f64; 8] = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0]
+        let ri = std.f64.floor(clamp_unit(harmonics) * 8.0).to_u64()
+        let idx = if ri > 7 { 7 } else { ri }
+        "RATIO ${darumaz.tuning.fixed(ratios[idx], 1)} · INDEX ${pct(timbre)}"
+    } else if engine == 11 {
+        "FORMANT ${pct(morph)}"
+    } else if engine == 12 {
+        let partials = 4 + std.f64.floor(clamp_unit(timbre) * 20.0).to_i64()
+        "PARTIALS ${partials}"
+    } else if engine == 13 {
+        wavetable_readout(harmonics, timbre)
+    } else if engine == 14 {
+        let chords = ["MAJOR", "MINOR", "SUS4", "DIM", "AUG", "MAJ7", "MIN7"]
+        let ci = std.f64.floor(clamp_unit(harmonics) * 7.0).to_u64()
+        let idx = if ci > 6 { 6 } else { ci }
+        "CHORD ${chords[idx]}"
+    } else if engine == 15 {
+        let vowels = ["A", "E", "I", "O", "U"]
+        let vi = std.f64.floor(clamp_unit(morph) * 5.0).to_u64()
+        let idx = if vi > 4 { 4 } else { vi }
+        "VOWEL ${vowels[idx]}"
+    } else if engine == 16 {
+        "DETUNE ${pct(harmonics)}"
+    } else if engine == 17 {
+        "CUTOFF ${pct(harmonics)}"
+    } else if engine == 18 {
+        "DENSITY ${pct(harmonics)}"
+    } else if engine == 19 {
+        "INHARMONIC ${pct(timbre)}"
+    } else if engine == 20 {
+        "MODES 8 · DECAY ${pct(decay)}"
+    } else if engine == 21 {
+        "PITCH ${pct(harmonics)} · DECAY ${pct(decay)}"
+    } else if engine == 22 {
+        "NOISE ${pct(harmonics)} · BODY ${pct(timbre)}"
+    } else if engine == 23 {
+        "METAL ${pct(harmonics)}"
+    } else {
+        ""
+    }
+}
+
+/// Footer line under the figure: the three macro percentages.
+pub fn engine_footer(harmonics: f64, timbre: f64, morph: f64) -> str {
+    "H ${pct(harmonics)} · T ${pct(timbre)} · M ${pct(morph)}"
+}
+
+/// Map a wavetable drag to whole percentages: x runs left to right for MORPH,
+/// y runs bottom to top for TIMBRE. Fractions are clamped to the figure.
+pub fn scan_morph(x_frac: f64) -> i64 {
+    let x = clamp_unit(x_frac)
+    std.f64.round(x * 100.0).to_i64()
+}
+
+pub fn scan_timbre(y_frac: f64) -> i64 {
+    let y = 1.0 - clamp_unit(y_frac)
+    std.f64.round(y * 100.0).to_i64()
+}
+
+pub fn scan_axes(x_frac: f64, y_frac: f64) -> (i64, i64) {
+    (scan_morph(x_frac), scan_timbre(y_frac))
+}
+
+// ---- drawing ---------------------------------------------------------------
+
+pub const FIG_W: f32 = 256.0
+pub const FIG_H: f32 = 132.0
+const TAU: f64 = 6.283185307179586
+
+fn hash01(n: f64) -> f64 {
+    let x = std.f64.sin(n * 127.1 + 311.7) * 43758.5453
+    x - std.f64.floor(x)
+}
+
+fn fig_pt(x: f64, y: f64) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(x.to_f32(), y.to_f32())
+}
+
+fn fig_line(mut c: ui.canvas.Ctx, x0: f64, y0: f64, x1: f64, y1: f64, w: f32, ink: ui.Color) {
+    c.line(fig_pt(x0, y0), fig_pt(x1, y1), ui.canvas.StrokeStyle { width: w, ink: ink })
+}
+
+/// One sampled curve. Kinds: 0 sine, 1 saw, 2 pulse, 3 triangle, 4 phase/FM,
+/// 5 folded sine, 6 sine plus sample noise.
+fn fig_trace(
+    mut c: ui.canvas.Ctx,
+    kind: u64,
+    bx: f64,
+    by: f64,
+    bw: f64,
+    bh: f64,
+    cycles: f64,
+    p1: f64,
+    p2: f64,
+    amp: f64,
+    w: f32,
+    ink: ui.Color,
+) {
+    let n: u64 = 44
+    let center = by + bh * 0.5
+    let half = bh * 0.45 * amp
+    let px = bx
+    let py = center
+    let i: u64 = 0
+    while i <= n {
+        let ph = i.to_f64() / n.to_f64()
+        let a = cycles * ph
+        let fr = a - std.f64.floor(a)
+        let val = if kind == 0 {
+            std.f64.sin(TAU * a + p1)
+        } else if kind == 1 {
+            2.0 * (a - std.f64.floor(a + 0.5))
+        } else if kind == 2 {
+            if fr < p1 { 0.9 } else { -0.9 }
+        } else if kind == 3 {
+            4.0 * std.f64.abs(fr - 0.5) - 1.0
+        } else if kind == 4 {
+            std.f64.sin(TAU * a + p1 * std.f64.sin(TAU * p2 * ph))
+        } else if kind == 5 {
+            let s = std.f64.sin(TAU * a)
+            let folded = 2.0 * std.f64.abs(s) - 1.0
+            1.0 - 2.0 * folded
+        } else {
+            std.f64.sin(TAU * a) * (1.0 - p1) + (hash01(std.f64.floor(ph * 90.0)) * 2.0 - 1.0) * p1
+        }
+        let cl = if val < -1.0 { -1.0 } else if val > 1.0 { 1.0 } else { val }
+        let x = bx + ph * bw
+        let y = center - cl * half
+        if i > 0 {
+            fig_line(mut c, px, py, x, y, w, ink)
+        }
+        px = x
+        py = y
+        i += 1
+    }
+}
+
+// ---- real wavetable frames ------------------------------------------------
+
+fn wavetable_decode() -> Vec<u8> {
+    std.enc.base64_decode_vec(darumaz.wavetable_data.encoded(), std.enc.Base64.Standard) catch {
+        std.Malformed { .. } => Vec.new<u8>(),
+    }
+}
+
+fn wrap128(k: i64) -> u64 {
+    let r = k % 128
+    if r < 0 { (r + 128).to_u64() } else { r.to_u64() }
+}
+
+fn wave_at(data: [u8], frame: i64, ph: f64) -> f64 {
+    let n = data.len() / 2
+    if n == 0 {
+        return 0.0
+    }
+    let frames = (n / 128).to_i64()
+    if frames <= 0 || n < 128 {
+        return 0.0
+    }
+    let fr = ((frame % frames) + frames) % frames
+    let base = fr.to_u64() * 128
+    let pos = ph * 128.0
+    let fl = std.f64.floor(pos)
+    let i = wrap128(fl.to_i64())
+    let f = pos - fl
+    let at = if i > 0 { base + i - 1 } else { base + 127 }
+    let y0 = wave_sample(data, at)
+    let y1 = wave_sample(data, base + i)
+    let at2 = if i < 127 { base + i + 1 } else { base }
+    let at3 = if i + 2 < 128 { base + i + 2 } else { base + i + 2 - 128 }
+    let y2 = wave_sample(data, at2)
+    let y3 = wave_sample(data, at3)
+    let a = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3
+    let b = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
+    let cc = -0.5 * y0 + 0.5 * y2
+    ((a * f + b) * f + cc) * f + y1
+}
+
+fn wave_sample(data: [u8], sample_idx: u64) -> f64 {
+    let lo = data[sample_idx * 2]
+    let hi = data[sample_idx * 2 + 1]
+    let u = lo.to_u64() + hi.to_u64() * 256
+    let sv = if u >= 32768 { u.to_f64() - 65536.0 } else { u.to_f64() }
+    sv / 32768.0
+}
+
+/// The engine's read of one frame. Bank D multiplies the frame sum by 101,
+/// the semi-random permutation the DSP uses, then wraps to 192.
+fn read_wave(data: [u8], bank: u64, x: f64, y: f64, ph: f64) -> f64 {
+    let xf0 = std.f64.floor(x)
+    let x0 = if xf0 > 7.0 { 7i64 } else { xf0.to_i64() }
+    let x1 = if x0 + 1 > 7 { 7i64 } else { x0 + 1 }
+    let yf0 = std.f64.floor(y)
+    let y0 = if yf0 > 7.0 { 7i64 } else { yf0.to_i64() }
+    let y1 = if y0 + 1 > 7 { 7i64 } else { y0 + 1 }
+    let xf = x - x0.to_f64()
+    let yf = y - y0.to_f64()
+    let r = if bank == 3 { 101i64 } else { 1i64 }
+    let b = bank.to_i64()
+    let a = wave_at(data, (x0 + y0 * 8 + b * 64) * r, ph)
+    let bb = wave_at(data, (x1 + y0 * 8 + b * 64) * r, ph)
+    let cc = wave_at(data, (x0 + y1 * 8 + b * 64) * r, ph)
+    let d = wave_at(data, (x1 + y1 * 8 + b * 64) * r, ph)
+    let ab = a + (bb - a) * xf
+    let cd = cc + (d - cc) * xf
+    ab + (cd - ab) * yf
+}
+
+fn wavetable_value(
+    data: [u8],
+    bank0: u64,
+    bank1: u64,
+    zf: f64,
+    x: f64,
+    y: f64,
+    ph: f64,
+) -> f64 {
+    let a = read_wave(data, bank0, x, y, ph)
+    let b = read_wave(data, bank1, x, y, ph)
+    let v = a + (b - a) * zf
+    if v < -1.0 { -1.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+fn wavetable_bank_pair(harmonics: f64) -> (u64, u64, f64) {
+    let z = clamp_unit(harmonics) * 6.9999
+    let z0 = std.f64.floor(z).to_i64()
+    let z1 = z0 + 1
+    let b0 = if z0 >= 4 { 7 - z0 } else { z0 }
+    let b1 = if z1 >= 4 { 7 - z1 } else { z1 }
+    (b0.to_u64(), b1.to_u64(), z - z0.to_f64())
+}
+
+/// Draw the real wavetable stack: eight receding frames at MORPH rows, the
+/// current frame at the selected HARMONICS bank and TIMBRE column, and the four
+/// bank markers. Stays inside the 256-stroke canvas budget.
+fn draw_wavetable(
+    mut c: ui.canvas.Ctx,
+    data: [u8],
+    bx: f64,
+    by: f64,
+    bw: f64,
+    bh: f64,
+    h: f64,
+    t: f64,
+    m: f64,
+    accent: ui.Color,
+    accent2: ui.Color,
+    dim: ui.Color,
+    line: ui.Color,
+) {
+    let banks = wavetable_bank_pair(h)
+    let bank0 = banks.0
+    let bank1 = banks.1
+    let zf = banks.2
+    let tx = t * 6.9999
+    let my = m * 6.9999
+    // A shallow floor under the stack.
+    let fl: u64 = 0
+    while fl < 7 {
+        let fy = by + bh * 0.58 + fl.to_f64() * bh * 0.052
+        let a = if 0.35 - fl.to_f64() * 0.035 > 0.0 { 0.35 - fl.to_f64() * 0.035 } else { 0.0 }
+        fig_line(mut c, bx, fy, bx + bw, fy, 1.0, line.with_alpha((a * 0.9).to_f32()))
+        fl += 1
+    }
+    // The stack recedes up and to the right; each frame is a slice at one
+    // MORPH row, read through the HARMONICS bank pair.
+    let i: u64 = 0
+    let steps: u64 = 20
+    while i < 8 {
+        let d = i.to_f64() / 7.0
+        let fw = bw * (0.58 + 0.22 * d)
+        let fh = bh * (0.58 + 0.22 * d)
+        let fx = bx + (1.0 - d) * bw * 0.22
+        let fy = by + d * bh * 0.18
+        let y_row = d * 6.9999
+        let ink = if i == 7 { accent } else { accent2 }
+        let alpha = 0.16 + 0.36 * d
+        let px = fx
+        let py = fy + fh * 0.5
+        let s: u64 = 0
+        while s <= steps {
+            let ph = s.to_f64() / steps.to_f64()
+            let cl = wavetable_value(data, bank0, bank1, zf, tx, y_row, ph)
+            let x = fx + ph * fw
+            let y = fy + fh * 0.5 - cl * fh * 0.4
+            if s > 0 {
+                fig_line(mut c, px, py, x, y, (0.8 + 0.5 * d).to_f32(), ink.with_alpha(alpha.to_f32()))
+            }
+            px = x
+            py = y
+            s += 1
+        }
+        i += 1
+    }
+    // The frame under MORPH, with its pane, quarter lines and mid line.
+    let d = m
+    let fw = bw * (0.58 + 0.22 * d)
+    let fh = bh * (0.58 + 0.22 * d)
+    let fx = bx + (1.0 - d) * bw * 0.22
+    let fy = by + d * bh * 0.18
+    let pane = line.with_alpha(0.45)
+    fig_line(mut c, fx, fy, fx + fw, fy, 1.0, pane)
+    fig_line(mut c, fx + fw, fy, fx + fw, fy + fh, 1.0, pane)
+    fig_line(mut c, fx + fw, fy + fh, fx, fy + fh, 1.0, pane)
+    fig_line(mut c, fx, fy + fh, fx, fy, 1.0, pane)
+    let q: u64 = 1
+    while q < 4 {
+        let qx = fx + fw * q.to_f64() / 4.0
+        fig_line(mut c, qx, fy, qx, fy + fh, 1.0, line.with_alpha(0.28))
+        q += 1
+    }
+    fig_line(mut c, fx, fy + fh * 0.5, fx + fw, fy + fh * 0.5, 1.0, line.with_alpha(0.28))
+    let strong: u64 = 40
+    let px = fx
+    let py = fy + fh * 0.5
+    let s: u64 = 0
+    while s <= strong {
+        let ph = s.to_f64() / strong.to_f64()
+        let cl = wavetable_value(data, bank0, bank1, zf, tx, my, ph)
+        let x = fx + ph * fw
+        let y = fy + fh * 0.5 - cl * fh * 0.4
+        if s > 0 {
+            fig_line(mut c, px, py, x, y, 2.1, accent)
+        }
+        px = x
+        py = y
+        s += 1
+    }
+    // Small bank marks so HARMONICS has a visible home.
+    let b: u64 = 0
+    while b < 4 {
+        let active = b == bank0 || (zf > 0.01 && b == bank1)
+        let ink = if active { accent } else { dim.with_alpha(0.5) }
+        let w = if active { 7.0 } else { 4.0 }
+        let my0 = by + 4.0 + b.to_f64() * 7.0
+        fig_line(mut c, bx, my0 + 1.0, bx + w, my0 + 1.0, 2.0, ink)
+        b += 1
+    }
+}
+
+/// Draw the engine figure's plot inside a 256 x 132 canvas. Labels sit above
+/// and below in the caller. No engine emits more than 256 strokes.
+pub fn paint_engine_figure(
+    mut c: ui.canvas.Ctx,
+    engine: u64,
+    harmonics: f64,
+    timbre: f64,
+    morph: f64,
+    decay: f64,
+    accent: ui.Color,
+    accent2: ui.Color,
+    dim: ui.Color,
+    line: ui.Color,
+) {
+    let e = if engine > 23 { 23 } else { engine }
+    let h = clamp_unit(harmonics)
+    let t = clamp_unit(timbre)
+    let m = clamp_unit(morph)
+    let d = clamp_unit(decay)
+    let bx: f64 = 10.0
+    let by: f64 = 8.0
+    let bw: f64 = 236.0
+    let bh: f64 = 116.0
+    let mid = by + bh * 0.5
+    let soft = 0.45
+    if e != 13 {
+        fig_line(mut c, bx, mid, bx + bw, mid, 1.0, line.with_alpha(soft))
+    }
+    if e == 0 {
+        // Virtual analog VCF: response curve behind its saw.
+        let cut = 0.06 + h * 0.86
+        let res = t
+        let ybase = by + bh * 0.5
+        let n: u64 = 36
+        let px = bx
+        let py = ybase
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let f = 0.01 + ph * 0.99
+            let q = f / if cut < 0.02 { 0.02 } else { cut }
+            let body = 1.0 / (1.0 + q * q * q * q)
+            let wd = 0.025 + 0.07 * (1.0 - res)
+            let pd = (f - cut) / wd
+            let peak = std.f64.exp(-(pd * pd))
+            let raw = (body + peak * res * 1.8) * 2.0 - 1.0
+            let v = if raw < -1.0 { -1.0 } else if raw > 1.0 { 1.0 } else { raw }
+            let x = bx + ph * bw
+            let y = ybase - v * bh * 0.42
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 1.2, accent2.with_alpha(0.75))
+            }
+            px = x
+            py = y
+            i += 1
+        }
+        fig_trace(mut c, 1, bx, by, bw, bh, 4.0, 0.0, 0.0, 0.62 + 0.35 * m, 2.0, accent)
+    } else if e == 1 {
+        fig_trace(mut c, 0, bx, by, bw, bh, 1.0, 0.0, 0.0, 0.72, 1.0, dim.with_alpha(0.6))
+        fig_trace(mut c, 4, bx, by, bw, bh, 1.0, 0.4 + t * 3.0, 1.0, 0.8, 2.0, accent)
+    } else if e >= 2 && e <= 4 {
+        let bank = e - 2
+        let ratio = if bank == 0 { 2.0 } else if bank == 1 { 1.5 } else { 2.0 }
+        fig_trace(mut c, 4, bx, by, bw, bh * 0.62, 1.0, 0.4 + h * 2.8, ratio, 0.85, 1.8, accent)
+        let i: u64 = 0
+        while i < 6 {
+            let v = 0.16 + 0.74 * std.f64.abs(std.f64.sin(i.to_f64() * 1.4 + t * 2.8))
+            let x = bx + 8.0 + i.to_f64() * (bw - 16.0) / 5.0
+            fig_line(mut c, x, by + bh * 0.96, x, by + bh * 0.96 - v * bh * 0.24, 4.0, accent2.with_alpha(0.78))
+            i += 1
+        }
+    } else if e == 5 {
+        let rows: u64 = 8
+        let cols: u64 = 10
+        let r: u64 = 0
+        while r < rows {
+            let z = r.to_f64() / (rows - 1).to_f64()
+            let px = bx
+            let py = mid
+            let k: u64 = 0
+            while k <= cols {
+                let x = k.to_f64() / cols.to_f64()
+                let yy = std.f64.sin(x * 6.0 + z * 3.0 + h * 4.0) * 0.55 + std.f64.cos(x * 3.0 - z * 5.0) * 0.45
+                let pxx = bx + x * bw
+                let pyy = by + bh * 0.30 + z * bh * 0.46 - yy * bh * 0.22 * (0.65 + t)
+                if k > 0 {
+                    let ink = if r % 2 == 0 { accent2 } else { accent }
+                    fig_line(mut c, px, py, pxx, pyy, 1.0, ink.with_alpha((0.25 + 0.3 * (1.0 - z)).to_f32()))
+                }
+                px = pxx
+                py = pyy
+                k += 1
+            }
+            r += 1
+        }
+        let scan = bx + bw * (0.16 + m * 0.68)
+        fig_line(mut c, scan, by + bh * 0.18, scan, by + bh * 0.88, 1.5, accent)
+    } else if e == 6 {
+        // String machine: an ensemble of detuned saws.
+        let det: [f64; 4] = [-0.05, -0.015, 0.02, 0.06]
+        let i: u64 = 0
+        while i < 4 {
+            let amp = 0.56 + i.to_f64() * 0.08
+            fig_trace(mut c, 1, bx, by, bw, bh, 1.0 + det[i], 0.0, 0.0, amp, 1.4, accent2.with_alpha((0.35 + i.to_f64() * 0.14).to_f32()))
+            i += 1
+        }
+        fig_trace(mut c, 0, bx, by, bw, bh, 5.0 + h * 3.0, 0.0, 0.0, 0.22, 1.2, accent)
+    } else if e == 7 {
+        let duty = 0.14 + t * 0.72
+        fig_trace(mut c, 2, bx, by, bw, bh, 2.0, duty, 0.0, 0.82, 2.0, accent)
+        fig_trace(mut c, 2, bx, by, bw, bh, 4.0, duty, 0.0, 0.52, 1.4, accent2.with_alpha(0.6))
+        fig_trace(mut c, 2, bx, by, bw, bh, 8.0, duty, 0.0, 0.3, 1.0, dim.with_alpha(0.5))
+    } else if e == 8 {
+        fig_trace(mut c, 2, bx, by, bw, bh, 1.0, 0.5, 0.0, 0.52 + 0.4 * m, 1.4, accent2.with_alpha(0.4))
+        fig_trace(mut c, 1, bx, by, bw, bh, 1.0, 0.0, 0.0, 0.55 + 0.32 * m, 2.0, accent)
+        fig_trace(mut c, 0, bx, by, bw, bh, 2.0, 0.0, 0.0, 0.32, 1.2, accent2.with_alpha(0.45))
+    } else if e == 9 {
+        fig_trace(mut c, 0, bx, by, bw, bh, 1.0, 0.0, 0.0, 0.72, 1.0, dim.with_alpha(0.55))
+        fig_trace(mut c, 5, bx, by, bw, bh, 1.5 + t, h * 2.0, 0.0, 0.82, 2.0, accent)
+    } else if e == 10 {
+        let ratios: [f64; 8] = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0]
+        let ri = std.f64.floor(h * 8.0).to_u64()
+        let ratio = ratios[if ri > 7 { 7 } else { ri }]
+        fig_trace(mut c, 0, bx, by, bw, bh, ratio, 0.0, 0.0, 0.35, 1.2, accent2.with_alpha(0.6))
+        fig_trace(mut c, 4, bx, by, bw, bh, 1.0, 0.15 + t * 4.2, ratio, 0.8, 2.0, accent)
+    } else if e == 11 {
+        // Granular formant: three bands with drifting grains.
+        let bands: [f64; 3] = [0.32, 0.50, 0.68]
+        let b: u64 = 0
+        while b < 3 {
+            let y = by + bh * bands[b]
+            let ink = if b == 1 { accent } else { accent2 }
+            fig_line(mut c, bx, y, bx + bw, y, 1.2, ink.with_alpha(0.3))
+            b += 1
+        }
+        let i: u64 = 0
+        while i < 30 {
+            let seed = hash01(i.to_f64() * 3.7)
+            let x = bx + ((seed + m * 0.35) - std.f64.floor(seed + m * 0.35)) * bw
+            let y = by + bh * (0.2 + hash01(i.to_f64() * 5.1) * 0.62)
+            let len = 2.0 + hash01(i.to_f64() * 1.7) * 5.0
+            let ink = if i % 3 == 0 { accent } else { accent2 }
+            fig_line(mut c, x, y, x + len, y, 2.0, ink.with_alpha((0.35 + 0.5 * hash01(i.to_f64())).to_f32()))
+            i += 1
+        }
+    } else if e == 12 {
+        let count = 4 + std.f64.floor(t * 14.0).to_u64()
+        let step = (bw - 12.0) / count.to_f64()
+        let i: u64 = 0
+        while i < count {
+            let fi = i.to_f64()
+            let v = (1.0 / (fi + 1.0))
+            let shaped = if h < 0.98 { std.f64.pow(v, 1.35 - h * 0.8) } else { v }
+            let mod = 0.45 + 0.55 * std.f64.abs(std.f64.sin(fi * 0.55 + m * 2.4))
+            let hh = (shaped * mod).to_f32()
+            let hv = if hh < 0.0 { 0.0 } else if hh > 1.0 { 1.0 } else { hh.to_f64() }
+            let x = bx + 6.0 + fi * step + step * 0.5
+            let top = by + bh * 0.94 - hv * bh * 0.82
+            fig_line(mut c, x, by + bh * 0.94, x, top, 3.0, accent.with_alpha((0.45 + 0.5 * hv).to_f32()))
+            i += 1
+        }
+    } else if e == 13 {
+        // Real Plaits wavetable: 192 frames of 128 samples, read from the
+        // same generated table the web app and native voicefig use.
+        let data = wavetable_decode()
+        draw_wavetable(mut c, data.view_of(), bx, by, bw, bh, h, t, m, accent, accent2, dim, line)
+    } else if e == 14 {
+        let freqs: [f64; 4] = [1.0, 1.26, 1.5, 2.0]
+        let i: u64 = 0
+        while i < 4 {
+            let y0 = by + bh * (0.16 + i.to_f64() * 0.20)
+            fig_trace(mut c, 0, bx, y0, bw, bh * 0.22, freqs[i] * 2.0, i.to_f64() * 0.5, 0.0, 0.9, 1.4, if i == 3 { accent } else { accent2.with_alpha(0.75) })
+            i += 1
+        }
+    } else if e == 15 {
+        // Speech: three formant peaks above a glottal pulse.
+        let peaks: [f64; 3] = [0.16, 0.32, 0.64]
+        let ybase = by + bh * 0.42
+        let n: u64 = 34
+        let px = bx
+        let py = ybase
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let f = ph
+            let v = 0.0
+            let k: u64 = 0
+            while k < 3 {
+                let wd = 0.05 + t * 0.04 + k.to_f64() * 0.015
+                let pd = (f - peaks[k] + (m - 0.5) * 0.12) / wd
+                v += std.f64.exp(-(pd * pd))
+                k += 1
+            }
+            let vv = if v > 1.0 { 1.0 } else { v }
+            let x = bx + ph * bw
+            let y = ybase - vv * bh * 0.62
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 2.0, accent)
+            }
+            px = x
+            py = y
+            i += 1
+        }
+        fig_trace(mut c, 2, bx, by + bh * 0.72, bw, bh * 0.24, 8.0, 0.14, 0.0, 0.9, 1.2, accent2.with_alpha(0.7))
+    } else if e == 16 {
+        // Swarm: detuned saws beating against each other.
+        let i: u64 = 0
+        while i < 4 {
+            let fi = i.to_f64()
+            let det = (fi / 3.0 - 0.5) * (0.02 + h * 0.16)
+            fig_trace(mut c, 1, bx, by, bw, bh, 1.6 + det, 0.0, 0.0, 0.5, 1.2, accent2.with_alpha((0.25 + fi * 0.12).to_f32()))
+            i += 1
+        }
+        fig_trace(mut c, 0, bx, by, bw, bh, 3.0, 0.0, 0.0, 0.3, 1.4, accent.with_alpha(0.85))
+    } else if e == 17 {
+        // Filtered noise: bins under a moving corner, with the curve on top.
+        let cut = 0.08 + h * 0.84
+        let bins: u64 = 26
+        let i: u64 = 0
+        while i < bins {
+            let f = i.to_f64() / (bins - 1).to_f64()
+            let q = f / if cut < 0.03 { 0.03 } else { cut }
+            let shape = 1.0 / (1.0 + q * q * q * q)
+            let v = hash01(i.to_f64() * 7.0) * shape * (0.65 + 0.35 * t)
+            let x = bx + 4.0 + f * (bw - 8.0)
+            fig_line(mut c, x, by + bh * 0.94, x, by + bh * 0.94 - v * bh * 0.82, 3.0, accent2.with_alpha((0.35 + 0.55 * v).to_f32()))
+            i += 1
+        }
+        fig_trace(mut c, 8, bx, by, bw, bh, 1.0, 0.25, 0.0, 0.85, 1.3, accent)
+    } else if e == 18 {
+        let i: u64 = 0
+        while i < 36 {
+            let fi = i.to_f64()
+            let seed = hash01(fi * 4.3)
+            let x = bx + ((seed + m * 0.25) - std.f64.floor(seed + m * 0.25)) * bw
+            let y = by + hash01(fi * 8.7) * bh
+            let trail = 2.0 + hash01(fi * 3.3) * 12.0 * (0.3 + h)
+            let ink = if i % 4 == 0 { accent } else { accent2 }
+            fig_line(mut c, x - trail, y, x, y, 1.2, ink.with_alpha((0.25 + 0.5 * hash01(fi)).to_f32()))
+            i += 1
+        }
+    } else if e == 19 {
+        // Inharmonic string: modes that do not line up.
+        let n: u64 = 40
+        let px = bx
+        let py = mid
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let v = 0.0
+            let k: u64 = 0
+            while k < 4 {
+                let fi = k.to_f64()
+                let ratio = (fi + 1.0) * (1.0 + fi * 0.02 * (1.0 + t))
+                v += std.f64.sin(ph * TAU * ratio) * std.f64.exp(-fi * 0.5)
+                k += 1
+            }
+            let vv = v * 0.5
+            let x = bx + ph * bw
+            let y = mid - vv * bh * 0.42
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 1.8, accent)
+            }
+            px = x
+            py = y
+            i += 1
+        }
+    } else if e == 20 {
+        let i: u64 = 0
+        while i < 8 {
+            let fi = i.to_f64()
+            let amp = std.f64.pow(0.82, fi) * (0.35 + 0.65 * std.f64.abs(std.f64.sin(fi * 0.9 + h * 2.2)))
+            let x = bx + 10.0 + fi * (bw - 20.0) / 7.0
+            fig_line(mut c, x, by + bh * 0.94, x, by + bh * 0.94 - amp * bh * 0.84, 5.0, accent.with_alpha((0.4 + 0.5 * amp).to_f32()))
+            i += 1
+        }
+        fig_line(mut c, bx, by + bh * 0.94, bx + bw, by + bh * 0.94, 1.0, accent2.with_alpha(0.6))
+    } else if e == 21 {
+        let n: u64 = 40
+        let px = bx
+        let py = mid
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let freq = 1.2 + (1.0 - ph) * 3.5 * (0.4 + d)
+            let env = std.f64.exp(-ph * (2.2 + (1.0 - d) * 2.5))
+            let v = std.f64.sin(ph * TAU * freq) * env * (0.5 + h * 0.5)
+            let x = bx + ph * bw
+            let y = mid - v * bh * 0.44
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 2.0, accent)
+            }
+            px = x
+            py = y
+            i += 1
+        }
+    } else if e == 22 {
+        let n: u64 = 44
+        let px = bx
+        let py = mid
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let env = std.f64.exp(-ph * 3.5)
+            let noise = hash01(std.f64.floor(ph * 110.0)) * 2.0 - 1.0
+            let v = (std.f64.sin(ph * TAU * 5.0) * 0.45 + noise * (0.3 + h * 0.55)) * (0.35 + 0.65 * env)
+            let x = bx + ph * bw
+            let y = mid - v * bh * 0.42
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 1.3, accent)
+            }
+            px = x
+            py = y
+            i += 1
+        }
+    } else if e == 23 {
+        let n: u64 = 44
+        let px = bx
+        let py = mid
+        let i: u64 = 0
+        while i <= n {
+            let ph = i.to_f64() / n.to_f64()
+            let beat = if (ph * 9.0) % 1.0 < 0.22 { 1.0 } else { 0.15 }
+            let metal = std.f64.sin(ph * TAU * 17.0) * 0.35
+            let noise = hash01(std.f64.floor(ph * 140.0)) * 2.0 - 1.0
+            let v = (metal + noise * 0.35) * beat * (0.5 + h * 0.5)
+            let x = bx + ph * bw
+            let y = mid - v * bh * 0.46
+            if i > 0 {
+                fig_line(mut c, px, py, x, y, 1.2, accent)
+            }
+            px = x
+            py = y
+            i += 1
+        }
+    }
+}
+
+/// Draw a native vector figure in the same 256 x 132 box. It samples one
+/// phase cycle of the real shape function (ported in vectorfig.blood) at a
+/// fixed clock and joins the points, like the native XY scope trace.
+pub fn paint_vector_figure(
+    mut c: ui.canvas.Ctx,
+    shape_in: u64,
+    params: Vec<f64>,
+    accent: ui.Color,
+    accent2: ui.Color,
+    dim: ui.Color,
+    line: ui.Color,
+) {
+    let shape = if shape_in > 14 { 14 } else { shape_in }
+    let cx: f64 = 128.0
+    let cy: f64 = 66.0
+    let unit: f64 = 52.0
+    // The native scope shows a crosshair and a scale ring behind the trace.
+    fig_line(mut c, cx, 8.0, cx, 124.0, 1.0, line.with_alpha(0.35))
+    fig_line(mut c, 10.0, cy, 246.0, cy, 1.0, line.with_alpha(0.35))
+    c.arc(fig_pt(cx, cy), unit.to_f32(), 0.0, TAU.to_f32(), ui.canvas.StrokeStyle { width: 1.0, ink: line.with_alpha(0.35) })
+    // Nyquist gets more points as its scan rate rises, still inside the
+    // 256-stroke canvas budget. The preview is one phase cycle at a fixed
+    // clock, not the live audio scope.
+    let steps: u64 = if shape == 3 { darumaz.vectorfig.nyquist_steps(params) } else { 200 }
+    let seconds: f64 = 0.42
+    let drive: f64 = 0.2
+    let first = darumaz.vectorfig.frame(shape, params, 0.0, seconds, drive)
+    let fx = cx + first.0 * unit
+    let fy = cy - first.1 * unit
+    let px = fx
+    let py = fy
+    let i: u64 = 1
+    while i <= steps {
+        let ph = if i == steps { 0.0 } else { i.to_f64() / steps.to_f64() }
+        let f = darumaz.vectorfig.frame(shape, params, ph, seconds, drive)
+        let x = cx + f.0 * unit
+        let y = cy - f.1 * unit
+        fig_line(mut c, px, py, x, y, 1.8, accent)
+        px = x
+        py = y
+        i += 1
+    }
+    c.arc(fig_pt(fx, fy), 2.6, 0.0, TAU.to_f32(), ui.canvas.StrokeStyle { width: 1.2, ink: accent2 })
+}
+
+// ---- tests -----------------------------------------------------------------
+
+test "engine tags and readouts cover all twenty-four engines" {
+    assert engine_count() == 24
+    assert engine_short(0) == "VA VCF"
+    assert engine_short(13) == "WAVETABLE"
+    assert engine_short(23) == "HI-HAT"
+    assert engine_short(99) == "VA VCF"
+    assert voice_readout(0, 0.5, 0.25, 0.0, 0.5) == "CUTOFF 50% · RES 25%"
+    assert voice_readout(2, 0.0, 0.0, 0.0, 0.0) == "BANK A · 6 OPS"
+    assert voice_readout(8, 0.0, 0.0, 0.66, 0.0) == "66% SQUARE"
+    assert voice_readout(10, 0.5, 0.4, 0.0, 0.0) == "RATIO 2.5 · INDEX 40%"
+    assert voice_readout(10, 0.2, 0.4, 0.0, 0.0) == "RATIO 1.0 · INDEX 40%"
+    assert voice_readout(12, 0.0, 0.25, 0.0, 0.0) == "PARTIALS 9"
+    assert voice_readout(14, 0.0, 0.0, 0.0, 0.0) == "CHORD MAJOR"
+    assert voice_readout(14, 0.2, 0.0, 0.0, 0.0) == "CHORD MINOR"
+    assert voice_readout(15, 0.0, 0.0, 0.3, 0.0) == "VOWEL E"
+    assert voice_readout(20, 0.0, 0.0, 0.0, 0.7) == "MODES 8 · DECAY 70%"
+    assert voice_readout(21, 0.5, 0.0, 0.0, 0.25) == "PITCH 50% · DECAY 25%"
+    assert voice_readout(23, 0.9, 0.0, 0.0, 0.0) == "METAL 90%"
+    assert voice_readout(99, 0.0, 0.0, 0.0, 0.0) == ""
+}
+
+test "every engine and vector figure draws inside the canvas stroke budget" {
+    let ink = ui.Color.from_rgb(0xff5020u32, 1.0)
+    let ink2 = ui.Color.from_rgb(0x40a0ffu32, 1.0)
+    let dim = ui.Color.from_rgb(0x808080u32, 1.0)
+    let line = ui.Color.from_rgb(0x404040u32, 1.0)
+    let e: u64 = 0
+    while e < engine_count() {
+        let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, FIG_W, FIG_H), 0u64)
+        paint_engine_figure(mut c, e, 0.5, 0.4, 0.66, 0.5, ink, ink2, dim, line)
+        assert ui.canvas.Ctx.len(c) > 2
+        assert ui.canvas.Ctx.len(c) <= ui.canvas.CTX_STROKES
+        assert ui.canvas.Ctx.dropped(c) == 0
+        e += 1
+    }
+    let s: u64 = 0
+    while s < darumaz.vector.shape_count() {
+        let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, FIG_W, FIG_H), 0u64)
+        paint_vector_figure(mut c, s, darumaz.vector.defaults(s), ink, ink2, dim, line)
+        assert ui.canvas.Ctx.len(c) > 2
+        assert ui.canvas.Ctx.len(c) <= ui.canvas.CTX_STROKES
+        assert ui.canvas.Ctx.dropped(c) == 0
+        s += 1
+    }
+    // Nyquist at its fastest legal scan still fits the stroke budget.
+    let ny = darumaz.vector.defaults(3)
+    ny[0] = 100.0
+    ny[1] = 100.0
+    let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, FIG_W, FIG_H), 0u64)
+    paint_vector_figure(mut c, 3, ny, ink, ink2, dim, line)
+    assert ui.canvas.Ctx.len(c) <= ui.canvas.CTX_STROKES
+    assert ui.canvas.Ctx.dropped(c) == 0
+}
+
+test "wavetable frames come from the real Plaits table" {
+    let data = wavetable_decode()
+    assert data.len() == 49152
+    let s0 = wave_at(data.view_of(), 0, 0.0)
+    assert std.f64.abs(s0 - (-0.6273193359375)) < 0.00001
+    let s17 = wave_at(data.view_of(), 17, 0.31)
+    assert std.f64.abs(s17 - (-0.032070048828125)) < 0.00001
+    let s191 = wave_at(data.view_of(), 191, 0.875)
+    assert std.f64.abs(s191 - 0.243621826171875) < 0.00001
+    let r0 = read_wave(data.view_of(), 0, 2.0, 4.0, 0.6)
+    assert std.f64.abs(r0 - 0.025244384765625) < 0.00001
+    let r3 = read_wave(data.view_of(), 3, 2.0, 4.0, 0.6)
+    assert std.f64.abs(r3 - 0.11984375000000003) < 0.00001
+    let banks = wavetable_bank_pair(0.6)
+    assert banks.0 == 3 && banks.1 == 2
+    let combined = wavetable_value(data.view_of(), 0, 3, 0.5, 2.0, 4.0, 0.6)
+    assert std.f64.abs(combined - (r0 + r3) * 0.5) < 0.00001
+}
+
+test "wavetable readout folds above bank C and footer rounds percentages" {
+    assert wavetable_readout(0.0, 0.0) == "BANK A · ROW 1/8"
+    assert wavetable_readout(0.5, 0.5) == "BANK D · ROW 5/8"
+    // HARMONICS 1.0 folds back from D to B and then to A.
+    assert wavetable_readout(1.0, 1.0) == "BANK B–A · ROW 8/8"
+    assert engine_footer(0.5, 0.0, 0.66) == "H 50% · T 0% · M 66%"
+    assert scan_axes(0.25, 0.0) == (25, 100)
+    assert scan_axes(1.0, 1.0) == (100, 0)
+    assert scan_axes(-2.0, 5.0) == (0, 0)
+    assert scan_axes(0.004, 0.996) == (0, 0)
+}

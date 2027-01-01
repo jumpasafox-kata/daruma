@@ -1,1 +1,1 @@
-Microtonal tracker sequencer with any-EDO tuning. This listing has the 0.3.1 macOS DMG and 0.3.1 source archive. Latest macOS, Windows and Linux builds: https://github.com/jumpasafox-kata/daruma/releases
+Daruma Trifecta 0.5.0: a free microtonal tracker in three apps. Daruma Tauri is the complete edition; Daruma Rusty (Rust) and Daruma B-type (Blood) are experimental. https://github.com/jumpasafox-kata/daruma/releases

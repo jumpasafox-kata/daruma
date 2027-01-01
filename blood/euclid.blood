@@ -1,0 +1,358 @@
+/// Euclidean rhythms and polyrhythms for Daruma B-type, ported from `src/euclid.ts`.
+/// Bjorklund's algorithm spreads `pulses` onsets over `steps` as evenly as it
+/// can: E(3,8) is x..x..x., E(5,8) is x.x.x.xx. Lines with different steps
+/// over the same rows make a polyrhythm.
+namespace darumaz.euclid
+
+/// One Euclidean line in the rhythm editor.
+pub struct EuclidLine {
+    pub track: u64
+    pub pulses: u64
+    pub steps: u64
+    /// Shifts the figure later by this many steps (may be negative).
+    pub rotate: i64
+    /// Degree written on every onset.
+    pub note: f64
+    /// Cell volume 1..=64 written on every onset.
+    pub vol: f64
+}
+
+fn clamp_u64(v: i64, lo: i64, hi: i64) -> u64 {
+    let c = if v < lo { lo } else if v > hi { hi } else { v }
+    c.to_u64()
+}
+
+fn append_bools(mut out: Vec<bool>, part: Vec<bool>) {
+    let i: u64 = 0
+    while i < part.len() {
+        out.push(part.get_cloned(i) ?? false)
+        i += 1
+    }
+}
+
+/// Recursive Bjorklund builder: -2 is an onset, -1 a rest, levels >= 0 are
+/// the grouped fragments. Returns the built flags in group order.
+fn bjork_build(lvl: i64, counts: Vec<u64>, rems: Vec<u64>) -> Vec<bool> {
+    let out = Vec.new<bool>()
+    if lvl == -1 {
+        out.push(false)
+        return out
+    }
+    if lvl == -2 {
+        out.push(true)
+        return out
+    }
+    if lvl < 0 {
+        return out
+    }
+    let c = counts.get_cloned(lvl.to_u64()) ?? 0
+    let mut_i: u64 = 0
+    while mut_i < c {
+        let part = bjork_build(lvl - 1, counts.clone(), rems.clone())
+        append_bools(mut out, part)
+        mut_i += 1
+    }
+    let rem = rems.get_cloned(lvl.to_u64()) ?? 0
+    if rem != 0 {
+        let part = bjork_build(lvl - 2, counts.clone(), rems.clone())
+        append_bools(mut out, part)
+    }
+    out
+}
+
+/// One flag per step, true where an onset sits. `rotation` moves the whole
+/// figure later by that many steps, wrapping around the figure length.
+pub fn euclid_mask(pulses: u64, steps: u64, rotation: i64) -> Vec<bool> {
+    let n = clamp_u64(steps.to_i64(), 1, 4096).to_i64()
+    let k = clamp_u64(pulses.to_i64(), 0, n).to_i64()
+    let out = Vec.new<bool>()
+    if k == 0 {
+        let i: u64 = 0
+        while i < n.to_u64() {
+            out.push(false)
+            i += 1
+        }
+        return out
+    }
+    if k == n {
+        let i: u64 = 0
+        while i < n.to_u64() {
+            out.push(true)
+            i += 1
+        }
+        return out
+    }
+    let divisor = n - k
+    let counts = Vec.new<u64>()
+    let rems = Vec.new<u64>()
+    rems.push(k.to_u64())
+    let level: i64 = 0
+    while true {
+        let cur_rem = rems.get_cloned(level.to_u64()) ?? 1
+        if cur_rem < 1 {
+            break
+        }
+        counts.push((divisor / cur_rem.to_i64()).to_u64())
+        rems.push((divisor % cur_rem.to_i64()).to_u64())
+        divisor = cur_rem.to_i64()
+        level += 1
+        if (rems.get_cloned(level.to_u64()) ?? 0) <= 1 {
+            break
+        }
+    }
+    counts.push(divisor.to_u64())
+    let built = bjork_build(level, counts, rems)
+    // The groups start with a rest; rotate to the first onset.
+    let first: i64 = -1
+    let bi: u64 = 0
+    while bi < built.len() {
+        let flag = built.get_cloned(bi) ?? false
+        if flag && first < 0 {
+            first = bi.to_i64()
+        }
+        bi += 1
+    }
+    let rotated = Vec.new<bool>()
+    let start = if first < 0 { 0 } else { first.to_u64() }
+    let len_b = built.len()
+    let j: u64 = start
+    while j < len_b {
+        rotated.push(built.get_cloned(j) ?? false)
+        j += 1
+    }
+    let j2: u64 = 0
+    while j2 < start {
+        rotated.push(built.get_cloned(j2) ?? false)
+        j2 += 1
+    }
+    let i2: u64 = 0
+    while i2 < n.to_u64() {
+        if i2 < rotated.len() {
+            out.push(rotated.get_cloned(i2) ?? false)
+        } else {
+            out.push(false)
+        }
+        i2 += 1
+    }
+    let n_i = n
+    let r = (((rotation % n_i) + n_i) % n_i).to_u64()
+    if r == 0 {
+        return out
+    }
+    let shifted = Vec.new<bool>()
+    let s: u64 = 0
+    while s < out.len() {
+        let raw = s.to_i64() - r.to_i64() + n_i
+        let idx = (raw % n_i).to_u64()
+        shifted.push(out.get_cloned(idx) ?? false)
+        s += 1
+    }
+    shifted
+}
+
+/// The pattern rows a rhythm lands on, repeating `steps` from the top.
+pub fn euclid_rows(pulses: u64, steps: u64, rotation: i64, rows: u64) -> Vec<u64> {
+    let length = clamp_u64(rows.to_i64(), 1, 4096)
+    let n = clamp_u64(steps.to_i64(), 1, 4096)
+    let mask = euclid_mask(pulses, n, rotation)
+    let out = Vec.new<u64>()
+    let row: u64 = 0
+    while row < length {
+        let idx = row % n
+        if mask.get_cloned(idx) ?? false {
+            out.push(row)
+        }
+        row += 1
+    }
+    out
+}
+
+/// A preview line, one character per step: an onset is a filled dot and a
+/// rest is a middle dot.
+pub fn rhythm_text(mask: Vec<bool>, limit: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < mask.len() && i < limit {
+        if mask.get_cloned(i) ?? false {
+            out.push("●")
+        } else {
+            out.push("·")
+        }
+        i += 1
+    }
+    out
+}
+
+/// Fill one pattern from Euclidean lines. Each line replaces the notes on its
+/// own track: onsets get the line's pitch, instrument and velocity, every
+/// other row on that track loses its note (an effect command stays). A second
+/// line on the same track is ignored, and other tracks are never touched.
+/// Returns the song; out-of-range patterns or tracks are skipped.
+pub fn fill_pattern(s: darumaz.song.Song, p: u64, lines: Vec<EuclidLine>) -> darumaz.song.Song {
+    let out = s.clone()
+    if p >= out.patterns.len() {
+        return out
+    }
+    let pat = out.patterns.get_cloned(p) ?? out.patterns[0].clone()
+    let rows = pat.rows.clone()
+    let used = Vec.new<u64>()
+    let li: u64 = 0
+    while li < lines.len() {
+        let line = lines.get_cloned(li) ?? lines[0].clone()
+        let dup = false
+        let u: u64 = 0
+        while u < used.len() {
+            if (used.get_cloned(u) ?? 0) == line.track {
+                dup = true
+            }
+            u += 1
+        }
+        if !dup && line.track < out.tracks.len() && rows.len() > 0 && line.track < (rows.get_cloned(0) ?? Vec.new<darumaz.song.Cell>()).len() {
+            used.push(line.track)
+            let tr = out.tracks.get_cloned(line.track) ?? out.tracks[0].clone()
+            let inst: u64 = if tr.inst is .Some(i) {
+                if i < out.instruments.len() { i } else { 0 }
+            } else {
+                let first = darumaz.song.cell_at(out.clone(), p, 0, line.track)
+                if first.inst is .Some(i) {
+                    if i < out.instruments.len() { i } else { 0 }
+                } else { 0 }
+            }
+            let mask = euclid_mask(line.pulses, line.steps, line.rotate)
+            let vol = if line.vol < 0.0 { 0.0 } else if line.vol > 64.0 { 64.0 } else { line.vol }
+            let r: u64 = 0
+            while r < rows.len() {
+                let line_cells = rows.get_cloned(r) ?? Vec.new<darumaz.song.Cell>()
+                if line.track < line_cells.len() {
+                    let cell = line_cells.get_cloned(line.track) ?? darumaz.song.empty_cell()
+                    let on = mask.get_cloned(r % mask.len()) ?? false
+                    if on {
+                        cell.note = .Some(line.note)
+                        cell.chord = Vec.new<f64>()
+                        cell.inst = .Some(inst)
+                        cell.vol = .Some(vol)
+                    } else if cell.note is .Some(_) {
+                        cell.note = .None
+                    }
+                    line_cells[line.track] = cell
+                    rows[r] = line_cells
+                }
+                r += 1
+            }
+        }
+        li += 1
+    }
+    out.patterns[p] = darumaz.song.Pattern { name: pat.name.clone(), lines: pat.lines, rows: rows }
+    out
+}
+
+/// Seed lines for the first tracks of a song: a polyrhythm of 5 over 8, 3
+/// over 8 and 7 over 16, at pitches spread around the root.
+pub fn seed_lines(tracks: u64, root: f64, divisions: u64) -> Vec<EuclidLine> {
+    let out = Vec.new<EuclidLine>()
+    let oct = divisions.to_f64()
+    let i: u64 = 0
+    while i < tracks && i < 8 {
+        if i == 0 {
+            out.push(EuclidLine { track: 0, pulses: 5, steps: 8, rotate: 0, note: root - oct, vol: 51.0 })
+        } else if i == 1 {
+            out.push(EuclidLine { track: 1, pulses: 3, steps: 8, rotate: 0, note: root, vol: 51.0 })
+        } else if i == 2 {
+            out.push(EuclidLine { track: 2, pulses: 7, steps: 16, rotate: 0, note: root + oct * 0.5, vol: 51.0 })
+        } else {
+            out.push(EuclidLine { track: i, pulses: 2, steps: 8, rotate: 0, note: root - oct, vol: 51.0 })
+        }
+        i += 1
+    }
+    out
+}
+
+// ---- tests -----------------------------------------------------------------
+
+test "euclid mask matches the classic aksak rhythms" {
+    let e38 = euclid_mask(3, 8, 0)
+    assert e38.len() == 8
+    assert e38 == [true, false, false, true, false, false, true, false]
+    let e58 = euclid_mask(5, 8, 0)
+    assert e58.len() == 8
+    assert e58 == [true, false, true, true, false, true, true, false]
+    assert rhythm_text(e58.clone(), 8) == "●·●●·●●·"
+    let e0 = euclid_mask(0, 4, 0)
+    assert e0 == [false, false, false, false]
+    let efull = euclid_mask(4, 4, 0)
+    assert efull == [true, true, true, true]
+    // Rotation wraps later by that many steps.
+    let rot = euclid_mask(3, 8, 1)
+    assert rot == [false, true, false, false, true, false, false, true]
+    let back = euclid_mask(3, 8, -1)
+    assert back == [false, false, true, false, false, true, false, true]
+    let same = euclid_mask(3, 8, 8)
+    assert same == e38
+    // Steps and pulses are clamped to safe ranges.
+    assert euclid_mask(99, 0, 0).len() == 1
+    assert euclid_mask(99, 5, 0) == [true, true, true, true, true]
+}
+
+test "euclid rows repeat over the pattern height" {
+    let rows = euclid_rows(3, 8, 0, 16)
+    assert rows == [0, 3, 6, 8, 11, 14]
+    let short = euclid_rows(5, 8, 0, 4)
+    assert short == [0, 2, 3]
+    let none = euclid_rows(0, 8, 0, 16)
+    assert none.len() == 0
+}
+
+test "fill pattern writes onsets and clears off rows on its track only" {
+    let s = darumaz.song.demo(12)
+    let lines = Vec.new<EuclidLine>()
+    lines.push(EuclidLine { track: 1, pulses: 3, steps: 8, rotate: 0, note: 60.0, vol: 40.0 })
+    lines.push(EuclidLine { track: 1, pulses: 5, steps: 8, rotate: 0, note: 70.0, vol: 20.0 })
+    // Track 0 and 2 keep their notes; track 1 is replaced.
+    let before0 = darumaz.song.cell_at(s.clone(), 0, 0, 0)
+    let before2 = darumaz.song.cell_at(s.clone(), 0, 0, 2)
+    let out = fill_pattern(s.clone(), 0, lines)
+    let c0 = darumaz.song.cell_at(out.clone(), 0, 0, 1)
+    assert c0.note == .Some(60.0)
+    assert c0.chord.len() == 0
+    assert c0.vol == .Some(40.0)
+    assert c0.inst == .Some(1)
+    let c3 = darumaz.song.cell_at(out.clone(), 0, 3, 1)
+    assert c3.note == .Some(60.0)
+    // Had a chord at row 8; now it is an onset with the note and no chord.
+    let c8 = darumaz.song.cell_at(out.clone(), 0, 8, 1)
+    assert c8.note == .Some(60.0)
+    assert c8.chord.len() == 0
+    let c1 = darumaz.song.cell_at(out.clone(), 0, 1, 1)
+    assert c1.note == .None
+    assert darumaz.song.cell_at(out.clone(), 0, 0, 0).note == before0.note
+    assert darumaz.song.cell_at(out.clone(), 0, 0, 2).note == before2.note
+    // A second fill replaces all onsets cleanly.
+    let single = Vec.new<EuclidLine>()
+    single.push(EuclidLine { track: 1, pulses: 1, steps: 8, rotate: 0, note: 48.0, vol: 64.0 })
+    let again = fill_pattern(out.clone(), 0, single.clone())
+    let a0 = darumaz.song.cell_at(again.clone(), 0, 0, 1)
+    assert a0.note == .Some(48.0)
+    assert a0.chord.len() == 0
+    assert darumaz.song.cell_at(again.clone(), 0, 3, 1).note == .None
+    assert darumaz.song.cell_at(again.clone(), 0, 8, 1).note == .Some(48.0)
+    assert darumaz.song.cell_at(again.clone(), 0, 9, 1).note == .None
+    // Out-of-range pattern or track does nothing.
+    let unchanged = fill_pattern(s.clone(), 9, lines.clone())
+    assert unchanged.patterns.len() == s.patterns.len()
+    let bad_lines = Vec.new<EuclidLine>()
+    bad_lines.push(EuclidLine { track: 99, pulses: 3, steps: 8, rotate: 0, note: 60.0, vol: 40.0 })
+    let bad_track = fill_pattern(s, 0, bad_lines)
+    assert bad_track.patterns[0].rows[0].len() == 3
+}
+
+test "seed lines give a polyrhythm for the first tracks" {
+    let seed = seed_lines(3, 48.0, 12)
+    assert seed.len() == 3
+    assert seed[0].pulses == 5 && seed[0].steps == 8
+    assert seed[1].pulses == 3 && seed[1].steps == 8
+    assert seed[2].pulses == 7 && seed[2].steps == 16
+    assert seed[0].note == 36.0
+    assert seed[1].note == 48.0
+    assert seed[2].note == 54.0
+    assert seed_lines(0, 48.0, 12).len() == 0
+}

@@ -3,7 +3,7 @@
   "app": {
     "windows": [
       {
-        "title": "Daruma",
+        "title": "Daruma Tauri",
         "url": "index.html?host=127.0.0.1:8767",
         "width": 1480,
         "height": 920,

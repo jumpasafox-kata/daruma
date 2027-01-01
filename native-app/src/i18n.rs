@@ -231,6 +231,8 @@ const EXTRA: &[(&str, [&str; 5])] = &[
     ("No controller open. Connect a MIDI keyboard; the host picks it up in a few seconds.", ["Контроллер не открыт. Подключите MIDI-клавиатуру; хост найдёт её через несколько секунд.", "未打开控制器。请连接 MIDI 键盘，宿主会在几秒内识别。", "Ningún controlador abierto. Conecta un teclado MIDI; el host lo detecta en unos segundos.", "Aucun contrôleur ouvert. Connectez un clavier MIDI ; l’hôte le détecte en quelques secondes.", "لا توجد وحدة تحكم مفتوحة. صل لوحة مفاتيح MIDI وسيتعرّف عليها المضيف خلال ثوانٍ."]),
     ("Incoming notes play the current instrument and write at the cursor while EDIT is armed. Arm MIDI REC and Play to record a take.", ["Входящие ноты играют текущим инструментом и пишутся в курсор при включённом EDIT. Включите MIDI REC и Play для записи тейка.", "传入音符会演奏当前乐器，并在 EDIT 启用时写入光标处。启用 MIDI REC 和 Play 可录制片段。", "Las notas entrantes tocan el instrumento actual y escriben en el cursor con EDIT activo. Arma MIDI REC y Play para grabar una toma.", "Les notes reçues jouent l’instrument courant et s’écrivent au curseur quand EDIT est actif. Armez MIDI REC et Play pour enregistrer une prise.", "تعزف النوتات الواردة الآلة الحالية وتُكتب عند المؤشر عند تفعيل EDIT. جهّز MIDI REC وPlay لتسجيل لقطة."]),
     ("Services", ["Службы", "服务", "Servicios", "Services", "الخدمات"]),
+    ("About Daruma Rusty", ["О Daruma Rusty", "关于 Daruma Rusty", "Acerca de Daruma Rusty", "À propos de Daruma Rusty", "حول Daruma Rusty"]),
+    ("Quit Daruma Rusty", ["Завершить Daruma Rusty", "退出 Daruma Rusty", "Salir de Daruma Rusty", "Quitter Daruma Rusty", "إنهاء Daruma Rusty"]),
     ("Copy", ["Копировать", "复制", "Copiar", "Copier", "نسخ"]),
     ("Paste", ["Вставить", "粘贴", "Pegar", "Coller", "لصق"]),
     ("Select All", ["Выбрать все", "全选", "Seleccionar todo", "Tout sélectionner", "تحديد الكل"]),
@@ -523,8 +525,8 @@ mod tests {
     fn menu_labels_have_all_translations() {
         let keys = [
             "File", "Edit", "View", "Pattern", "Song", "Instrument", "Window", "Help",
-            "About Daruma", "Services", "Hide", "Hide Others", "Show All", "Quit Daruma",
-            "New Project", "Open…", "Save", "Save As…", "Close Window", "Undo", "Redo",
+            "About Daruma Rusty", "Services", "Hide", "Hide Others", "Show All", "Quit Daruma Rusty",
+            "New", "Open…", "Save", "Save As…", "Close Window", "Undo", "Redo",
             "Cut", "Copy", "Paste", "Select All", "Clear Lane…", "Preferences…",
             "Piano Scroll", "Arranger", "Mixer", "Studio", "Start Screen", "Language",
             "Chordomat", "Chord Library…", "New Pattern", "Duplicate Pattern",

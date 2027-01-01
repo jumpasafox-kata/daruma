@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Daruma — microtonal tracker</title>
+    <title>Daruma Tauri — microtonal tracker</title>
   </head>
   <body>
     <!-- Launch splash: the closed doll beneath, the idle art wiped down over the
          first eye. CSS owns the 3.33 s life; main.ts adds click-to-skip. -->
-    <div id="launch-splash" role="status" aria-label="Daruma is starting">
+    <div id="launch-splash" role="status" aria-label="Daruma Tauri is starting">
       <div class="splash-inner" aria-hidden="true">
         <div class="splash-face">
           <img class="splash-state" src="/daruma-closed.svg" alt="" draggable="false" />
           <img class="splash-state splash-eye" src="/daruma-idle.svg" alt="" draggable="false" />
         </div>
         <div class="splash-copy">
-          <div class="splash-wordmark">DARUMA<span>TRACKER</span></div>
+          <div class="splash-wordmark">DARUMA<span>TAURI</span></div>
           <div class="splash-hint">click to begin</div>
         </div>
       </div>
@@ -26,7 +26,7 @@
         <div id="titlebar">
           <div class="brand">
             <img id="mascot" class="mascot" alt="Daruma Bot" />
-            <span class="brand-text"><span class="brand-name">DARUMA</span><span class="brand-sub">Native tracker</span></span>
+            <span class="brand-text"><span class="brand-name">DARUMA TAURI</span><span class="brand-sub">Microtonal tracker</span></span>
           </div>
           <div class="project-id" data-tauri-drag-region="deep">
             <span id="project-title" class="project-title">Untitled</span>
@@ -180,17 +180,15 @@
             <button id="btn-clear-pattern" class="tb-btn pattern-only" title="Clear every note, instrument, volume and effect on the cursor track (asks first; ⌘Z undoes it)">Clear lane</button>
             <button id="btn-pat-oct-down" class="tb-btn pattern-only" title="Transpose the whole pattern down one octave">- Oct</button>
             <button id="btn-pat-oct-up" class="tb-btn pattern-only" title="Transpose the whole pattern up one octave">+ Oct</button>
-            <button id="btn-chord" class="tb-btn pattern-only chord-btn with-icon" title="Chordomat (⌘K) — every shape drawn as its Lissajous signature; clicking a shape writes the whole chord on the selected track. Hold selected keys in Snail Keys and Return writes the held chord.">
+            <button id="btn-fx-picker" class="tb-btn pattern-only" title="Open the FX picker for the cursor cell — choose a command, set its value, and insert it; F1 in the FX column opens the reference">FX…</button>
+            <button id="btn-chord" class="tb-btn pattern-only chord-btn icon-only with-icon" aria-label="Chordomat" title="Chordomat (⌘K) — every shape drawn as its Lissajous signature; clicking a shape writes the whole chord on the selected track. Hold selected keys in Snail Keys and Return writes the held chord.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12 L14.7 13.8 L17.2 15.6 L19.1 17.2 L20.4 18.5 L20.8 19.6 L20.4 20.4 L19.1 20.8 L17.2 20.8 L14.7 20.4 L12 19.6 L9.3 18.5 L6.8 17.2 L4.9 15.6 L3.6 13.8 L3.2 12 L3.6 10.2 L4.9 8.4 L6.8 6.8 L9.3 5.5 L12 4.4 L14.7 3.6 L17.2 3.2 L19.1 3.2 L20.4 3.6 L20.8 4.4 L20.4 5.5 L19.1 6.8 L17.2 8.4 L14.7 10.2 L12 12 L9.3 13.8 L6.8 15.6 L4.9 17.2 L3.6 18.5 L3.2 19.6 L3.6 20.4 L4.9 20.8 L6.8 20.8 L9.3 20.4 L12 19.6 L14.7 18.5 L17.2 17.2 L19.1 15.6 L20.4 13.8 L20.8 12 L20.4 10.2 L19.1 8.4 L17.2 6.8 L14.7 5.5 L12 4.4 L9.3 3.6 L6.8 3.2 L4.9 3.2 L3.6 3.6 L3.2 4.4 L3.6 5.5 L4.9 6.8 L6.8 8.4 L9.3 10.2 L12 12"/></svg>
-              <span class="tb-label">Chordomat</span>
             </button>
-            <button id="btn-spiral" class="tb-btn pattern-only with-icon" title="Snail Keys (⌘J) — one piano key per degree of the tuning, wound an octave to a turn. Rest on keys to hear them, click to write, or hold up to four keys to build a chord, see its signature, and press Return to commit it at the cursor.">
+            <button id="btn-spiral" class="tb-btn pattern-only icon-only with-icon" aria-label="Snail Keys" title="Snail Keys (⌘J) — one piano key per degree of the tuning, wound an octave to a turn. Rest on keys to hear them, click to write, or hold up to four keys to build a chord, see its signature, and press Return to commit it at the cursor.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10.5 L12.4 10.4 L12.8 10.4 L13.2 10.6 L13.6 10.8 L13.9 11.1 L14.2 11.6 L14.4 12.1 L14.4 12.7 L14.3 13.3 L14.1 13.9 L13.7 14.4 L13.1 14.8 L12.5 15.1 L11.7 15.3 L10.9 15.2 L10.2 15 L9.4 14.6 L8.8 14 L8.3 13.3 L8 12.4 L7.9 11.5 L8 10.5 L8.3 9.6 L8.9 8.7 L9.7 8 L10.6 7.4 L11.7 7.1 L12.8 7 L14 7.2 L15.1 7.7 L16.1 8.5 L16.9 9.4 L17.5 10.6 L17.8 11.9 L17.8 13.2 L17.5 14.6 L16.8 15.8 L15.9 16.9 L14.7 17.8 L13.4 18.4 L11.9 18.7 L10.3 18.6 L8.8 18.2 L7.4 17.4 L6.2 16.2 L5.2 14.8 L4.7 13.2 L4.4 11.5 L4.6 9.8 L5.2 8.1 L6.2 6.6 L7.5 5.3 L9.1 4.3 L11 3.7 L12.9 3.6 L14.8 3.9 L16.7 4.6 L18.3 5.8 L19.7 7.4 L20.7 9.2"/><circle cx="12" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="20.7" cy="9.2" r="1.9" fill="currentColor" stroke="none"/></svg>
-              <span class="tb-label">Snail Keys</span>
             </button>
-            <button id="btn-piano" class="tb-btn pattern-only with-icon" title="Piano Keys (⌘I) — on-screen piano keys for the loaded tuning: play with the mouse or the computer keys, Repeat, Hold, Sustain, Velocity and Velocity Variation, and record held notes at the playhead.">
+            <button id="btn-piano" class="tb-btn pattern-only icon-only with-icon" aria-label="Piano Keys" title="Piano Keys (⌘I) — on-screen piano keys for the loaded tuning: play with the mouse or the computer keys, Repeat, Hold, Sustain, Velocity and Velocity Variation, and record held notes at the playhead.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M7.5 5 V19 M12 5 V19 M16.5 5 V19"/><path d="M6 5 H9 V11 H6 Z M10.5 5 H13.5 V11 H10.5 Z M15 5 H18 V11 H15 Z" fill="currentColor" stroke="none"/></svg>
-              <span class="tb-label">Piano Keys</span>
             </button>
             <button id="btn-generate" class="tb-btn pattern-only with-icon" title="PolyMetatron (⌘G) — seeded six-voice minimal techno, Euclidean polymeter, Fibonacci evolution, intro and breakbeats. Each vertex is one of the six voices.">
               <svg class="tb-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 L18.93 8 L18.93 16 L12 20 L5.07 16 L5.07 8 Z"/><circle cx="12" cy="4" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="18.93" cy="8" r="1.75"/><circle cx="18.93" cy="16" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="12" cy="20" r="1.75"/><circle cx="5.07" cy="16" r="2" fill="currentColor" stroke="none"/><circle class="tb-node" cx="5.07" cy="8" r="1.75"/></svg>
@@ -387,7 +385,7 @@
         <h2>Plugin parameters <span id="param-title" class="dim"></span></h2>
         <p class="hint">
           Some editors can only be drawn by an Intel build (Intel-only AUs on Apple silicon are).
-          In the desktop app, Daruma restarts its audio host under Rosetta for those, and the
+          In Daruma Tauri, the audio host restarts under Rosetta for those, and the
           editor opens in its own window. This sheet is the fallback when that is not available —
           in a browser, on a Mac without Rosetta, for a plugin with no Intel slice, or for an editor
           whose window still cannot be drawn: everything the plugin publishes as a parameter can be
@@ -492,7 +490,7 @@
     <div id="help-modal" class="modal hidden">
       <div class="modal-box">
         <button id="btn-help-close" class="modal-close">×</button>
-        <h2 data-help="0">Daruma — keys</h2>
+        <h2 data-help="0">Daruma Tauri — keys</h2>
         <div id="keymap" class="keymap" role="group" aria-label="Computer keyboard note map"></div>
         <div class="preset-row keymap-open-row"><button id="btn-open-keymaps" class="preset" type="button">Keyboard maps: Mac / PC</button></div>
         <div class="chips" data-help="1">
@@ -662,23 +660,11 @@
           </div>
           <div class="help-col">
             <h3 data-help="28">Effects (FX column)</h3>
-            <p data-help="29"><code>0xy</code> arpeggio +x/+y degrees</p>
-            <p data-help="30"><code>1xx</code> pitch slide up (¢/tick)</p>
-            <p data-help="31"><code>2xx</code> pitch slide down (¢/tick)</p>
-            <p data-help="32"><code>3xx</code> portamento (xx ticks)</p>
-            <p data-help="33"><code>4xy</code> vibrato speed x, depth y</p>
-            <p data-help="34"><code>5xy</code> volume slide up x / down y</p>
-            <p data-help="35"><code>6xx</code> panning (00–FF) · <code>7xx</code> sample end · <code>8xx</code> loop start · <code>9xx</code> sample start · <code>Dxx</code> loop end</p>
-            <p data-help="36"><code>Axx</code> volume, 00–40 = 0–100% and 41–80 = 100–200% · <code>Exx</code> detune ±cents</p>
-            <p data-help="37"><code>Bxx</code> jump order · <code>Cxx</code> break row</p>
-            <p data-help="38"><code>Fxx</code> set speed / tempo</p>
-            <p data-help="39"><code>Gxx</code> low-pass · <code>Hxx</code> high-pass · <code>Ixx</code> band-pass at a cutoff (20 Hz–20 kHz)</p>
-            <p data-help="40"><code>Jxx</code> drive · <code>Lxx</code> fade out over xx ticks (0 = one row)</p>
-            <p data-help="41">The value effects — the slides, vibrato, the volume slide, pan, volume, detune, G–J and L — hold until the next note on the track; the next note ends them. New songs hold them; the Song panel’s <b>Hold step effects</b> switch turns the rule on for an older song, and Undo turns it back.</p>
-            <h3 data-help="42">Columns</h3>
-            <p data-help="43">Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
-            <h3 data-help="44">Instruments</h3>
-            <p data-help="45">
+            <p data-help="29">Press <kbd>F1</kbd> in the FX column, double-click an FX cell, or open <b>Guide → FX</b> for the searchable command reference, value controls, timings and examples. The picker writes one effect at the cursor; the FX column still accepts typed codes.</p>
+            <h3 data-help="30">Columns</h3>
+            <p data-help="31">Note · Instrument (hex) · Volume (hex, 40 = full) · FX</p>
+            <h3 data-help="32">Instruments</h3>
+            <p data-help="33">
               The panel along the bottom lists every instrument, and beside it the selected
               instrument's <b>device chain</b>: the <em>Sound</em> device first — the internal synth or a
               hosted plugin — then the effects. <em>+ effect</em> adds one, the arrows in a device's head
@@ -700,7 +686,7 @@
               master level. Each channel keeps its own clock <em>Div</em> and pattern <em>Length</em> as well) and <b>Scopes</b>
               (waveform, sonogram, L/R figure). <b>Sidechain</b> ducks this instrument from another channel, a return or the master, and <b>Lissajous</b> is a colour-grid XY figure with its own presets and drawing modes. A device chain is saved with the song.
             </p>
-            <p data-help="46">
+            <p data-help="34">
               An internal instrument's voice is the <b>Voice</b> device beside the Sound device. Its
               <em>Model</em> row picks one of Mutable Instruments' Plaits engines — twenty-four of them,
               from the classic waveforms through the six-operator FM banks to the drum models — or a
@@ -720,7 +706,7 @@
               keeps the voice its waveform name implied: the Voice card says so, and the first control
               you touch stores the voice with the song.
             </p>
-            <p data-help="47">
+            <p data-help="35">
               When an instrument plays a plugin, the Sound device shows the plugin and its level and
               position only: the oscillator, envelope and filter settings are not in that signal path,
               so they are not shown. <kbd>⌘P</kbd> opens the plugin browser for the selected instrument,
@@ -740,8 +726,8 @@
               <strong>Autosave</strong>: the session is written a moment after every edit. If it was never saved,
               the Welcome window offers it back on the next launch under “Pick up where you left off”.
             </p>
-            <h3 data-help="48">Euclidean lines</h3>
-            <p data-help="49">
+            <h3 data-help="36">Euclidean lines</h3>
+            <p data-help="37">
               <kbd>⌘E</kbd> or <em>Pattern → Euclidean Generator…</em> opens the Euclid tab of the
               rhythm window; <kbd>⌘G</kbd> opens the PolyMetatron tab of the same window. Each line is a
               number of <b>pulses</b> spread over <b>steps</b> rows by Bjorklund's algorithm, with a
@@ -755,21 +741,21 @@
           </div>
         </div>
 
-        <h3 data-help="50">Notation — braille, scripts and names</h3>
-        <p data-help="51" class="dim">
+        <h3 data-help="38">Notation — braille, scripts and names</h3>
+        <p data-help="39" class="dim">
           One cell is one degree of the tuning that is loaded now: dots fill as the step rises, and
           the digit after it is the period, so <b>⠁0</b> is step 1 of the first period and
           <b>⠁1</b> the same step one period up. With <code>Notes: Glyphs</code> the pattern column
           writes pitches this way instead of naming them.
         </p>
-        <p data-help="52" class="dim">
+        <p data-help="40" class="dim">
           With <code>Notes: I Ching</code> a step is written as a hexagram of two trigrams: the left
           (upper) trigram is the step divided by eight, the right (lower) one the step modulo eight, and
           the digit after them is the period. So in 31-EDO there are 31 distinct figures, one per step.
           The eight trigrams are listed below in binary order; past 64 steps in a period the column
           falls back to hex, because a hexagram has no 65th figure.
         </p>
-        <p data-help="53" class="dim">
+        <p data-help="41" class="dim">
           With <code>Notes: Maqam</code> the column writes the seven degrees of the Arabic maqam —
           rast, dukah, sikah, jaharkah, nawa, husayni, awj — with the period digit after them, so a
           seven-note maqam scale reads <b>RST0 DUK0 SIK0 JAH0 NAW0 HUS0 AWJ0</b>. The names sit at their
@@ -778,7 +764,7 @@
           with staff accidentals rather than with a maqam degree. The Tuning panel has the common
           maqamat as presets, written in 24-EDO.
         </p>
-        <p data-help="54" class="dim">
+        <p data-help="42" class="dim">
           <b>Runic</b>, <b>Ogham</b>, <b>Old Hungarian</b>, <b>Coptic</b> and <b>Gothic</b> write one
           glyph of the script per degree of the period, in the script's order, with the period digit
           after it as in braille: <b>ᚠ0</b> is the first step, <b>ᚢ0</b> the second, and so on.
@@ -790,7 +776,7 @@
           running text, but each cell is a single glyph, so the column is not reversed. The five Noto
           faces are bundled with the app, so the columns render offline.
         </p>
-        <p data-help="55" class="dim">
+        <p data-help="43" class="dim">
           <b>Sargam</b> and <b>Jianpu</b> are the twelve-pitch tables of Hindustani and East Asian
           practice: <b>Sa re Re ga Ga Ma Ma' Pa dha Dha ni Ni</b> and
           <b>1 ♯1 2 ♯2 3 4 ♯4 5 ♯5 6 ♯6 7</b>, at the same twelve positions as the other named
@@ -801,14 +787,14 @@
           <b>1/1</b> is 1 one period up and can never be read as eleven. The slash is the tracker's
           separator, not Jianpu's duration dot.
         </p>
-        <p data-help="56" class="dim">
+        <p data-help="44" class="dim">
           More than one spelling can be shown at once: <em>Tuning → First column</em> picks the first
           note column, and every chip beside it adds another spelling, so a row can read
           <b>A-4  9C-2  ⠁4</b> — the name, the hex degree and the braille glyph of one pitch. The choice
           is made in the Tuning panel only; the pattern toolbar does not repeat it. The track head
           above each track labels its columns in that order.
         </p>
-        <p data-help="57" class="dim">
+        <p data-help="45" class="dim">
           The twelve-pitch tables name the notes in the languages that name them.
           <b>Arabic</b> is دو ري مي فا صول لا سي and <b>Farsi</b> the Persian spelling of the same names;
           <b>Maqam</b> above is the other thing — the degrees of a mode, not the notes.

@@ -1,0 +1,361 @@
+/// Score export: an SVG sheet with staves and note heads, and a compact
+/// printable PDF lead sheet. Both are built from the song's tracker data and
+/// tuning, so what they show is what the Blood app plays.
+namespace darumaz.score
+
+fn xml_escape(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 128 {
+            let ch = b.to_u32()
+            if ch == 38 {
+                out = "${out}&amp;"
+            } else if ch == 60 {
+                out = "${out}&lt;"
+            } else if ch == 62 {
+                out = "${out}&gt;"
+            } else if ch == 34 {
+                out = "${out}&quot;"
+            } else if ch == 39 {
+                out = "${out}&apos;"
+            } else {
+                out = "${out}${s[i..i + 1]}"
+            }
+            i += 1
+        } else {
+            let n: u64 = if b >= 240 { 4 } else if b >= 224 { 3 } else if b >= 192 { 2 } else { 1 }
+            let end = if i + n < s.len() { i + n } else { s.len() }
+            out = "${out}${s[i..end]}"
+            i = end
+        }
+    }
+    out
+}
+
+fn pdf_escape(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let ch = b.to_u32()
+        if ch == 40 || ch == 41 || ch == 92 {
+            out = "${out}\\${s[i..i + 1]}"
+        } else if b < 32 || b >= 127 {
+            // Helvetica in the simple PDF encoding is ASCII only.
+            out = "${out}?"
+        } else {
+            out = "${out}${s[i..i + 1]}"
+        }
+        i += 1
+    }
+    out
+}
+
+fn track_color(t: u64) -> str {
+    let colors = ["#f2b84b", "#e56b6f", "#6ec6a8", "#7aa7ff", "#c78bff", "#f08a5d", "#9bd16b", "#d9d9d9"]
+    colors[t % 8].clone()
+}
+
+fn cents_of_note(s: darumaz.song.Song, deg: f64) -> f64 {
+    darumaz.tuning.cents_of(s.tuning.clone(), deg)
+}
+
+fn staff_y(cents: f64, top: f64, height: f64) -> f64 {
+    // One octave spans the staff; fold octaves so every pitch lands on it.
+    let c = cents - std.f64.floor(cents / 1200.0) * 1200.0
+    top + (1.0 - c / 1200.0) * height
+}
+
+/// Render the song as an SVG score: one staff per track per system, two
+/// 16-row bars per system, note heads placed by pitch height in the tuning.
+pub fn svg(s: darumaz.song.Song) -> str {
+    let rows_per_sys: u64 = 32
+    let row_w: f64 = 21.0
+    let left: f64 = 116.0
+    let right: f64 = 24.0
+    let staff_h: f64 = 46.0
+    let staff_gap: f64 = 26.0
+    let ntracks = s.tracks.len()
+    let staves = if ntracks > 0 { ntracks } else { 1 }
+    let sys_h = staves.to_f64() * (staff_h + staff_gap) + 26.0
+    let width: f64 = left + rows_per_sys.to_f64() * row_w + right
+    let body = ""
+    let y: f64 = 74.0
+    let order = darumaz.song.play_order(s.clone())
+    let total_sys = if s.patterns.len() == 0 {
+        0
+    } else {
+        let n: u64 = 0
+        let oi: u64 = 0
+        while oi < order.len() {
+            let pi = order.get_cloned(oi) ?? 0
+            if pi < s.patterns.len() {
+                let lines = s.patterns[pi].rows.len()
+                n += if lines == 0 { 1 } else { (lines + rows_per_sys - 1) / rows_per_sys }
+            }
+            oi += 1
+        }
+        n
+    }
+    let height = y + total_sys.to_f64() * sys_h + 20.0
+    body = "${body}<rect x=\"0\" y=\"0\" width=\"${tuning_str(width)}\" height=\"${tuning_str(height)}\" fill=\"#fbf7ef\"/>\n"
+    let title = xml_escape(s.title.clone())
+    let sub = xml_escape("${s.bpm.to_i64()} BPM · speed ${s.speed} · ${s.tuning.name} · ${s.patterns.len()} patterns")
+    body = "${body}<text x=\"24\" y=\"34\" font-family=\"Georgia,serif\" font-size=\"22\" font-weight=\"bold\" fill=\"#1d1a16\">${title}</text>\n"
+    body = "${body}<text x=\"24\" y=\"54\" font-family=\"Helvetica,Arial,sans-serif\" font-size=\"11\" fill=\"#6b6258\">${sub}</text>\n"
+
+    let oi: u64 = 0
+    while oi < order.len() {
+        let pi = order.get_cloned(oi) ?? 0
+        if pi < s.patterns.len() {
+            let pat = s.patterns[pi].clone()
+            let lines = pat.rows.len()
+            let nrows = if lines == 0 { 1 } else { lines }
+            let nsystems = (nrows + rows_per_sys - 1) / rows_per_sys
+            let si: u64 = 0
+            while si < nsystems {
+                let sys_top = y
+                let pname = xml_escape("${pi + 1}. ${pat.name} · bars ${si * 2 + 1}-${si * 2 + 2}")
+                body = "${body}<text x=\"24\" y=\"${tuning_str(sys_top - 8.0)}\" font-family=\"Helvetica,Arial,sans-serif\" font-size=\"11\" font-weight=\"bold\" fill=\"#3a332b\">${pname}</text>\n"
+                let bar_w = row_w * 16.0
+                let b: u64 = 0
+                while b <= 2 {
+                    let bx = left + b.to_f64() * bar_w
+                    body = "${body}<line x1=\"${tuning_str(bx)}\" y1=\"${tuning_str(sys_top)}\" x2=\"${tuning_str(bx)}\" y2=\"${tuning_str(sys_top + staves.to_f64() * (staff_h + staff_gap) - staff_gap)}\" stroke=\"#b9ad9c\" stroke-width=\"1\"/>\n"
+                    b += 1
+                }
+                let tr: u64 = 0
+                while tr < staves {
+                    let top = sys_top + tr.to_f64() * (staff_h + staff_gap)
+                    let tname = if tr < s.tracks.len() { s.tracks[tr].name.clone() } else { "".clone() }
+                    let tn = xml_escape(tname)
+                    let color = track_color(tr)
+                    body = "${body}<text x=\"24\" y=\"${tuning_str(top + staff_h * 0.62)}\" font-family=\"Helvetica,Arial,sans-serif\" font-size=\"10\" fill=\"${color}\">${tn}</text>\n"
+                    let li: u64 = 0
+                    while li < 5 {
+                        let ly = top + li.to_f64() * staff_h / 4.0
+                        body = "${body}<line x1=\"${tuning_str(left)}\" y1=\"${tuning_str(ly)}\" x2=\"${tuning_str(left + rows_per_sys.to_f64() * row_w)}\" y2=\"${tuning_str(ly)}\" stroke=\"#cfc4b3\" stroke-width=\"0.8\"/>\n"
+                        li += 1
+                    }
+                    let local: u64 = 0
+                    while local < rows_per_sys {
+                        let row = si * rows_per_sys + local
+                        if row < pat.rows.len() {
+                            let line = pat.rows[row].clone()
+                            let cell = if tr < line.len() { line[tr].clone() } else { darumaz.song.empty_cell() }
+                            if cell.note is .Some(note) {
+                                if note >= 0.0 {
+                                    let x = left + local.to_f64() * row_w + row_w * 0.5
+                                    let c = cents_of_note(s.clone(), note)
+                                    let ny = staff_y(c, top + 4.0, staff_h - 8.0)
+                                    let open = if cell.len is .Some(l) { l > 12 } else { false }
+                                    if open {
+                                        body = "${body}<ellipse cx=\"${tuning_str(x)}\" cy=\"${tuning_str(ny)}\" rx=\"4.2\" ry=\"3.2\" fill=\"#fbf7ef\" stroke=\"${color}\" stroke-width=\"1.4\"/>\n"
+                                    } else {
+                                        body = "${body}<ellipse cx=\"${tuning_str(x)}\" cy=\"${tuning_str(ny)}\" rx=\"4.2\" ry=\"3.2\" fill=\"${color}\"/>\n"
+                                    }
+                                    body = "${body}<line x1=\"${tuning_str(x + 3.9)}\" y1=\"${tuning_str(ny - 0.5)}\" x2=\"${tuning_str(x + 3.9)}\" y2=\"${tuning_str(ny - 18.0)}\" stroke=\"${color}\" stroke-width=\"1\"/>\n"
+                                }
+                            }
+                        }
+                        local += 1
+                    }
+                    tr += 1
+                }
+                y += sys_h
+                si += 1
+            }
+        }
+        oi += 1
+    }
+    if total_sys == 0 {
+        body = "${body}<text x=\"24\" y=\"100\" font-family=\"Helvetica,Arial,sans-serif\" font-size=\"13\" fill=\"#6b6258\">No patterns to score.</text>\n"
+    }
+    let w_str = tuning_str(width)
+    let h_str = tuning_str(y.max(height))
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${w_str}\" height=\"${h_str}\" viewBox=\"0 0 ${w_str} ${h_str}\">\n${body}</svg>\n"
+}
+
+fn tuning_str(v: f64) -> str {
+    let r = std.f64.round(v * 100.0) / 100.0
+    "${r}"
+}
+
+fn text_lines(s: darumaz.song.Song) -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("Daruma B-type score: ${s.title}")
+    out.push("${s.bpm.to_i64()} BPM, speed ${s.speed}, swing ${tuning_str(s.swing)}, ${s.tuning.name}")
+    out.push("Tracks: ${s.tracks.len()}  Instruments: ${s.instruments.len()}  Patterns: ${s.patterns.len()}")
+    out.push("")
+    let order = darumaz.song.play_order(s.clone())
+    let oi: u64 = 0
+    while oi < order.len() && out.len() < 58 {
+        let pi = order.get_cloned(oi) ?? 0
+        if pi < s.patterns.len() {
+            let pat = s.patterns[pi].clone()
+            out.push("Pattern ${pi + 1}: ${pat.name} (${pat.rows.len()} rows)")
+            let r: u64 = 0
+            while r < pat.rows.len() && out.len() < 58 {
+                let line = pat.rows[r].clone()
+                let row_text = ""
+                let tr: u64 = 0
+                while tr < line.len() {
+                    let cell = line[tr].clone()
+                    if cell.note is .Some(note) {
+                        if note >= 0.0 {
+                            let deg = std.f64.round(note).to_i64()
+                            let name = darumaz.tuning.note_name(s.tuning.clone(), deg)
+                            let len_s = if cell.len is .Some(l) { "${l}" } else { "-" }
+                            row_text = "${row_text} [${tr + 1}] ${name} len ${len_s}"
+                        }
+                    }
+                    tr += 1
+                }
+                if row_text.len() > 0 {
+                    out.push("  row ${r + 1}:${row_text}")
+                }
+                r += 1
+            }
+            out.push("")
+        }
+        oi += 1
+    }
+    out
+}
+
+fn pdf_text_lines(s: darumaz.song.Song) -> Vec<str> {
+    let lines = text_lines(s)
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < lines.len() && i < 58 {
+        out.push(lines[i].clone())
+        i += 1
+    }
+    out
+}
+
+/// Build a minimal valid PDF 1.4 lead sheet (Helvetica, one page).
+pub fn pdf_bytes(s: darumaz.song.Song) -> Vec<u8> {
+    let lines = pdf_text_lines(s)
+    let per_page: u64 = 58
+    let npages: u64 = if lines.len() == 0 { 1 } else { (lines.len() + per_page - 1) / per_page }
+    let kids = ""
+    let page_objs = Vec.new<str>()
+    let k: u64 = 0
+    while k < npages {
+        let page_id = 4 + k * 2
+        let content_id = 5 + k * 2
+        let stream = "BT\n/F1 10 Tf\n40 800 Td\n13 TL\n"
+        let i = k * per_page
+        let end = if i + per_page < lines.len() { i + per_page } else { lines.len() }
+        while i < end {
+            let escaped = pdf_escape(lines[i].clone())
+            stream = "${stream}(${escaped}) Tj\nT*\n"
+            i += 1
+        }
+        stream = "${stream}ET\n"
+        page_objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${content_id} 0 R >>")
+        page_objs.push("<< /Length ${stream.len()} >>\nstream\n${stream}endstream")
+        kids = if k == 0 { "${page_id} 0 R" } else { "${kids} ${page_id} 0 R" }
+        k += 1
+    }
+    let objs = Vec.new<str>()
+    objs.push("<< /Type /Catalog /Pages 2 0 R >>")
+    objs.push("<< /Type /Pages /Kids [${kids}] /Count ${npages} >>")
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    let pi: u64 = 0
+    while pi < page_objs.len() {
+        objs.push(page_objs.get_cloned(pi) ?? "")
+        pi += 1
+    }
+    let out = "%PDF-1.4\n"
+    let offsets = Vec.new<u64>()
+    let n: u64 = 0
+    while n < objs.len() {
+        offsets.push(out.len())
+        out = "${out}${n + 1} 0 obj\n${objs[n]}\nendobj\n"
+        n += 1
+    }
+    let xref_at = out.len()
+    out = "${out}xref\n0 ${objs.len() + 1}\n0000000000 65535 f \n"
+    let k: u64 = 0
+    while k < offsets.len() {
+        let off = offsets[k]
+        let digits = "${off}"
+        let padded = digits.clone()
+        while padded.len() < 10 {
+            padded = "0${padded}"
+        }
+        out = "${out}${padded} 00000 n \n"
+        k += 1
+    }
+    out = "${out}trailer\n<< /Size ${objs.len() + 1} /Root 1 0 R >>\nstartxref\n${xref_at}\n%%EOF\n"
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(out)
+    std.bytes.Bytes.into_vec(move bytes)
+}
+
+/// Write the SVG score to `path`.
+pub fn save_svg(s: darumaz.song.Song, path: str) -> bool needs { std.sys.Fs } {
+    let text = svg(s)
+    let failed = false
+    std.sys.write_text(path, text) catch {
+        std.sys.IoError { .. } => { failed = true }
+    }
+    !failed
+}
+
+/// Write the PDF score to `path`.
+pub fn save_pdf(s: darumaz.song.Song, path: str) -> bool needs { std.sys.Fs } {
+    let bytes = pdf_bytes(s)
+    let failed = false
+    std.sys.Fs.write_atomic(path, bytes) catch {
+        std.sys.IoError { .. } => { failed = true }
+    }
+    !failed
+}
+
+/// Lead-sheet line summary for the export window.
+pub fn summary(s: darumaz.song.Song) -> str {
+    "${s.patterns.len()} patterns · ${s.tracks.len()} tracks · PDF ${pdf_text_lines(s.clone()).len()} lines"
+}
+
+test "svg score draws the background before the title" {
+    let song = darumaz.song.demo(12)
+    let text = svg(song.clone())
+    assert text.contains("<svg")
+    assert text.contains("<rect")
+    assert text.contains("fill=\"#fbf7ef\"")
+    assert text.contains(song.title.clone())
+    let parts = text.split("#fbf7ef")
+    assert parts.len() >= 2
+    assert (parts.get_cloned(1) ?? "").contains(song.title.clone())
+}
+
+test "pdf score starts with a PDF header and has objects" {
+    let song = darumaz.song.demo(12)
+    let bytes = pdf_bytes(song.clone())
+    assert bytes.len() > 400
+    assert (bytes.get_cloned(0) ?? 0) == 37
+    assert (bytes.get_cloned(1) ?? 0) == 80
+    assert (bytes.get_cloned(2) ?? 0) == 68
+    assert (bytes.get_cloned(3) ?? 0) == 70
+    assert (bytes.get_cloned(4) ?? 0) == 45
+    assert (bytes.get_cloned(5) ?? 0) == 49
+    assert (bytes.get_cloned(6) ?? 0) == 46
+    assert (bytes.get_cloned(7) ?? 0) == 52
+    // Scan for "startxref" near the end.
+    let found = false
+    let i: u64 = 0
+    while i + 9 < bytes.len() {
+        if (bytes.get_cloned(i) ?? 0) == 115 && (bytes.get_cloned(i + 1) ?? 0) == 116 && (bytes.get_cloned(i + 2) ?? 0) == 97 && (bytes.get_cloned(i + 3) ?? 0) == 114 && (bytes.get_cloned(i + 4) ?? 0) == 116 && (bytes.get_cloned(i + 5) ?? 0) == 120 && (bytes.get_cloned(i + 6) ?? 0) == 114 && (bytes.get_cloned(i + 7) ?? 0) == 101 && (bytes.get_cloned(i + 8) ?? 0) == 102 {
+            found = true
+        }
+        i += 1
+    }
+    assert found
+    let sum = summary(song.clone())
+    assert sum.contains("patterns")
+}

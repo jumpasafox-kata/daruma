@@ -5,7 +5,7 @@
 /// major third is 4/12 of an octave in 12-EDO and lands on degree 10 in 31-EDO.
 /// Shapes written as absolute `cents` (a neutral third, a just fifth) speak in
 /// any tuning the same way.
-namespace daruma.chords
+namespace darumaz.chords
 
 /// Voices one chord cell can hold, same as the app.
 pub const MAX_VOICES: u64 = 4
@@ -76,7 +76,7 @@ pub fn chord_by_id(id: str) -> Option<Shape> {
 
 /// The shape for a wheel slot id: `scl`/`scale` builds the scale's own chord,
 /// anything else looks the id up in the list.
-pub fn shape_for(id: str, t: daruma.tuning.Tuning, root: i64) -> Option<Shape> {
+pub fn shape_for(id: str, t: darumaz.tuning.Tuning, root: i64) -> Option<Shape> {
     if id == "scl" || id == SCALE_CHORD_ID {
         return scale_chord(t, root)
     }
@@ -84,7 +84,7 @@ pub fn shape_for(id: str, t: daruma.tuning.Tuning, root: i64) -> Option<Shape> {
 }
 
 /// Cents from the root for each voice of a shape in this tuning.
-pub fn shape_cents(s: Shape, t: daruma.tuning.Tuning) -> Vec<f64> {
+pub fn shape_cents(s: Shape, t: darumaz.tuning.Tuning) -> Vec<f64> {
     if !s.cents.is_empty() {
         return s.cents.clone()
     }
@@ -100,8 +100,8 @@ pub fn shape_cents(s: Shape, t: daruma.tuning.Tuning) -> Vec<f64> {
 
 /// The degree nearest an interval above `root`, and how far off it is. On a
 /// tie the higher degree wins, as it does in the app.
-pub fn nearest_degree(t: daruma.tuning.Tuning, root: i64, offset: f64) -> (i64, f64) {
-    let target = daruma.tuning.cents_of(t, root.to_f64()) + offset
+pub fn nearest_degree(t: darumaz.tuning.Tuning, root: i64, offset: f64) -> (i64, f64) {
+    let target = darumaz.tuning.cents_of(t, root.to_f64()) + offset
     let reach = std.f64.ceil(std.f64.abs(offset) / t.period_cents).to_i64() + 1
     let best: i64 = root
     let best_delta: f64 = std.f64.INFINITY
@@ -109,14 +109,14 @@ pub fn nearest_degree(t: daruma.tuning.Tuning, root: i64, offset: f64) -> (i64, 
     let i: i64 = 0
     while i <= count {
         let degree = root + i
-        let delta = std.f64.abs(daruma.tuning.cents_of(t, degree.to_f64()) - target)
+        let delta = std.f64.abs(darumaz.tuning.cents_of(t, degree.to_f64()) - target)
         if delta <= best_delta {
             best_delta = delta
             best = degree
         }
         i += 1
     }
-    let delta = daruma.tuning.cents_of(t, best.to_f64()) - target
+    let delta = darumaz.tuning.cents_of(t, best.to_f64()) - target
     (best, delta)
 }
 
@@ -136,8 +136,8 @@ pub struct Voice {
 /// Each voice of a shape on the degrees of this tuning. A shape with no
 /// interval on an equal division still writes its nearest degree; `exact`
 /// says whether that degree is within a quarter tone of what was asked.
-pub fn chord_spelling(t: daruma.tuning.Tuning, root: i64, s: Shape) -> Vec<Voice> {
-    let base = daruma.tuning.cents_of(t, root.to_f64())
+pub fn chord_spelling(t: darumaz.tuning.Tuning, root: i64, s: Shape) -> Vec<Voice> {
+    let base = darumaz.tuning.cents_of(t, root.to_f64())
     let wants = shape_cents(s, t)
     let out = Vec.new<Voice>()
     let i: u64 = 0
@@ -155,7 +155,7 @@ pub fn chord_spelling(t: daruma.tuning.Tuning, root: i64, s: Shape) -> Vec<Voice
             j += 1
         }
         if !seen {
-            let cents = daruma.tuning.cents_of(t, degree.to_f64()) - base
+            let cents = darumaz.tuning.cents_of(t, degree.to_f64()) - base
             out.push(Voice {
                 degree,
                 cents,
@@ -172,11 +172,11 @@ pub fn chord_spelling(t: daruma.tuning.Tuning, root: i64, s: Shape) -> Vec<Voice
 /// A chord built on `root` from a scale's own steps: the note two degrees up,
 /// four up and (when it lands in a seventh's band) six up. None when the scale
 /// does not stack into a triad.
-pub fn scale_chord(t: daruma.tuning.Tuning, root: i64) -> Option<Shape> {
-    let base = daruma.tuning.cents_of(t, root.to_f64())
-    let third = daruma.tuning.cents_of(t, (root + 2).to_f64()) - base
-    let fifth = daruma.tuning.cents_of(t, (root + 4).to_f64()) - base
-    let seventh = daruma.tuning.cents_of(t, (root + 6).to_f64()) - base
+pub fn scale_chord(t: darumaz.tuning.Tuning, root: i64) -> Option<Shape> {
+    let base = darumaz.tuning.cents_of(t, root.to_f64())
+    let third = darumaz.tuning.cents_of(t, (root + 2).to_f64()) - base
+    let fifth = darumaz.tuning.cents_of(t, (root + 4).to_f64()) - base
+    let seventh = darumaz.tuning.cents_of(t, (root + 6).to_f64()) - base
     if third < 250.0 || third > 500.0 {
         return .None
     }
@@ -266,7 +266,7 @@ pub fn voice_shape(cents: Vec<f64>, period: f64, inversion: i64, open_spread: bo
 
 /// The voices of a shape in cents with the inversion and spread applied, on
 /// the intervals the tuning actually plays for the shape.
-pub fn voiced_cents(t: daruma.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<f64> {
+pub fn voiced_cents(t: darumaz.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<f64> {
     let spelled = chord_spelling(t, root, s)
     let wants = Vec.new<f64>()
     let i: u64 = 0
@@ -279,7 +279,7 @@ pub fn voiced_cents(t: daruma.tuning.Tuning, root: i64, s: Shape, inversion: i64
 
 /// The degrees that put voiced cents back on the tuning's nearest steps, one
 /// degree per voice.
-pub fn voice_degrees(t: daruma.tuning.Tuning, root: i64, intervals: Vec<f64>) -> Vec<i64> {
+pub fn voice_degrees(t: darumaz.tuning.Tuning, root: i64, intervals: Vec<f64>) -> Vec<i64> {
     let out = Vec.new<i64>()
     let i: u64 = 0
     while i < intervals.len() {
@@ -291,7 +291,7 @@ pub fn voice_degrees(t: daruma.tuning.Tuning, root: i64, intervals: Vec<f64>) ->
 }
 
 /// The voiced chord on this tuning's degrees: what a click writes.
-pub fn voiced_degrees(t: daruma.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<i64> {
+pub fn voiced_degrees(t: darumaz.tuning.Tuning, root: i64, s: Shape, inversion: i64, open_spread: bool) -> Vec<i64> {
     voice_degrees(t, root, voiced_cents(t, root, s, inversion, open_spread))
 }
 
@@ -329,7 +329,7 @@ pub struct Readout {
     pub mood_text: str
 }
 
-pub fn readout(t: daruma.tuning.Tuning, s: Shape, root: i64) -> Readout {
+pub fn readout(t: darumaz.tuning.Tuning, s: Shape, root: i64) -> Readout {
     let voices = chord_spelling(t, root, s)
     let cents = Vec.new<f64>()
     let text = ""
@@ -374,12 +374,262 @@ pub fn readout(t: daruma.tuning.Tuning, s: Shape, root: i64) -> Readout {
     }
 }
 
+/// Just ratios worth naming beside a played interval, in the same order as
+/// `src/chords.ts` and `native-app/src/app/chordwheel.rs`.
+pub const JUST_RATIO_COUNT: u64 = 17
+
+priv fn just_ratio_at(i: u64) -> (u64, u64) {
+    if i == 0 { (1, 1) }
+    else if i == 1 { (16, 15) }
+    else if i == 2 { (9, 8) }
+    else if i == 3 { (7, 6) }
+    else if i == 4 { (6, 5) }
+    else if i == 5 { (5, 4) }
+    else if i == 6 { (4, 3) }
+    else if i == 7 { (7, 5) }
+    else if i == 8 { (11, 9) }
+    else if i == 9 { (11, 8) }
+    else if i == 10 { (45, 32) }
+    else if i == 11 { (3, 2) }
+    else if i == 12 { (8, 5) }
+    else if i == 13 { (5, 3) }
+    else if i == 14 { (7, 4) }
+    else if i == 15 { (9, 5) }
+    else if i == 16 { (15, 8) }
+    else { (1, 1) }
+}
+
+priv fn gcd_u64(a: u64, b: u64) -> u64 {
+    let x = a
+    let y = b
+    while y != 0 {
+        let t = y
+        y = x % y
+        x = t
+    }
+    if x < 1 { 1 } else { x }
+}
+
+/// The just ratio nearest an interval in cents, two octaves up so a ninth can
+/// name 9/4. On an even tie the simpler ratio wins.
+@derive(Copy)
+pub struct JustRatio {
+    pub n: u64
+    pub d: u64
+    pub cents: f64
+}
+
+pub fn nearest_just(cents: f64) -> JustRatio {
+    let best = JustRatio { n: 1, d: 1, cents: 0.0 }
+    let best_gap = std.f64.INFINITY
+    let i: u64 = 0
+    while i < JUST_RATIO_COUNT {
+        let pair = just_ratio_at(i)
+        let oct: u64 = 0
+        let mult: u64 = 1
+        while oct <= 2 {
+            let g = gcd_u64(pair.0 * mult, pair.1)
+            let num = (pair.0 * mult) / g
+            let den = pair.1 / g
+            let c = 1200.0 * std.f64.log2(num.to_f64() / den.to_f64())
+            let gap = std.f64.abs(c - cents)
+            let simpler = num + den < best.n + best.d
+            if gap < best_gap - 0.01 || (gap <= best_gap + 0.01 && simpler) {
+                best.n = num
+                best.d = den
+                best.cents = c
+                best_gap = gap
+            }
+            mult *= 2
+            oct += 1
+        }
+        i += 1
+    }
+    best
+}
+
+/// Samples along a chord signature. Every signature uses this count, so one
+/// figure can reshape point for point into the next.
+pub const SIGNATURE_SAMPLES: u64 = 240
+
+/// One point of a chord signature, in the range -1..1 on each axis.
+@derive(Copy)
+pub struct SigPoint {
+    pub x: f32
+    pub y: f32
+}
+
+priv fn sig_zero() -> SigPoint {
+    SigPoint { x: 0.0, y: 0.0 }
+}
+
+/// The frequency ratios of a shape's voices above the root, on the degrees
+/// the tuning plays.
+pub fn chord_ratios(t: darumaz.tuning.Tuning, root: i64, s: Shape) -> Vec<f64> {
+    let spelled = chord_spelling(t, root, s)
+    let out = Vec.new<f64>()
+    let i: u64 = 0
+    while i < spelled.len() {
+        let v = spelled.get_cloned(i) ?? Voice { degree: root, cents: 0.0, want: 0.0, delta: 0.0, exact: true }
+        out.push(std.f64.pow(2.0, v.cents / 1200.0))
+        i += 1
+    }
+    out
+}
+
+/// Draw the root's phase against the mean of all voice ratios over two root
+/// cycles, normalised so every figure fills its box. Two sets with different
+/// intervals draw visibly different figures.
+pub fn signature_from_ratios(ratios: Vec<f64>, samples: u64) -> Vec<SigPoint> {
+    let count = if samples < 1 { 1 } else { samples }
+    let n = if ratios.len() < 1 { 1 } else { ratios.len() }.to_f64()
+    let tau = 6.283185307179586
+    let raw = Vec.new<SigPoint>()
+    let i: u64 = 0
+    while i <= count {
+        let u = (i.to_f64() / count.to_f64()) * 2.0
+        let y: f64 = 0.0
+        let j: u64 = 0
+        while j < ratios.len() {
+            let r = ratios.get_cloned(j) ?? 1.0
+            y += std.f64.sin(tau * r * u)
+            j += 1
+        }
+        raw.push(SigPoint {
+            x: std.f64.sin(tau * u).to_f32(),
+            y: (y / n).to_f32(),
+        })
+        i += 1
+    }
+    let peak: f32 = 0.0
+    let k: u64 = 0
+    while k < raw.len() {
+        let p = raw.get_cloned(k) ?? sig_zero()
+        let a = std.f32.abs(p.y)
+        if a > peak {
+            peak = a
+        }
+        k += 1
+    }
+    let scale = if peak > 0.0 { 1.0 / peak } else { 1.0 }
+    let out = Vec.new<SigPoint>()
+    let m: u64 = 0
+    while m < raw.len() {
+        let p = raw.get_cloned(m) ?? sig_zero()
+        out.push(SigPoint { x: p.x, y: p.y * scale })
+        m += 1
+    }
+    out
+}
+
+/// The signature figure of a shape on a root in a tuning.
+pub fn chord_signature(t: darumaz.tuning.Tuning, root: i64, s: Shape, samples: u64) -> Vec<SigPoint> {
+    signature_from_ratios(chord_ratios(t, root, s), samples)
+}
+
+/// The signature figure of held degrees: ratios from the lowest held key, so
+/// the figure follows what is actually held and not only a shape's ideal.
+pub fn signature_for_degrees(t: darumaz.tuning.Tuning, degrees: Vec<i64>, samples: u64) -> Vec<SigPoint> {
+    let intervals = sorted_note_cents(t, degrees)
+    let ratios = Vec.new<f64>()
+    let i: u64 = 0
+    while i < intervals.len() {
+        let cents = intervals.get_cloned(i) ?? 0.0
+        ratios.push(std.f64.pow(2.0, cents / 1200.0))
+        i += 1
+    }
+    signature_from_ratios(ratios, samples)
+}
+
+/// Ease-in-out for the figure morph.
+pub fn smooth_step(t: f32) -> f32 {
+    let c = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    c * c * (3.0 - 2.0 * c)
+}
+
+/// Ease one signature into another. Both have the same sample count; a missing
+/// starting point grows from the middle.
+pub fn morph_points(from: Vec<SigPoint>, to: Vec<SigPoint>, t: f32) -> Vec<SigPoint> {
+    let e = smooth_step(t)
+    let out = Vec.new<SigPoint>()
+    let i: u64 = 0
+    while i < to.len() {
+        let b = to.get_cloned(i) ?? sig_zero()
+        let a = from.get_cloned(i) ?? sig_zero()
+        out.push(SigPoint {
+            x: a.x + (b.x - a.x) * e,
+            y: a.y + (b.y - a.y) * e,
+        })
+        i += 1
+    }
+    out
+}
+
+/// Canvas size and ring geometry of the Chordomat wheel, matching
+/// `native-app/src/app/chordwheel.rs`.
+pub const WHEEL_SIZE: f32 = 480.0
+pub const WHEEL_CENTER: f32 = 240.0
+pub const WHEEL_RING: f32 = 202.0
+pub const WHEEL_SLOT: f32 = 31.0
+
+/// One slot on the Chordomat ring: its shape id, printed label and centre.
+pub struct WheelSlot {
+    pub id: str
+    pub label: str
+    pub cx: f32
+    pub cy: f32
+}
+
+/// The nineteen ring slots: the empty slot, the seventeen shapes, then `scl`.
+pub fn wheel_slots() -> Vec<WheelSlot> {
+    let ids = wheel_ids()
+    let labels = wheel_labels()
+    let out = Vec.new<WheelSlot>()
+    let n = ids.len()
+    let pi: f32 = 3.141592653589793
+    let tau: f32 = 6.283185307179586
+    let i: u64 = 0
+    while i < n {
+        let angle = -pi * 0.5 + (i.to_f32() * tau) / n.to_f32()
+        out.push(WheelSlot {
+            id: ids.get_cloned(i) ?? "".clone(),
+            label: labels.get_cloned(i) ?? "".clone(),
+            cx: WHEEL_CENTER + std.f32.cos(angle) * WHEEL_RING,
+            cy: WHEEL_CENTER + std.f32.sin(angle) * WHEEL_RING,
+        })
+        i += 1
+    }
+    out
+}
+
+/// The ring slot nearest a canvas point, or -1. The hit radius is the slot
+/// radius plus the same small margin the Rust wheel uses; the nearer centre
+/// wins when two hit areas touch.
+pub fn wheel_slot_at(x: f32, y: f32) -> i64 {
+    let slots = wheel_slots()
+    let best: i64 = -1
+    let best_gap: f32 = WHEEL_SLOT + 8.0
+    let i: u64 = 0
+    while i < slots.len() {
+        let sl = slots.get_cloned(i) ?? WheelSlot { id: "".clone(), label: "".clone(), cx: 0.0, cy: 0.0 }
+        let dx = x - sl.cx
+        let dy = y - sl.cy
+        let gap = std.f32.sqrt(dx * dx + dy * dy)
+        if gap < best_gap {
+            best_gap = gap
+            best = i.to_i64()
+        }
+        i += 1
+    }
+    best
+}
+
 /// Piano's five black-key positions in cents above the octave root.
 pub const BLACK_CENTS: [f64; 5] = [100.0, 300.0, 600.0, 800.0, 1000.0]
 
 /// The degrees of one period that Snail Keys draws as black keys: the nearest
 /// degree to each piano black key, when one is within a quarter tone.
-pub fn black_steps(t: daruma.tuning.Tuning) -> Vec<u64> {
+pub fn black_steps(t: darumaz.tuning.Tuning) -> Vec<u64> {
     let out = Vec.new<u64>()
     let d = t.divisions
     let k: u64 = 0
@@ -389,7 +639,7 @@ pub fn black_steps(t: daruma.tuning.Tuning) -> Vec<u64> {
         let best_gap: f64 = 50.0
         let off: u64 = 0
         while off < d {
-            let gap = std.f64.abs(daruma.tuning.cents_of(t, off.to_f64()) - target)
+            let gap = std.f64.abs(darumaz.tuning.cents_of(t, off.to_f64()) - target)
             if gap < best_gap {
                 best_gap = gap
                 best = off.to_i64()
@@ -407,18 +657,36 @@ pub fn black_steps(t: daruma.tuning.Tuning) -> Vec<u64> {
     out
 }
 
-/// One key of the Snail Keys spiral.
+/// Size and radii of the spiral canvas, matching `src/spiral.ts` and
+/// `native-app/src/app/spiral.rs`.
+pub const SPIRAL_SIZE: f32 = 480.0
+pub const SPIRAL_CENTER: f32 = 240.0
+pub const SPIRAL_R0: f32 = 64.0
+pub const SPIRAL_R1: f32 = 214.0
+pub const SPIRAL_KEY_THICK: f32 = 17.0
+pub const SPIRAL_BLACK_THICK: f32 = 11.0
+pub const SPIRAL_KEY_LONGEST: f32 = 34.0
+
+/// One key of the Snail Keys spiral, with the point it sits on.
 @derive(Copy)
 pub struct SpiralKey {
     pub degree: i64
     pub black: bool
     /// First degree of a lap (an octave): marks where the laps count.
     pub turn: bool
+    /// Canvas centre of the key, in points.
+    pub x: f32
+    pub y: f32
+    /// Polar angle on the spiral, in radians.
+    pub angle: f32
+    /// Half the tangential width of the key.
+    pub half: f32
 }
 
 /// The keys Snail Keys draws for a tuning from `origin`: three laps, at most
-/// 96 keys, one per degree. The degree set and dark keys match `spiral.ts`.
-pub fn spiral_keys(t: daruma.tuning.Tuning, origin: i64) -> Vec<SpiralKey> {
+/// 96 keys, one per degree, wound outward on an Archimedean spiral. The degree
+/// set, dark keys and key points match `spiral.ts`.
+pub fn spiral_keys(t: darumaz.tuning.Tuning, origin: i64) -> Vec<SpiralKey> {
     let d = if t.divisions < 1 { 1 } else { t.divisions }
     let n = 3 * d + 1
     if n > 96 {
@@ -430,22 +698,542 @@ pub fn spiral_keys(t: daruma.tuning.Tuning, origin: i64) -> Vec<SpiralKey> {
     let darks = black_steps(t)
     let out = Vec.new<SpiralKey>()
     let i: u64 = 0
+    let pi: f32 = 3.141592653589793
+    let tau: f32 = 6.283185307179586
     while i < n {
         let degree = origin + i.to_i64()
         let di = d.to_i64()
         let step = (((degree % di) + di) % di).to_u64()
+        let frac = i.to_f32() / (n - 1).to_f32()
+        let r = SPIRAL_R0 + (SPIRAL_R1 - SPIRAL_R0) * frac
+        let angle = -pi * 0.5 + (i.to_f32() / d.to_f32()) * tau
+        let gap = r * tau / d.to_f32()
+        let half = gap * 0.43
+        if half < 3.2 {
+            half = 3.2
+        }
+        if half > SPIRAL_KEY_LONGEST * 0.5 {
+            half = SPIRAL_KEY_LONGEST * 0.5
+        }
         out.push(SpiralKey {
             degree,
             black: darks.contains(step),
             turn: step == 0,
+            x: SPIRAL_CENTER + std.f32.cos(angle) * r,
+            y: SPIRAL_CENTER + std.f32.sin(angle) * r,
+            angle,
+            half,
         })
         i += 1
     }
     out
 }
 
+/// The degree of the spiral key under a canvas point, or None. The test uses
+/// the drawn bar of each key (a dark key sits further out and is shorter), with
+/// a small margin around it. When two bars overlap the nearer centre wins, so
+/// clicks on the gaps hit nothing.
+pub fn spiral_key_at(keys: Vec<SpiralKey>, x: f32, y: f32) -> Option<i64> {
+    let best: i64 = -1
+    let best_gap: f32 = 99999.0
+    let pad: f32 = 2.5
+    let i: u64 = 0
+    while i < keys.len() {
+        let k = keys.get_cloned(i) ?? keys[0]
+        let thick = if k.black { SPIRAL_BLACK_THICK } else { SPIRAL_KEY_THICK }
+        let shift = if k.black { 1.5 + thick * 0.5 } else { 0.0 }
+        let ca = std.f32.cos(k.angle)
+        let sa = std.f32.sin(k.angle)
+        let dx = x - k.x
+        let dy = y - k.y
+        // u runs along the radius, v across the spiral.
+        let u = dx * ca + dy * sa - shift
+        let v = -dx * sa + dy * ca
+        if std.f32.abs(u) <= thick * 0.5 + pad && std.f32.abs(v) <= k.half + pad {
+            let gap = u * u + v * v
+            if gap < best_gap {
+                best_gap = gap
+                best = k.degree
+            }
+        }
+        i += 1
+    }
+    if best < 0 { .None } else { .Some(best) }
+}
+
+/// True when `degree` is one of the keys in this spiral window.
+pub fn spiral_has_degree(keys: Vec<SpiralKey>, degree: i64) -> bool {
+    let i: u64 = 0
+    while i < keys.len() {
+        let k = keys.get_cloned(i) ?? keys[0]
+        if k.degree == degree {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// The origin to use so a spiral window of `count` keys shows `degree`: the
+/// current origin when the degree is already inside, otherwise the smallest
+/// move that brings it into view. It never goes below zero.
+pub fn spiral_origin_for(origin: i64, degree: i64, count: u64) -> i64 {
+    let n = if count < 1 { 1 } else { count }.to_i64()
+    if degree < 0 {
+        return 0
+    }
+    if degree < origin {
+        return degree
+    }
+    if degree >= origin + n {
+        let next = degree - n + 1
+        if next < 0 { 0 } else { next }
+    } else {
+        origin
+    }
+}
+
+/// A shape matched from a set of degrees, with whether the match is exact and
+/// whether the shape is only the nearest when the keys classify as none.
+pub struct HeldChordMatch {
+    pub shape: Shape
+    pub exact: bool
+    pub nearest_only: bool
+    pub worst: f64
+}
+
+priv fn pitch_classes_blood(cents: Vec<f64>, period: f64) -> Vec<f64> {
+    let p = if period < 1.0 { 1.0 } else { period }
+    let out = Vec.new<f64>()
+    let i: u64 = 0
+    while i < cents.len() {
+        let c = cents.get_cloned(i) ?? 0.0
+        let v = c - std.f64.floor(c / p) * p
+        let near = false
+        let j: u64 = 0
+        while j < out.len() {
+            let o = out.get_cloned(j) ?? 0.0
+            let d = std.f64.abs(o - v)
+            if d < 6.0 || p - d < 6.0 {
+                near = true
+            }
+            j += 1
+        }
+        if !near {
+            out.push(v)
+        }
+        i += 1
+    }
+    sort_f64(mut out)
+    out
+}
+
+priv fn wrap_cents(x: f64, period: f64) -> f64 {
+    x - std.f64.floor(x / period) * period
+}
+
+/// Worst per-voice distance after pairing voices in order; circular wraps each
+/// pair to the nearest side of the period. Ported from Rust `cents_apart`.
+priv fn cents_apart(a: Vec<f64>, b: Vec<f64>, period: f64, circular: bool) -> f64 {
+    if a.len() != b.len() {
+        return std.f64.INFINITY
+    }
+    let worst: f64 = 0.0
+    let i: u64 = 0
+    while i < a.len() {
+        let d = std.f64.abs((a.get_cloned(i) ?? 0.0) - (b.get_cloned(i) ?? 0.0))
+        if circular {
+            let wrap = period - d
+            if wrap < d { d = wrap }
+        }
+        if d > worst { worst = d }
+        i += 1
+    }
+    worst
+}
+
+/// Best worst-voice distance when the held classes are anchored on each of
+/// their own tones and compared with the shape's sorted classes. Ported from
+/// Rust `class_distance`.
+priv fn class_distance(row: Vec<f64>, shape: Vec<f64>, period: f64) -> f64 {
+    if row.len() != shape.len() {
+        return std.f64.INFINITY
+    }
+    let best: f64 = std.f64.INFINITY
+    let ri: u64 = 0
+    while ri < row.len() {
+        let root = row.get_cloned(ri) ?? 0.0
+        let anchored = Vec.new<f64>()
+        let i: u64 = 0
+        while i < row.len() {
+            anchored.push(wrap_cents((row.get_cloned(i) ?? 0.0) - root, period))
+            i += 1
+        }
+        sort_f64(mut anchored)
+        let d = cents_apart(anchored, shape.clone(), period, true)
+        if d < best { best = d }
+        ri += 1
+    }
+    best
+}
+
+/// Mean distance from each class in `from` to its nearest class in `to`.
+priv fn class_reach(from: Vec<f64>, to: Vec<f64>, period: f64) -> f64 {
+    if from.len() == 0 || to.len() == 0 {
+        return 0.0
+    }
+    let sum: f64 = 0.0
+    let i: u64 = 0
+    while i < from.len() {
+        let c = from.get_cloned(i) ?? 0.0
+        let best: f64 = std.f64.INFINITY
+        let j: u64 = 0
+        while j < to.len() {
+            let diff = std.f64.abs(c - (to.get_cloned(j) ?? 0.0))
+            let wrap = period - diff
+            let d = if wrap < diff { wrap } else { diff }
+            if d < best { best = d }
+            j += 1
+        }
+        sum += best
+        i += 1
+    }
+    sum / from.len().to_f64()
+}
+
+/// Symmetric cover distance: the larger of the two directed mean reaches.
+priv fn class_cover(from: Vec<f64>, to: Vec<f64>, period: f64) -> f64 {
+    let a = class_reach(from.clone(), to.clone(), period)
+    let b = class_reach(to, from, period)
+    if a > b { a } else { b }
+}
+
+fn sorted_note_cents(t: darumaz.tuning.Tuning, degrees: Vec<i64>) -> Vec<f64> {
+    let notes = Vec.new<i64>()
+    let i: u64 = 0
+    while i < degrees.len() {
+        let d = degrees.get_cloned(i) ?? -1
+        if d >= 0 {
+            let dup = false
+            let j: u64 = 0
+            while j < notes.len() {
+                if notes.get_cloned(j) == .Some(d) { dup = true }
+                j += 1
+            }
+            if !dup { notes.push(d) }
+        }
+        i += 1
+    }
+    // Insertion sort low to high.
+    let a: u64 = 1
+    while a < notes.len() {
+        let key = notes.get_cloned(a) ?? 0
+        let b: i64 = a.to_i64() - 1
+        while b >= 0 {
+            let prev = notes.get_cloned(b.to_u64()) ?? 0
+            if prev > key {
+                notes[(b + 1).to_u64()] = prev
+                b -= 1
+            } else {
+                break
+            }
+        }
+        notes[(b + 1).to_u64()] = key
+        a += 1
+    }
+    let out = Vec.new<f64>()
+    if notes.len() > 0 {
+        let base = darumaz.tuning.cents_of(t.clone(), (notes.get_cloned(0) ?? 0).to_f64())
+        let ci: u64 = 0
+        while ci < notes.len() {
+            let d = notes.get_cloned(ci) ?? 0
+            out.push(darumaz.tuning.cents_of(t.clone(), d.to_f64()) - base)
+            ci += 1
+        }
+    }
+    out
+}
+
+/// Match held or selected keys to a Chordomat shape, using the Rust app's
+/// rules: the notes as voiced (max voice error), their pitch classes from the
+/// bass (max error), then their classes anchored on any held tone. A shape
+/// passes within 60 cents and must beat the best by more than 12 cents. When
+/// none passes, the closest shape is returned as `nearest_only`.
+pub fn held_chord_match(t: darumaz.tuning.Tuning, degrees: Vec<i64>) -> Option<HeldChordMatch> {
+    let notes = Vec.new<i64>()
+    let i: u64 = 0
+    while i < degrees.len() {
+        let d = degrees.get_cloned(i) ?? -1
+        if d >= 0 {
+            let dup = false
+            let j: u64 = 0
+            while j < notes.len() {
+                if notes.get_cloned(j) == .Some(d) { dup = true }
+                j += 1
+            }
+            if !dup { notes.push(d) }
+        }
+        i += 1
+    }
+    if notes.len() < 2 {
+        return .None
+    }
+    let period = if t.period_cents < 1.0 { 1.0 } else { t.period_cents }
+    let intervals = sorted_note_cents(t.clone(), degrees.clone())
+    let classes = pitch_classes_blood(intervals.clone(), period)
+    let defs = shapes()
+    let best_v_idx: i64 = -1
+    let best_v_worst: f64 = std.f64.INFINITY
+    let best_b_idx: i64 = -1
+    let best_b_worst: f64 = std.f64.INFINITY
+    let best_t_idx: i64 = -1
+    let best_t_worst: f64 = std.f64.INFINITY
+    let near: f64 = 60.0
+    let tie: f64 = 12.0
+    let si: u64 = 0
+    while si < defs.len() {
+        let shape = defs.get_cloned(si) ?? defs[0].clone()
+        let want = shape_cents(shape.clone(), t.clone())
+        let want_c = pitch_classes_blood(want.clone(), period)
+        let av = cents_apart(intervals.clone(), want, period, false)
+        if av <= near && av < best_v_worst - tie {
+            best_v_idx = si.to_i64()
+            best_v_worst = av
+        }
+        let fb = cents_apart(classes.clone(), want_c.clone(), period, true)
+        if fb <= near && fb < best_b_worst - tie {
+            best_b_idx = si.to_i64()
+            best_b_worst = fb
+        }
+        let ft = class_distance(classes.clone(), want_c, period)
+        if ft <= near && ft < best_t_worst - tie {
+            best_t_idx = si.to_i64()
+            best_t_worst = ft
+        }
+        si += 1
+    }
+    let hit_idx = if best_v_idx >= 0 {
+        best_v_idx
+    } else if best_b_idx >= 0 {
+        best_b_idx
+    } else {
+        best_t_idx
+    }
+    if hit_idx >= 0 {
+        let worst = if best_v_idx >= 0 {
+            best_v_worst
+        } else if best_b_idx >= 0 {
+            best_b_worst
+        } else {
+            best_t_worst
+        }
+        let shape = defs.get_cloned(hit_idx.to_u64()) ?? defs[0].clone()
+        return .Some(HeldChordMatch {
+            shape,
+            exact: worst <= SPELL_TOLERANCE_CENTS,
+            nearest_only: false,
+            worst,
+        })
+    }
+    // No shape classifies: take the closest under voiced/class/cover error.
+    let n_idx: i64 = -1
+    let n_worst: f64 = std.f64.INFINITY
+    let nj: u64 = 0
+    while nj < defs.len() {
+        let shape = defs.get_cloned(nj) ?? defs[0].clone()
+        let want = shape_cents(shape, t.clone())
+        let want_c = pitch_classes_blood(want.clone(), period)
+        let av = cents_apart(intervals.clone(), want, period, false)
+        let fb = cents_apart(classes.clone(), want_c.clone(), period, true)
+        let ft = class_distance(classes.clone(), want_c.clone(), period)
+        let fc = class_cover(classes.clone(), want_c, period)
+        let mut_best = av
+        if fb < mut_best { mut_best = fb }
+        if ft < mut_best { mut_best = ft }
+        if fc < mut_best { mut_best = fc }
+        if mut_best < n_worst {
+            n_worst = mut_best
+            n_idx = nj.to_i64()
+        }
+        nj += 1
+    }
+    if n_idx >= 0 {
+        let shape = defs.get_cloned(n_idx.to_u64()) ?? defs[0].clone()
+        return .Some(HeldChordMatch { shape, exact: false, nearest_only: true, worst: n_worst })
+    }
+    .None
+}
+
+/// The id used for a voicing authored from its own cents.
+pub const CUSTOM_CHORD_ID: str = "custom"
+/// How many entries one chord-library list keeps.
+pub const LIBRARY_LIMIT: u64 = 80
+/// Longest progression the builder stores.
+pub const MAX_PROGRESSION_STEPS: u64 = 32
+
+/// Common root motions, in periods, so they mean the same interval in any EDO.
+pub fn motion_choices() -> Vec<f64> {
+    [0.0, 7.0 / 12.0, 5.0 / 12.0, -5.0 / 12.0, -7.0 / 12.0, 2.0 / 12.0, -2.0 / 12.0, 4.0 / 12.0, -3.0 / 12.0, 3.0 / 12.0, -4.0 / 12.0, 1.0 / 12.0, -1.0 / 12.0]
+}
+
+pub fn motion_choice_labels() -> Vec<str> {
+    ["same root", "up a fifth", "up a fourth", "down a fourth", "down a fifth", "up a step", "down a step", "up a major third", "down a minor third", "up a minor third", "down a major third", "up a semitone", "down a semitone"]
+}
+
+/// A readable name for a root motion: a common interval when it matches one,
+/// otherwise the exact number of twelfths of a period.
+pub fn motion_label(motion: f64) -> str {
+    let choices = motion_choices()
+    let labels = motion_choice_labels()
+    let i: u64 = 0
+    while i < choices.len() {
+        let value = choices.get_cloned(i) ?? 0.0
+        if std.f64.abs(value - motion) < 0.000001 {
+            return labels.get_cloned(i) ?? "same root"
+        }
+        i += 1
+    }
+    let periods = motion * 12.0
+    let sign = if periods >= 0.0 { "+" } else { "" }
+    "${sign}${darumaz.tuning.fixed(periods, 2)}/12 period"
+}
+
+/// Step through the common root motions from the current value.
+pub fn motion_cycle(current: f64, dir: i64) -> f64 {
+    let choices = motion_choices()
+    let n = choices.len().to_i64()
+    let found: i64 = -1
+    let i: u64 = 0
+    while i < choices.len() {
+        if std.f64.abs((choices.get_cloned(i) ?? 0.0) - current) < 0.000001 {
+            found = i.to_i64()
+            break
+        }
+        i += 1
+    }
+    if found < 0 {
+        return 0.0
+    }
+    let turn = if dir < 0 { -1 } else { 1 }
+    let next = ((found + turn) % n + n) % n
+    choices.get_cloned(next.to_u64()) ?? 0.0
+}
+
+/// The degree nearest a root motion measured in periods from `root`, in cents.
+/// The search can descend but never below degree zero.
+pub fn root_for_motion(t: darumaz.tuning.Tuning, root: i64, motion: f64) -> i64 {
+    let period = t.period_cents
+    let target = darumaz.tuning.cents_of(t.clone(), root.to_f64()) + motion * period
+    let dpo_u = if t.scale_steps.len() > 0 { t.scale_steps.len() } else { t.divisions }
+    let dpo = if dpo_u < 1 { 1.0 } else { dpo_u.to_f64() }
+    let estimate = std.f64.round(root.to_f64() + motion * dpo).to_i64()
+    let reach = std.f64.ceil(std.f64.abs(motion) * dpo).to_i64() + 2
+    let from = if estimate - reach < 0 { 0 } else { estimate - reach }
+    let to = if estimate + reach < from { from } else { estimate + reach }
+    let best = from
+    let best_delta = std.f64.INFINITY
+    let degree = from
+    while degree <= to {
+        let delta = std.f64.abs(darumaz.tuning.cents_of(t.clone(), degree.to_f64()) - target)
+        if delta < best_delta {
+            best_delta = delta
+            best = degree
+        }
+        degree += 1
+    }
+    best
+}
+
+/// The roots of a progression, with each step's motion accumulating.
+pub fn progression_roots(t: darumaz.tuning.Tuning, base_root: i64, motions: Vec<f64>) -> Vec<i64> {
+    let out = Vec.new<i64>()
+    let total = 0.0
+    let i: u64 = 0
+    while i < motions.len() {
+        total += motions.get_cloned(i) ?? 0.0
+        out.push(root_for_motion(t.clone(), base_root, total))
+        i += 1
+    }
+    out
+}
+
+/// A custom shape from cents above the root. Values below zero and non-finite
+/// values are dropped, the list is sorted and capped, and a missing root 0 is
+/// added first. None when fewer than two usable values remain.
+pub fn custom_shape(name: str, cents: Vec<f64>) -> Option<Shape> {
+    let vals = Vec.new<f64>()
+    let i: u64 = 0
+    while i < cents.len() {
+        let v = cents.get_cloned(i) ?? -1.0
+        if std.f64.is_finite(v) && v >= 0.0 && vals.len() < 32 {
+            vals.push(v)
+        }
+        i += 1
+    }
+    if vals.len() < 2 {
+        return .None
+    }
+    sort_f64(mut vals)
+    let has_zero = false
+    let j: u64 = 0
+    while j < vals.len() {
+        if std.f64.abs(vals.get_cloned(j) ?? 1.0) < 0.000001 {
+            has_zero = true
+        }
+        j += 1
+    }
+    let normal = Vec.new<f64>()
+    if !has_zero {
+        normal.push(0.0)
+    }
+    let k: u64 = 0
+    while k < vals.len() {
+        normal.push(vals.get_cloned(k) ?? 0.0)
+        k += 1
+    }
+    let trimmed = name.trim()
+    let label = if trimmed.len() > 0 { trimmed.clone() } else { "Custom voicing".clone() }
+    .Some(Shape {
+        id: CUSTOM_CHORD_ID.clone(),
+        name: label,
+        steps: Vec.new<f64>(),
+        cents: normal,
+        mood: "Custom",
+        mood_text: "Intervals saved from the chord library: cents above the root, voiced in any tuning.",
+    })
+}
+
+test "chord library custom voicings, motions and progression roots" {
+    let t = darumaz.tuning.edo(12)
+    let .Some(custom) = custom_shape("  just  ", [701.955, 386.314, -5.0, 701.955]) else { assert false; return }
+    assert custom.name == "just"
+    assert custom.cents.len() == 4
+    assert std.f64.abs((custom.cents.get_cloned(0) ?? 1.0)) < 0.000001
+    assert std.f64.abs((custom.cents.get_cloned(1) ?? 0.0) - 386.314) < 0.001
+    let degs = voiced_degrees(t.clone(), 48, custom.clone(), 0, false)
+    assert degs == [48, 52, 55]
+    assert custom_shape("bad", [0.0, -2.0]).is_none()
+    let shifted = custom_shape("shift", [200.0, 700.0]) ?? custom.clone()
+    assert shifted.cents.len() == 3
+    assert std.f64.abs((shifted.cents.get_cloned(0) ?? 1.0)) < 0.000001
+    assert motion_label(7.0 / 12.0) == "up a fifth"
+    assert motion_label(-5.0 / 12.0) == "down a fourth"
+    assert motion_label(0.125) == "+1.50/12 period"
+    assert std.f64.abs(motion_cycle(0.0, 1) - 7.0 / 12.0) < 0.000001
+    assert std.f64.abs(motion_cycle(0.0, -1) + 1.0 / 12.0) < 0.000001
+    assert root_for_motion(t.clone(), 24, 7.0 / 12.0) == 31
+    assert root_for_motion(t.clone(), 24, -7.0 / 12.0) == 17
+    assert root_for_motion(t.clone(), 1, -7.0 / 12.0) == 0
+    let roots = progression_roots(t.clone(), 48, [0.0, 7.0 / 12.0, -2.0 / 12.0])
+    assert roots == [48, 55, 53]
+    // A 31-EDO fifth is 18 degrees, not 17.5.
+    let t31 = darumaz.tuning.edo(31)
+    let roots31 = progression_roots(t31, 62, [7.0 / 12.0])
+    assert roots31 == [80]
+}
+
 test "12-EDO major and minor spelling" {
-    let t = daruma.tuning.edo(12)
+    let t = darumaz.tuning.edo(12)
     let .Some(maj) = chord_by_id("maj") else { assert false; return }
     assert voiced_degrees(t, 48, maj, 0, false) == [48, 52, 55]
     let voiced = chord_spelling(t, 48, maj)
@@ -457,7 +1245,7 @@ test "12-EDO major and minor spelling" {
 }
 
 test "31-EDO spells a major triad on its own degrees" {
-    let t = daruma.tuning.edo(31)
+    let t = darumaz.tuning.edo(31)
     let .Some(maj) = chord_by_id("maj") else { assert false; return }
     assert voiced_degrees(t, 0, maj, 0, false) == [0, 10, 18]
     let voiced = chord_spelling(t, 124, maj)
@@ -467,7 +1255,7 @@ test "31-EDO spells a major triad on its own degrees" {
 }
 
 test "a neutral third does not spell cleanly in 12-EDO" {
-    let t = daruma.tuning.edo(12)
+    let t = darumaz.tuning.edo(12)
     let .Some(n3) = chord_by_id("n3") else { assert false; return }
     let voiced = chord_spelling(t, 48, n3)
     assert voiced[1].degree == 52
@@ -476,7 +1264,7 @@ test "a neutral third does not spell cleanly in 12-EDO" {
 }
 
 test "inversions and open spread" {
-    let t = daruma.tuning.edo(12)
+    let t = darumaz.tuning.edo(12)
     let .Some(maj) = chord_by_id("maj") else { assert false; return }
     assert voiced_degrees(t, 48, maj, 0, false) == [48, 52, 55]
     assert voiced_degrees(t, 48, maj, 1, false) == [52, 55, 60]
@@ -489,18 +1277,18 @@ test "inversions and open spread" {
 }
 
 test "scale chord stacks the scale's own steps" {
-    let t = daruma.tuning.scale("major", 1200.0, daruma.tuning.C0_HZ, [0.0, 200.0, 400.0, 500.0, 700.0, 900.0, 1100.0])
+    let t = darumaz.tuning.scale("major", 1200.0, darumaz.tuning.C0_HZ, [0.0, 200.0, 400.0, 500.0, 700.0, 900.0, 1100.0])
     let .Some(scl) = scale_chord(t, 0) else { assert false; return }
     assert scl.name == "in-scale"
     assert scl.cents == [0.0, 400.0, 700.0, 1100.0]
     // 12-EDO's every-other-note stack is a cluster, not a chord.
-    assert scale_chord(daruma.tuning.edo(12), 48).is_none()
+    assert scale_chord(darumaz.tuning.edo(12), 48).is_none()
     // A tuning's scl slot builds the same shape.
     assert shape_for("scl", t, 0).is_some()
 }
 
 test "chord readout and lengths" {
-    let t = daruma.tuning.edo(12)
+    let t = darumaz.tuning.edo(12)
     let .Some(maj) = chord_by_id("maj") else { assert false; return }
     let r = readout(t, maj, 48)
     assert r.name == "maj"
@@ -528,8 +1316,131 @@ test "wheel slots cover the 17 shapes and scl" {
     assert chord_by_id("nope").is_none()
 }
 
+test "nearest just ratios name common intervals" {
+    let fifth = nearest_just(700.0)
+    assert fifth.n == 3 && fifth.d == 2
+    let third = nearest_just(386.3)
+    assert third.n == 5 && third.d == 4
+    assert third.cents > 386.0 && third.cents < 387.0
+    let neutral = nearest_just(350.0)
+    assert neutral.n == 11 && neutral.d == 9
+    let root = nearest_just(0.0)
+    assert root.n == 1 && root.d == 1 && root.cents == 0.0
+}
+
+test "chord signatures follow the intervals" {
+    let t = darumaz.tuning.edo(12)
+    let .Some(maj) = chord_by_id("maj") else { assert false; return }
+    let .Some(min) = chord_by_id("min") else { assert false; return }
+    let ratios = chord_ratios(t.clone(), 48, maj.clone())
+    assert ratios.len() == 3
+    assert std.f64.abs(ratios[0] - 1.0) < 0.0001
+    let fmaj = chord_signature(t.clone(), 48, maj.clone(), SIGNATURE_SAMPLES)
+    let fmin = chord_signature(t.clone(), 48, min.clone(), SIGNATURE_SAMPLES)
+    assert fmaj.len() == SIGNATURE_SAMPLES + 1
+    assert fmin.len() == fmaj.len()
+    let first = fmaj.get_cloned(0) ?? SigPoint { x: 1.0, y: 1.0 }
+    let last = fmaj.get_cloned(SIGNATURE_SAMPLES) ?? SigPoint { x: 1.0, y: 1.0 }
+    assert std.f32.abs(first.x) < 0.0001 && std.f32.abs(first.y) < 0.0001
+    // The root phase closes the horizontal loop; the voice mean need not be
+    // zero at that point unless every ratio is an integer.
+    assert std.f32.abs(last.x) < 0.0001
+    let peak: f32 = 0.0
+    let i: u64 = 0
+    while i < fmaj.len() {
+        let p = fmaj.get_cloned(i) ?? SigPoint { x: 0.0, y: 0.0 }
+        if std.f32.abs(p.y) > peak { peak = std.f32.abs(p.y) }
+        assert p.x >= -1.0001 && p.x <= 1.0001
+        i += 1
+    }
+    assert std.f32.abs(peak - 1.0) < 0.001
+    // Major and minor draw different figures.
+    let differs = false
+    let k: u64 = 0
+    while k < fmaj.len() {
+        let a = fmaj.get_cloned(k) ?? SigPoint { x: 0.0, y: 0.0 }
+        let b = fmin.get_cloned(k) ?? SigPoint { x: 0.0, y: 0.0 }
+        if std.f32.abs(a.x - b.x) > 0.01 || std.f32.abs(a.y - b.y) > 0.01 { differs = true }
+        k += 1
+    }
+    assert differs
+}
+
+test "chord figure morph eases between signatures" {
+    let from = Vec.new<SigPoint>()
+    from.push(SigPoint { x: 0.0, y: 0.0 })
+    let to = Vec.new<SigPoint>()
+    to.push(SigPoint { x: 1.0, y: -1.0 })
+    let a = morph_points(from.clone(), to.clone(), 0.0)
+    let b = morph_points(from.clone(), to.clone(), 1.0)
+    let m = morph_points(from.clone(), to.clone(), 0.5)
+    assert std.f32.abs(a[0].x) < 0.0001
+    assert std.f32.abs(b[0].y + 1.0) < 0.0001
+    assert std.f32.abs(m[0].x - 0.5) < 0.0001 && std.f32.abs(m[0].y + 0.5) < 0.0001
+    assert smooth_step(0.0) == 0.0 && smooth_step(1.0) == 1.0
+}
+
+test "held chord match names triads and falls back to the nearest shape" {
+    let t = darumaz.tuning.edo(12)
+    let maj = held_chord_match(t.clone(), [48, 52, 55]) ?? HeldChordMatch { shape: shapes()[0].clone(), exact: false, nearest_only: true, worst: 99.0 }
+    assert maj.shape.id == "maj" && maj.exact && !maj.nearest_only
+    let min = held_chord_match(t.clone(), [48, 51, 55]) ?? HeldChordMatch { shape: shapes()[0].clone(), exact: false, nearest_only: true, worst: 99.0 }
+    assert min.shape.id == "min" && min.exact
+    let one = held_chord_match(t.clone(), [48])
+    assert one.is_none()
+    let far = held_chord_match(t.clone(), [48, 49, 60])
+    if far is .Some(hit) {
+        assert hit.shape.id.len() > 0 && hit.nearest_only
+    } else {
+        assert false
+    }
+    // Rust parity: a mean-error matcher wrongly tables [0, 4, 6] as major;
+    // the max-voice rule keeps it unclassified and nearest only.
+    let cluster = held_chord_match(t.clone(), [48, 52, 54])
+    if cluster is .Some(hit) {
+        assert hit.nearest_only && !hit.exact
+    } else {
+        assert false
+    }
+    // Two-note fifth classifies as "5"; two-note major third does not classify.
+    let fifth = held_chord_match(t.clone(), [48, 55])
+    if fifth is .Some(hit) {
+        assert hit.shape.id == "5" && hit.exact && !hit.nearest_only
+    } else {
+        assert false
+    }
+    let third = held_chord_match(t.clone(), [48, 52])
+    if third is .Some(hit) {
+        assert hit.nearest_only
+    } else {
+        assert false
+    }
+    // 31-EDO major steps [0, 10, 18] classify as major.
+    let near31 = held_chord_match(darumaz.tuning.edo(31), [0, 10, 18])
+    if near31 is .Some(hit) {
+        assert hit.shape.id == "maj" && !hit.nearest_only
+    } else {
+        assert false
+    }
+}
+
+test "chordomat ring slots sit on the circle and hit test" {
+    let slots = wheel_slots()
+    assert slots.len() == 19
+    let top = slots.get_cloned(0) ?? WheelSlot { id: "".clone(), label: "".clone(), cx: 0.0, cy: 0.0 }
+    assert std.f32.abs(top.cx - 240.0) < 0.01 && std.f32.abs(top.cy - 38.0) < 0.01
+    let mut_i: u64 = 0
+    while mut_i < slots.len() {
+        let sl = slots.get_cloned(mut_i) ?? top
+        assert wheel_slot_at(sl.cx, sl.cy) == mut_i.to_i64()
+        mut_i += 1
+    }
+    assert wheel_slot_at(240.0, 240.0) == -1
+    assert wheel_slot_at(5.0, 5.0) == -1
+}
+
 test "snail keys spiral and black keys" {
-    let t = daruma.tuning.edo(12)
+    let t = darumaz.tuning.edo(12)
     assert black_steps(t) == [1, 3, 6, 8, 10]
     let keys = spiral_keys(t, 0)
     assert keys.len() == 37
@@ -537,10 +1448,38 @@ test "snail keys spiral and black keys" {
     assert keys[1].degree == 1 && keys[1].black
     assert keys[12].turn && !keys[12].black
     // 31-EDO has its own five dark keys, and three laps stop at 94 keys.
-    let t31 = daruma.tuning.edo(31)
+    let t31 = darumaz.tuning.edo(31)
     let darks = black_steps(t31)
     assert darks.len() == 5
     assert spiral_keys(t31, 62).len() == 94
     // 64-EDO would give 193 keys in three laps; the spiral caps at 96.
-    assert spiral_keys(daruma.tuning.edo(64), 0).len() == 96
+    assert spiral_keys(darumaz.tuning.edo(64), 0).len() == 96
+    // The first key sits at the top of the inner radius; key 12 finishes the
+    // first lap, and key 36 finishes the third at the outer radius.
+    let k0 = keys.get_cloned(0) ?? keys[0]
+    assert std.f32.abs(k0.x - 240.0) < 0.01 && std.f32.abs(k0.y - 176.0) < 0.01
+    let k12 = keys.get_cloned(12) ?? keys[0]
+    assert std.f32.abs(k12.x - 240.0) < 0.01 && std.f32.abs(k12.y - 126.0) < 0.01
+    let k36 = keys.get_cloned(36) ?? keys[0]
+    assert std.f32.abs(k36.x - 240.0) < 0.01 && std.f32.abs(k36.y - 26.0) < 0.01
+    // Hit testing picks the key at its point and misses the empty gaps.
+    assert spiral_key_at(keys.clone(), 240.0, 26.0) == .Some(36)
+    assert spiral_key_at(keys.clone(), 240.0, 176.0) == .Some(0)
+    assert spiral_key_at(keys.clone(), 5.0, 5.0) == .None
+    assert spiral_key_at(keys.clone(), 240.0, 240.0) == .None
+    // A dark key is shifted outward and is shorter, so the hit test follows
+    // its drawn bar: a corner of key 1 is inside, though it is over 18 points
+    // from the unshifted centre.
+    let k1 = keys.get_cloned(1) ?? keys[0]
+    let ca = std.f32.cos(k1.angle)
+    let sa = std.f32.sin(k1.angle)
+    assert spiral_key_at(keys.clone(), k1.x + ca * 12.0 - sa * 15.0, k1.y + sa * 12.0 + ca * 15.0) == .Some(1)
+    assert spiral_key_at(keys.clone(), k1.x + ca * 7.0, k1.y + sa * 7.0) == .Some(1)
+    // Window helpers: the root stays visible when the window moves for it.
+    assert spiral_has_degree(keys.clone(), 0) && spiral_has_degree(keys.clone(), 36)
+    assert !spiral_has_degree(keys.clone(), 37)
+    assert spiral_origin_for(0, 12, 37) == 0
+    assert spiral_origin_for(0, 40, 37) == 4
+    assert spiral_origin_for(36, 30, 37) == 30
+    assert spiral_origin_for(10, -3, 37) == 0
 }

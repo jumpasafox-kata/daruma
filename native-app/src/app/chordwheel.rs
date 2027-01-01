@@ -727,6 +727,33 @@ pub(crate) fn audition_degrees(
     (!degrees.is_empty()).then_some(degrees)
 }
 
+/// Sorted distinct degrees; values equal within 1e-9 collapse into one.
+pub(crate) fn unique_degrees(degrees: &[f64]) -> Vec<f64> {
+    let mut out: Vec<f64> = degrees
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d >= 0.0)
+        .collect();
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
+/// A key colour washed toward the accent, for keys linked from another picker.
+pub(crate) fn linked_wash(base: Color32, accent: Color32, black: bool) -> Color32 {
+    let t = if black { 0.5_f32 } else { 0.36_f32 };
+    let mix = |a: u8, b: u8| -> u8 {
+        (a as f32 + (b as f32 - a as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(
+        mix(base.r(), accent.r()),
+        mix(base.g(), accent.g()),
+        mix(base.b(), accent.b()),
+    )
+}
+
 /// The shape the pointer is resting on, or waiting to hear. `since` starts the
 /// dwell timer; `started` flips when the host has been sent the note-ons.
 #[derive(Clone)]
@@ -927,6 +954,63 @@ impl NativeApp {
 
     fn chord_audition_degrees(&self, id: &str, root: f64) -> Option<Vec<f64>> {
         audition_degrees(&self.project, root, id, &self.chord_wheel.write)
+    }
+
+    /// The shape the wheel shows: the hovered slot, else the held shape while
+    /// Hold is on, else the selected one.
+    fn chord_wheel_focus_id(&self) -> Option<String> {
+        let list = slots();
+        let id_at = |i: i32| -> Option<String> {
+            usize::try_from(i)
+                .ok()
+                .and_then(|i| list.get(i))
+                .and_then(|s| s.id)
+                .map(str::to_string)
+        };
+        if let Some(id) = id_at(self.chord_wheel.hover) {
+            return Some(id);
+        }
+        if self.chord_wheel.hold {
+            if let Some(id) = self.chord_wheel.held.and_then(id_at) {
+                return Some(id);
+            }
+        }
+        self.chord_wheel.selected.clone()
+    }
+
+    /// The degrees the Chordomat window shows now, voiced as a click would
+    /// write them. Empty when the wheel is closed or shows no chord.
+    pub(crate) fn chord_wheel_degrees(&self) -> Vec<f64> {
+        if !self.chord_wheel.open {
+            return Vec::new();
+        }
+        let root = self.chord_root();
+        let Some(id) = self.chord_wheel_focus_id() else {
+            return Vec::new();
+        };
+        let Some(shape) = self.chord_shape_for_id(&id, root) else {
+            return Vec::new();
+        };
+        voiced_degrees(&self.project, root, &shape, &self.chord_wheel.write)
+    }
+
+    /// The shape the wheel rings for keys selected in Snail Keys or Piano Keys:
+    /// the shape they spell, else the nearest, from the first keyboard that
+    /// selects two or more keys.
+    pub(crate) fn linked_chord_shape_id(&self) -> Option<String> {
+        for keys in [self.spiral_selected_keys(), self.piano_selected_keys()] {
+            let unique = unique_degrees(&keys);
+            if unique.len() < 2 {
+                continue;
+            }
+            let Some(info) = held_chord_info(&self.project, &unique, 16) else {
+                continue;
+            };
+            if let Some(shape) = info.shape.or(info.nearest) {
+                return Some(shape.id);
+            }
+        }
+        None
     }
 
     /// Stop the chord-wheel audition and release its notes on the host.
@@ -1340,6 +1424,7 @@ impl NativeApp {
             return;
         }
         let root = self.chord_root();
+        let linked_id = self.linked_chord_shape_id();
         let mut open = true;
         let mut open_library = false;
         let mut rec_toggled = false;
@@ -1363,6 +1448,7 @@ impl NativeApp {
                 ui.set_width(756.0);
                 let list = slots();
                 let selected = self.chord_wheel.selected.clone();
+                let linked = linked_id.as_deref();
                 let scale_shape = scale_chord(&self.project, root);
                 let resolved = |id: &str| -> Option<ChordShape> {
                     if id == SCALE_ID {
@@ -1460,6 +1546,7 @@ impl NativeApp {
                         let is_hover = i as i32 == hover;
                         let is_held = self.chord_wheel.hold
                             && self.chord_wheel.held == Some(i as i32);
+                        let is_linked = slot.id.is_some() && slot.id == linked;
                         let shape = slot.id.and_then(resolved);
                         let broken = shape.as_ref().is_some_and(&is_broken);
                         let c = egui::pos2(rect.left() + slot.cx, rect.top() + slot.cy);
@@ -1510,6 +1597,26 @@ impl NativeApp {
                                 Stroke::new(2.0_f32, pal().accent_2),
                             );
                         }
+                        if is_linked {
+                            // A dashed outer ring marks the shape nearest the
+                            // keys selected in Snail Keys or Piano Keys.
+                            let dashes = 18;
+                            let r = SLOT + 9.5;
+                            for d in 0..dashes {
+                                if d % 2 == 0 {
+                                    let a0 = d as f32 / dashes as f32 * std::f32::consts::TAU;
+                                    let a1 =
+                                        (d as f32 + 0.62) / dashes as f32 * std::f32::consts::TAU;
+                                    p.line_segment(
+                                        [
+                                            egui::pos2(c.x + a0.cos() * r, c.y + a0.sin() * r),
+                                            egui::pos2(c.x + a1.cos() * r, c.y + a1.sin() * r),
+                                        ],
+                                        Stroke::new(1.6_f32, pal().accent_2),
+                                    );
+                                }
+                            }
+                        }
                         if let Some(shape) = &shape {
                             let pts = chord_signature(&self.project, root, shape, SIGNATURE_SAMPLES);
                             paint_figure(
@@ -1548,7 +1655,7 @@ impl NativeApp {
                                 pal().panel
                             } else if is_hover {
                                 pal().bright
-                            } else if is_held {
+                            } else if is_held || is_linked {
                                 pal().accent_2
                             } else {
                                 pal().dim
